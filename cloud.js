@@ -23,7 +23,7 @@
             tb_copied: 'ID скопирован',
             tb_empty: 'Ничего не найдено',
             tb_inserted: 'Вставлено из Creator Store',
-            tb_hint: 'Вставка работает для категории Model. Сначала используется API-ключ (права creator-store-product:read и legacy-asset:manage), если его нет или он не принят — вход в аккаунт (cookie).',
+            tb_hint: 'Model — «Вставить» в сцену, Plugin — «Установить плагин»; для остальных можно скопировать ID. Сначала используется API-ключ (права creator-store-product:read и legacy-asset:manage), если его нет или он не принят — вход в аккаунт (cookie).',
             ex_h: '⚙ Настройки experience',
             ex_uid: 'Universe ID',
             ex_load: 'Загрузить',
@@ -70,7 +70,7 @@
             tb_copied: 'ID copied',
             tb_empty: 'Nothing found',
             tb_inserted: 'Inserted from Creator Store',
-            tb_hint: 'Insert works for the Model category. The API key is tried first (creator-store-product:read and legacy-asset:manage); if there is none or it is rejected, the account login (cookie) is used.',
+            tb_hint: 'Model: Insert into the scene; Plugin: Install plugin; other categories: copy the ID. The API key is tried first (creator-store-product:read and legacy-asset:manage); if there is none or it is rejected, the account login (cookie) is used.',
             ex_h: '⚙ Experience settings',
             ex_uid: 'Universe ID',
             ex_load: 'Load',
@@ -165,8 +165,15 @@
         return { id: String(id), name: String(name) };
     }
 
+    // On a short screen (a phone in landscape) the square cards leave room for only their pictures: switch to compact rows
+    const TB_CSS = '<style>@media (max-height:520px){' +
+        '#cl-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))!important;max-height:calc(100vh - 190px)!important}' +
+        '#cl-grid .cl-card{flex-direction:row!important;align-items:center}' +
+        '#cl-grid .cl-card img{width:56px!important;flex:0 0 56px}' +
+        '#cl-grid .cl-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}' +
+        '#cl-hint{display:none}}</style>';
     function tbShell() {
-        return '<h3>' + T('tb_h') + '</h3>' +
+        return TB_CSS + '<h3>' + T('tb_h') + '</h3>' +
             '<div class="modal-row" style="gap:6px;flex-wrap:wrap">' +
             '<select id="cl-cat" style="flex:0 0 auto;width:auto">' + CATS.map(c =>
                 '<option value="' + c + '"' + (c === TB.cat ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>' +
@@ -176,21 +183,21 @@
             '<div id="cl-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;max-height:50vh;overflow:auto"></div>' +
             '<div class="modal-row" style="margin-top:8px"><button id="cl-more" style="display:none">' + T('tb_more') + '</button>' +
             '<button id="cl-x">' + T('close') + '</button></div>' +
-            '<p style="opacity:.7;font-size:12px;margin:6px 0 0">' + T('tb_hint') + '</p>';
+            '<p id="cl-hint" style="opacity:.7;font-size:12px;margin:6px 0 0">' + T('tb_hint') + '</p>';
     }
     function tbCard(it) {
         const i = itemInfo(it);
         if (!i.id) return '';
         const thumb = '/api/toolbox/thumb/' + encodeURIComponent(i.id);
-        return '<div style="background:#1f2937;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px">' +
+        return '<div class="cl-card" style="background:#1f2937;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px">' +
             '<img src="' + thumb + '" alt="" data-nolog="1" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#111827">' +
-            '<div style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.name) + '">' + esc(i.name) + '</div>' +
+            '<div class="cl-b"><div style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.name) + '">' + esc(i.name) + '</div>' +
             (TB.cat === 'Model'
                 ? '<button data-ins="' + esc(i.id) + '" style="background:#16a34a">' + T('tb_insert') + '</button>'
                 : (TB.cat === 'Plugin' && typeof window.rswInstallPluginAsset === 'function')
                     ? '<button data-plg="' + esc(i.id) + '" data-name="' + esc(i.name) + '" style="background:#16a34a">' + T('tb_plugin') + '</button>'
                     : '<button data-cp="' + esc(i.id) + '">' + T('tb_copy') + '</button>') +
-            '</div>';
+            '</div></div>';
     }
     async function tbSearch(append) {
         const msg = $('cl-msg'), grid = $('cl-grid'), more = $('cl-more');

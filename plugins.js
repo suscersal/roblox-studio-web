@@ -1812,9 +1812,16 @@ end
             b.parentNode.insertBefore(end, b.nextSibling);
         }
         // plugins that are switched on start with the editor (fengari is loaded only when there is something to run)
+        // ...but only once a place is open (a plugin may touch workspace right away, as it can in real Studio where a place always exists)
         setTimeout(async () => {
             const r = await call('GET', '/api/plugins');
-            for (const p of (r.plugins || [])) if (p.enabled) await startPlugin(p);
+            const on = (r.plugins || []).filter(p => p.enabled);
+            if (!on.length) return;
+            for (;;) {
+                try { const v = await (await fetch('/api/plugins_scene_version')).json(); if (v && v.v) break; } catch (e) { /* server busy: retry */ }
+                await new Promise(res => setTimeout(res, 1000));
+            }
+            for (const p of on) await startPlugin(p);
         }, 800);
     }
     init();
