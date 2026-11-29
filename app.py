@@ -6342,6 +6342,199 @@ def cloud_js():
     return _no_cache(Response(src, mimetype='application/javascript'))
 
 
+# ============ Plugins (the /api/plugins/* block, the browser side is plugins.js) ============
+# A plugin is a file in <data dir>/plugins: .lua/.luau (a single Script) or .rbxm (a tree of Script/LocalScript/
+# ModuleScript, as Studio plugins are distributed). The scripts are run IN THE BROWSER (fengari, edit mode, with the
+# `plugin` API); the server only stores the files, remembers which ones are enabled, extracts the scripts from an
+# .rbxm and gives plugins a light snapshot of the scene. Changes to the scene go through the ordinary /api/instance.
+PLUGIN_EXTS = ('.lua', '.luau', '.rbxm')
+PLUGIN_MAX_BYTES = 8 * 1024 * 1024
+PLUGIN_MAX_ITEMS = 5000
+_PLUGIN_NAME_RE = _re.compile(r'^[^\\/:*?"<>|\x00-\x1f]{1,100}$')
+_SCRIPT_CLASSES_PLUGIN = ('Script', 'LocalScript', 'ModuleScript')
+
+
+def _plugins_dir():
+    return Path(os.environ.get('RSW_DATA_DIR') or str(Path(__file__).parent)) / 'plugins'
+
+
+def _plugin_valid_id(pid):
+    return (isinstance(pid, str) and bool(_PLUGIN_NAME_RE.match(pid)) and not pid.startswith('.')
+            and pid.lower().endswith(PLUGIN_EXTS))
+
+
+def _plugin_path(pid):
+    """Path of a plugin file inside the plugins folder, or None for an invalid name (no path tricks)."""
+    if not _plugin_valid_id(pid):
+        return None
+    base = _plugins_dir().resolve()
+    p = (base / pid).resolve()
+    return p if p.parent == base else None
+
+
+def _plugins_state():
+    try:
+        d = json.loads((_plugins_dir() / 'plugins.json').read_text(encoding='utf-8'))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _plugins_state_save(d):
+    folder = _plugins_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / 'plugins.json.tmp'
+    tmp.write_text(json.dumps(d, ensure_ascii=False), encoding='utf-8')
+    os.replace(str(tmp), str(folder / 'plugins.json'))
+
+
+def _plugin_entry(p, st):
+    return {'id': p.name, 'name': p.stem, 'kind': 'rbxm' if p.suffix.lower() == '.rbxm' else 'lua',
+            'size': p.stat().st_size, 'enabled': bool(st.get(p.name, True))}
+
+
+def _plugin_items(path):
+    """The instances of a plugin file: [{ref, cls, name, parent, source?}] and the ref of the main script."""
+    if path.suffix.lower() in ('.lua', '.luau'):
+        src = path.read_text(encoding='utf-8', errors='replace')
+        return [{'ref': 1, 'cls': 'Script', 'name': path.stem, 'parent': -1, 'source': src}], 1
+    other = parse_rbxl(str(path))
+    r2c, pmap, props = other['referent_to_class'], other['parent_map'], other['props']
+    items = []
+    for r in sorted(r2c):
+        cls = r2c[r]
+        pp = props.get(r, {})
+        it = {'ref': r, 'cls': cls, 'name': str(serialize_prop(pp.get('Name', cls))), 'parent': pmap.get(r, -1)}
+        if cls in _SCRIPT_CLASSES_PLUGIN:
+            it['source'] = str(serialize_prop(pp.get('Source', '')))
+        items.append(it)
+        if len(items) >= PLUGIN_MAX_ITEMS:
+            break
+    by_ref = {it['ref']: it for it in items}
+
+    def depth(it):
+        d, g = 0, 0
+        while it['parent'] in by_ref and g < 100:
+            it, d, g = by_ref[it['parent']], d + 1, g + 1
+        return d
+    mains = [it for it in items if it['cls'] in ('Script', 'LocalScript')]
+    mains.sort(key=lambda it: (depth(it), it['ref']))
+    return items, (mains[0]['ref'] if mains else None)
+
+
+@flask_app.route('/plugins.js')
+def plugins_js():
+    try:
+        with open('plugins.js', 'r', encoding='utf-8') as f:
+            src = f.read()
+    except OSError:
+        src = '/* plugins.js not found */'
+    return _no_cache(Response(src, mimetype='application/javascript'))
+
+
+@flask_app.route('/api/plugins')
+def api_plugins_list():
+    folder = _plugins_dir()
+    st = _plugins_state()
+    out = []
+    if folder.is_dir():
+        for p in sorted(folder.iterdir(), key=lambda x: x.name.lower()):
+            if p.is_file() and _plugin_valid_id(p.name):
+                out.append(_plugin_entry(p, st))
+    return jsonify({'ok': True, 'plugins': out})
+
+
+@flask_app.route('/api/plugins/upload', methods=['POST'])
+def api_plugins_upload():
+    """Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an update)."""
+    d = request.json or {}
+    name = os.path.basename(str(d.get('name') or '').replace('\\', '/'))
+    p = _plugin_path(name)
+    if p is None:
+        return jsonify({'ok': False, 'error': _alang('Нужен файл .lua, .luau или .rbxm', 'A .lua, .luau or .rbxm file is required')}), 400
+    try:
+        raw = base64.b64decode(d.get('data') or '', validate=False)
+    except Exception:
+        return jsonify({'ok': False, 'error': _alang('Файл не прочитан', 'Could not read the file')}), 400
+    if not raw or len(raw) > PLUGIN_MAX_BYTES:
+        return jsonify({'ok': False, 'error': _alang('Файл пустой или больше 8 МБ', 'The file is empty or larger than 8 MB')}), 400
+    folder = _plugins_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / ('.upload' + p.suffix)         # a dot-name is never a valid plugin id
+    try:
+        tmp.write_bytes(raw)
+        _items, main = _plugin_items(tmp)         # also validates that an .rbxm parses
+        if main is None:
+            return jsonify({'ok': False, 'error': _alang('В файле нет Script/LocalScript', 'The file has no Script/LocalScript')}), 400
+        os.replace(str(tmp), str(p))
+    except Exception as e:
+        return jsonify({'ok': False, 'error': _alang('Не удалось прочитать плагин: ', 'Could not read the plugin: ') + str(e)}), 400
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+    st = _plugins_state()
+    st.setdefault(p.name, True)
+    _plugins_state_save(st)
+    return jsonify({'ok': True, 'plugin': _plugin_entry(p, st)})
+
+
+@flask_app.route('/api/plugins/<path:pid>/enabled', methods=['POST'])
+def api_plugins_enabled(pid):
+    p = _plugin_path(pid)
+    if p is None or not p.is_file():
+        return jsonify({'ok': False, 'error': _alang('Плагин не найден', 'Plugin not found')}), 404
+    st = _plugins_state()
+    st[p.name] = bool((request.json or {}).get('enabled'))
+    _plugins_state_save(st)
+    return jsonify({'ok': True, 'plugin': _plugin_entry(p, st)})
+
+
+@flask_app.route('/api/plugins/<path:pid>/source')
+def api_plugins_source(pid):
+    p = _plugin_path(pid)
+    if p is None or not p.is_file():
+        return jsonify({'ok': False, 'error': _alang('Плагин не найден', 'Plugin not found')}), 404
+    try:
+        items, main = _plugin_items(p)
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 400
+    return jsonify({'ok': True, 'id': p.name, 'name': p.stem, 'main': main, 'items': items})
+
+
+@flask_app.route('/api/plugins/<path:pid>', methods=['DELETE'])
+def api_plugins_delete(pid):
+    p = _plugin_path(pid)
+    if p is None or not p.is_file():
+        return jsonify({'ok': False, 'error': _alang('Плагин не найден', 'Plugin not found')}), 404
+    p.unlink()
+    st = _plugins_state()
+    if st.pop(p.name, None) is not None:
+        _plugins_state_save(st)
+    return jsonify({'ok': True})
+
+
+@flask_app.route('/api/plugins_scene')
+def api_plugins_scene():
+    """A light snapshot of the hierarchy for plugins: [[ref, class, name, parent], ...] + the scene version.
+    Every change to the scene bumps the version, so a plugin re-reads the snapshot only when it is stale."""
+    parsed = state['parsed']
+    if not parsed:
+        return jsonify({'ok': False, 'error': _alang('Карта не открыта', 'No place is open')}), 400
+    pm, pr = parsed['parent_map'], parsed['props']
+    items = [[ref, cls, str(serialize_prop(pr.get(ref, {}).get('Name', cls))), pm.get(ref, -1)]
+             for ref, cls in parsed['referent_to_class'].items()]
+    return jsonify({'ok': True, 'v': [id(parsed), _scene_version['v']], 'items': items})
+
+
+@flask_app.route('/api/plugins_scene_version')
+def api_plugins_scene_version():
+    parsed = state['parsed']
+    return jsonify({'ok': True, 'v': [id(parsed), _scene_version['v']] if parsed else None})
+
+
 # The asset bytes cache — pictures/sounds in the game (SongIcon.Image, the song
 # audio tracks) were loaded from this endpoint again EVERY time, including
 # after the app itself was restarted: _ASSET_PROXY_CACHE was only

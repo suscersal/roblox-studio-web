@@ -2,7 +2,7 @@
 
 Guide for AI agents working in the **roblox-studio-web** repository: a web-based `.rbxl` editor (a Roblox Studio clone) built on Python/Flask, with a 3D viewport and an Android wrapper.
 
-Language note: code comments and developer-facing log messages are in English; the README files are still in Russian. The UI defaults to English on first visit (the saved choice from the 🌐 button wins afterwards) and every user-visible string must exist in both the `en` and `ru` dictionaries (`I18N` in `script.js`, the `DICT` objects in `assistant.js`/`collab.js`/`cloud.js`, `values`/`values-ru` on Android). Server messages shown in the UI should go through `_alang(ru, en)` in `app.py`.
+Language note: code comments and developer-facing log messages are in English; the README files are still in Russian. The UI defaults to English on first visit (the saved choice from the 🌐 button wins afterwards) and every user-visible string must exist in both the `en` and `ru` dictionaries (`I18N` in `script.js`, the `DICT` objects in `assistant.js`/`collab.js`/`cloud.js`/`plugins.js`, `values`/`values-ru` on Android). Server messages shown in the UI should go through `_alang(ru, en)` in `app.py`.
 
 ## Stack
 
@@ -64,6 +64,7 @@ Endpoint groups:
 - Tree and instances: `/api/tree`, `/api/all_instances`, `/api/scripts`, `/api/gui_tree`, `/api/scene`, `/api/spawn`, `/api/instance` (GET/POST/PUT/DELETE)
 - Roblox: `/api/roblox/*` (userid, auth-status, logout, api-key, avatar3d/*), `/api/asset-proxy`
 - Open Cloud (`cloud.js` + block `/api/cloud/*`): `toolbox/search`, `toolbox/asset/<id>`, `toolbox/insert` (Creator Store model -> `import_rbxm`), `universe/<id>` (GET/PATCH `cloud/v2/universes`), `universe/<id>/restart`. Publish/Save to Roblox stays in `/api/publish` (`version_type` Published/Saved). Every Open Cloud call tries the API key first and falls back to the `.ROBLOSECURITY` session (with X-CSRF-TOKEN) when there is no key or it gets 401/403; the cookie path is unofficial/legacy (develop.roblox.com v1, `Data/Upload.ashx` for Published only, `assetdelivery` for downloads) and the response carries `via`: `api-key` | `cookie`
+- Plugins (`plugins.js` + block `/api/plugins*`): files `.lua`/`.luau`/`.rbxm` in `<RSW_DATA_DIR>/plugins/` (+ `plugins.json` with enabled flags). `GET /api/plugins`, `POST /api/plugins/upload` (`{name, data: base64}`), `POST /api/plugins/<id>/enabled`, `GET /api/plugins/<id>/source` (scripts of an .rbxm via `parse_rbxl`), `DELETE /api/plugins/<id>`, `GET /api/plugins_scene` (light hierarchy snapshot) and `/api/plugins_scene_version`. The browser runs each plugin in its own fengari state (`LUA_PRELUDE` in `plugins.js`: `plugin`, `game`, Selection, `task`, `require`; JSON bridge `__call`); scene edits go through the ordinary `/api/instance` endpoints (synchronous XHR). New objects are plugin-local until parented into the place.
 - Utility: `/api/status`, `/api/log`, `/api/log/list`, `/api/log/<name>`, `/vendor/<path>`, `/icons/<path>`, `/`
 
 Responses are JSON of the form `{'ok': True/False, 'error': ...}`; errors are returned with an HTTP 4xx/5xx status and the message in `error`.

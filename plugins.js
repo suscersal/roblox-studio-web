@@ -1,0 +1,1705 @@
+/* Plugins: Studio-style plugins (.lua / .luau / .rbxm) run in edit mode. «🧩» in the top bar opens the manager
+   (install, enable, reload, remove); the buttons a plugin creates with plugin:CreateToolbar():CreateButton() appear
+   in the top bar, plugin:CreateDockWidgetPluginGui() opens a floating window with a basic GUI (Frame, ScrollingFrame,
+   TextLabel, TextButton, TextBox + UIListLayout/UIPadding/UICorner/UIStroke).
+   A self-contained file modelled on cloud.js/collab.js/assistant.js; the server side is the /api/plugins/* block in app.py
+   (it only stores the files). Every plugin gets its OWN fengari state (see LUA_PRELUDE) with `plugin`, `game`/`workspace`
+   over the open place, Selection, ChangeHistoryService, RunService, HttpService (JSON only), `task`, `require`.
+   The scene is read/written through the ordinary /api/instance endpoints (synchronously, like Roblox's own API), so every
+   change is also seen by collaboration and saved with the place. Not supported: network requests, undo recording,
+   attributes/tags persistence, events fired by changes made outside the plugin (only Selection.SelectionChanged). */
+(function () {
+    'use strict';
+
+    // ---------- language ----------
+    const DICT = {
+        en: {
+            btn_title: 'Plugins',
+            h: '🧩 Plugins',
+            empty: 'No plugins installed. Install a .lua, .luau or .rbxm file.',
+            install: '➕ Install plugin',
+            example: '⭐ Add example plugin',
+            installed: 'Plugin installed: {name}',
+            removed: 'Plugin removed: {name}',
+            reload: '↻ Reload',
+            remove: '🗑',
+            remove_q: 'Remove the plugin «{name}»?',
+            on: 'on',
+            close: 'Close',
+            hint: 'Plugins run in the editor (edit mode) with the Studio API: plugin:CreateToolbar, CreateDockWidgetPluginGui, game/workspace, Selection, ChangeHistoryService, task, require. No network requests. Output goes to the Output panel.',
+            err: 'Error',
+            no_place: 'No place is open',
+            fengari: 'Lua VM (fengari) failed to load — plugins are not started',
+            started: 'Plugin started: {name}',
+            start_fail: 'Plugin «{name}» did not start: {msg}',
+            tip_close: 'Close',
+            main_missing: 'The plugin has no Script to run',
+        },
+        ru: {
+            btn_title: 'Плагины',
+            h: '🧩 Плагины',
+            empty: 'Плагинов нет. Установите файл .lua, .luau или .rbxm.',
+            install: '➕ Установить плагин',
+            example: '⭐ Добавить пример плагина',
+            installed: 'Плагин установлен: {name}',
+            removed: 'Плагин удалён: {name}',
+            reload: '↻ Перезапустить',
+            remove: '🗑',
+            remove_q: 'Удалить плагин «{name}»?',
+            on: 'вкл',
+            close: 'Закрыть',
+            hint: 'Плагины работают в редакторе (режим правки) с API Studio: plugin:CreateToolbar, CreateDockWidgetPluginGui, game/workspace, Selection, ChangeHistoryService, task, require. Сетевых запросов нет. Вывод — в панели Output.',
+            err: 'Ошибка',
+            no_place: 'Карта не открыта',
+            fengari: 'Lua VM (fengari) не загрузилась — плагины не запущены',
+            started: 'Плагин запущен: {name}',
+            start_fail: 'Плагин «{name}» не запустился: {msg}',
+            tip_close: 'Закрыть',
+            main_missing: 'В плагине нет Script для запуска',
+        },
+    };
+    function lang() {
+        try { if (typeof LANG !== 'undefined' && DICT[LANG]) return LANG; } catch (e) { /* LANG is not declared yet */ }
+        return 'en';
+    }
+    function T(k, v) {
+        let s = (DICT[lang()] || DICT.en)[k] || DICT.en[k] || k;
+        if (v) for (const x in v) s = s.split('{' + x + '}').join(v[x]);
+        return s;
+    }
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const $ = id => document.getElementById(id);
+    function say(msg, type) { try { notify(msg, type); } catch (e) { console.log(msg); } }
+    async function call(method, url, body) {
+        try {
+            const opts = { method: method, headers: { 'Content-Type': 'application/json', 'X-Lang': lang() } };
+            if (body !== undefined) opts.body = JSON.stringify(body);
+            const r = await fetch(url, opts);
+            return await r.json();
+        } catch (e) {
+            return { ok: false, error: String(e) };
+        }
+    }
+    // The Roblox API is synchronous (part.Position = ...), so the bridge talks to the server synchronously too.
+    function sj(method, url, body) {
+        const x = new XMLHttpRequest();
+        x.open(method, url, false);
+        x.setRequestHeader('Content-Type', 'application/json');
+        x.setRequestHeader('X-Lang', lang());
+        x.send(body === undefined ? null : JSON.stringify(body));
+        try { return JSON.parse(x.responseText); } catch (e) { return { ok: false, error: 'HTTP ' + x.status }; }
+    }
+    function logOut(level, text, P) {
+        try { logLuaOutput(level, text, 'Plugin:' + (P ? P.name : '?')); } catch (e) { console.log('[Plugin] ' + text); }
+    }
+
+    // ---------- the scene (a snapshot of the hierarchy + properties of the objects a plugin touches) ----------
+    // ref -1 is `game` (DataModel), refs >= 0 are the open place, refs <= -10 are plugin-local objects (VS): the scripts
+    // of the plugin itself, window GUI and Instance.new(...) objects that have no parent yet. As in Roblox, a new
+    // object lives only in the plugin until it gets a Parent inside the place — then it is created in the place.
+    const SC = { loaded: false, v: '', tok: -1, cls: new Map(), name: new Map(), parent: new Map(), kids: new Map() };
+    const PC = new Map();          // ref -> props from /api/instance (valid until the end of the current JS task)
+    const VS = new Map();          // plugin-local objects: ref -> {cls, name, parent, kids[], props{}, P}
+    let TOK = 0, tokTimer = false, vNext = -10;
+    const NONE = { none: true };
+    const isV = r => typeof r === 'number' && r <= -10;
+    const refOf = x => (x && typeof x === 'object' && x['$ref'] !== undefined) ? x['$ref'] : x;
+
+    function touch() {
+        if (tokTimer) return;
+        tokTimer = true;
+        setTimeout(() => { tokTimer = false; TOK++; PC.clear(); }, 0);
+    }
+    function clearScene() {
+        SC.loaded = false; SC.v = '';
+        SC.cls.clear(); SC.name.clear(); SC.parent.clear(); SC.kids.clear(); PC.clear();
+    }
+    // Re-reads the hierarchy only when the server's scene version changed (any edit bumps it).
+    function ensureScene() {
+        touch();
+        if (SC.loaded && SC.tok === TOK) return;
+        SC.tok = TOK;
+        const v = sj('GET', '/api/plugins_scene_version');
+        if (!v.ok || !v.v) { clearScene(); throw new Error(T('no_place')); }
+        if (SC.loaded && SC.v === v.v.join(':')) return;
+        const r = sj('GET', '/api/plugins_scene');
+        if (!r.ok) { clearScene(); throw new Error(r.error || T('no_place')); }
+        SC.cls.clear(); SC.name.clear(); SC.parent.clear(); SC.kids.clear(); PC.clear();
+        for (const [ref, cls, name, parent] of r.items) {
+            SC.cls.set(ref, cls); SC.name.set(ref, name); SC.parent.set(ref, parent);
+            if (!SC.kids.has(parent)) SC.kids.set(parent, []);
+            SC.kids.get(parent).push(ref);
+        }
+        SC.v = r.v.join(':'); SC.loaded = true;
+    }
+    function sceneHas(ref) { ensureScene(); return SC.cls.has(ref); }
+    function clsOf(ref) {
+        if (ref === -1) return 'DataModel';
+        if (isV(ref)) { const o = VS.get(ref); return o ? o.cls : undefined; }
+        ensureScene(); return SC.cls.get(ref);
+    }
+    function nameOf(ref) {
+        if (ref === -1) return 'Game';
+        if (isV(ref)) { const o = VS.get(ref); return o ? o.name : undefined; }
+        ensureScene(); return SC.name.get(ref);
+    }
+    function parentOf(ref) {          // -1 = game, null = no parent
+        if (ref === -1) return null;
+        if (isV(ref)) { const o = VS.get(ref); return o && o.parent !== undefined ? o.parent : null; }
+        ensureScene(); const p = SC.parent.get(ref); return p === undefined ? null : p;
+    }
+    function kidsOf(ref) {
+        if (isV(ref)) { const o = VS.get(ref); return o ? o.kids.slice() : []; }
+        ensureScene(); return (SC.kids.get(ref) || []).slice();
+    }
+    function exists(ref) { return ref === -1 || (isV(ref) ? VS.has(ref) : sceneHas(ref)); }
+    function mustExist(ref) { if (!exists(ref)) throw new Error('The object has been destroyed or does not exist'); }
+
+    const IS_A = {
+        BasePart: ['Part', 'MeshPart', 'WedgePart', 'CornerWedgePart', 'TrussPart', 'UnionOperation', 'NegateOperation', 'SpawnLocation', 'Seat', 'VehicleSeat'],
+        PVInstance: ['BasePart', 'Model', 'Actor'],
+        Model: ['Actor'],
+        GuiObject: ['Frame', 'ScrollingFrame', 'TextLabel', 'TextButton', 'TextBox', 'ImageLabel', 'ImageButton', 'ViewportFrame', 'CanvasGroup'],
+        GuiButton: ['TextButton', 'ImageButton'],
+        GuiBase2d: ['GuiObject', 'LayerCollector'],
+        LayerCollector: ['ScreenGui', 'SurfaceGui', 'BillboardGui', 'DockWidgetPluginGui'],
+        LuaSourceContainer: ['Script', 'LocalScript', 'ModuleScript'],
+        BaseScript: ['Script', 'LocalScript'],
+        UIComponent: ['UIListLayout', 'UIGridLayout', 'UIPadding', 'UICorner', 'UIStroke', 'UIScale', 'UIAspectRatioConstraint'],
+        UILayout: ['UIListLayout', 'UIGridLayout'],
+        Light: ['PointLight', 'SpotLight', 'SurfaceLight'],
+        ValueBase: ['IntValue', 'NumberValue', 'StringValue', 'BoolValue', 'ObjectValue', 'Color3Value', 'Vector3Value', 'CFrameValue'],
+    };
+    function isA(cls, target) {
+        if (!cls) return false;
+        if (cls === target || target === 'Instance') return true;
+        const subs = IS_A[target];
+        return !!subs && subs.some(s => isA(cls, s));
+    }
+
+    // ---------- reading / writing properties of the place's objects ----------
+    const DEFAULTS = { Transparency: 0, Reflectance: 0, Anchored: false, CanCollide: true, CanQuery: true, CanTouch: true, Massless: false, Locked: false, Archivable: true, Enabled: true, Material: 256, CastShadow: true };
+    const SKIP_CLONE = new Set(['AttributesSerialize', 'Tags', 'Name']);
+    function sceneProps(ref) {
+        let p = PC.get(ref);
+        if (p) return p;
+        const r = sj('GET', '/api/instance/' + ref);
+        p = (r && r.ok && r.props) || {};
+        PC.set(ref, p);
+        return p;
+    }
+    function identityCF(pos) { return { matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], position: pos }; }
+    function readProp(ref, name) {
+        mustExist(ref);
+        if (name === 'ClassName') return clsOf(ref);
+        if (name === 'Name') return nameOf(ref);
+        if (name === 'Parent') { const p = parentOf(ref); return p === null ? null : { '$ref': p }; }
+        if (ref === -1) return NONE;
+        if (isV(ref)) {
+            const o = VS.get(ref);
+            if (name in o.props) return o.props[name];
+            const d = guiDefault(o.cls, name);
+            return d === undefined ? NONE : d;
+        }
+        const p = sceneProps(ref);
+        if (name === 'CFrame') {
+            if (p.CFrame && p.CFrame.matrix && p.CFrame.position) return p.CFrame;
+            return p.Position ? identityCF(p.Position) : NONE;
+        }
+        if (name === 'Position') return (p.CFrame && p.CFrame.position) || p.Position || NONE;
+        if (name === 'Orientation' || name === 'Rotation') return p.Rotation || NONE;
+        if (name === 'Color') return p.Color || p.Color3 || NONE;
+        if (name in p) return p[name];
+        if (name in DEFAULTS && (isA(clsOf(ref), 'BasePart') || name === 'Enabled' || name === 'Archivable')) return DEFAULTS[name];
+        if (name === 'Shape' && clsOf(ref) === 'Part') return 1;
+        if (name === 'Source' && isA(clsOf(ref), 'LuaSourceContainer')) return '';
+        return NONE;
+    }
+    function enumNumber(v) {
+        if (v && v['$t'] === 'Enum') {
+            if (!v.k) throw new Error('Enum.' + v.e + ' cannot be assigned to a property of the place here');
+            return v.v;
+        }
+        return v;
+    }
+    function post(ref, prop, value) {
+        const r = sj('POST', '/api/instance/' + ref, { prop: prop, value: value });
+        if (!r || !r.ok) throw new Error((r && r.error) || ('Could not set ' + prop));
+    }
+    function writeScene(ref, name, value) {
+        value = enumNumber(value);
+        if (name === 'Name') { post(ref, 'Name', String(value)); SC.name.set(ref, String(value)); }
+        else if (name === 'CFrame') { post(ref, 'CFrame', value); post(ref, 'Position', value.position); }
+        else if (name === 'Position') post(ref, 'Position', value);
+        else if (name === 'Orientation' || name === 'Rotation') post(ref, 'Rotation', value);
+        else if (name === 'Color') { post(ref, 'Color', value); if ('Color3' in sceneProps(ref)) post(ref, 'Color3', value); }
+        else post(ref, name, value);
+        PC.delete(ref);
+    }
+    function setProp(ref, name, value) {
+        mustExist(ref);
+        if (ref === -1) throw new Error('Cannot set a property of game');
+        if (name === 'ClassName') throw new Error('Unable to assign property ClassName. Property is read-only');
+        if (isV(ref)) {
+            const o = VS.get(ref);
+            if (name === 'Name') o.name = String(value); else o.props[name] = value;
+            vChanged(ref, name);
+            return;
+        }
+        writeScene(ref, name, value);
+        markDirty();
+    }
+
+    // ---------- creating / moving / deleting ----------
+    let dirtyTimer = null;
+    // After the plugin edited the place the viewport and Explorer are refreshed (once, a moment after the last edit).
+    function markDirty() {
+        if (dirtyTimer) clearTimeout(dirtyTimer);
+        dirtyTimer = setTimeout(async () => {
+            dirtyTimer = null;
+            try { if (typeof isPlaying !== 'undefined' && isPlaying) return; await loadTree(); await reloadScene(); } catch (e) { console.warn('[plugins] refresh', e); }
+        }, 120);
+    }
+    function sceneAdd(cls, name, parent) {
+        const r = sj('PUT', '/api/instance', { 'class': cls, name: name, parent: parent });
+        if (!r || !r.ok) throw new Error((r && r.error) || ('Could not create ' + cls));
+        const ref = r.ref;
+        SC.cls.set(ref, cls); SC.name.set(ref, name); SC.parent.set(ref, parent);
+        if (!SC.kids.has(parent)) SC.kids.set(parent, []);
+        SC.kids.get(parent).push(ref);
+        PC.delete(ref);
+        return ref;
+    }
+    // A plugin-local object gets a parent inside the place: it (and its local children) is created there.
+    function materialize(vref, sceneParent, aliases) {
+        const o = VS.get(vref);
+        const ref = sceneAdd(o.cls, o.name, sceneParent);
+        for (const k in o.props) writeScene(ref, k, o.props[k]);
+        VS.delete(vref);
+        aliases.push([vref, ref]);
+        for (const c of o.kids) { VS.get(c).parent = undefined; materialize(c, ref, aliases); }
+        return ref;
+    }
+    function detach(ref) {
+        const p = parentOf(ref);
+        if (p === null) return;
+        if (isV(ref)) { const po = VS.get(p); if (po) po.kids = po.kids.filter(k => k !== ref); VS.get(ref).parent = undefined; }
+    }
+    function newVirtual(cls, P) {
+        const ref = vNext--;
+        VS.set(ref, { cls: cls, name: cls, parent: undefined, kids: [], props: {}, P: P });
+        return ref;
+    }
+    function setParent(ref, parent, P) {
+        mustExist(ref);
+        const aliases = [];
+        if (parent !== null && parent !== undefined) {
+            mustExist(parent);
+            // a cycle: a descendant cannot become the parent
+            for (let a = parent, g = 0; a !== null && g < 200; a = parentOf(a), g++) if (a === ref) throw new Error('Attempt to set ' + nameOf(ref) + ' as its own descendant');
+        }
+        if (isV(ref)) {
+            detach(ref);
+            if (parent === null || parent === undefined) return aliases;
+            if (isV(parent)) { const o = VS.get(ref); o.parent = parent; VS.get(parent).kids.push(ref); vChanged(ref, 'Parent'); return aliases; }
+            if (VS.get(ref).P && isA(VS.get(ref).cls, 'GuiBase2d')) throw new Error('A GUI object cannot be put into the place');
+            materialize(ref, parent, aliases);       // parent is a ref of the place (or -1 = game)
+            markDirty();
+            return aliases;
+        }
+        // an object of the place
+        if (isV(parent)) throw new Error('An object of the place cannot be put into a plugin window');
+        if (parent === null || parent === undefined) throw new Error('Moving an object out of the place (Parent = nil) is not supported; use :Destroy()');
+        const r = sj('POST', '/api/reparent', { refs: [ref], parent: parent });
+        if (!r || !r.ok) throw new Error((r && r.error) || 'Could not change the parent');
+        const old = SC.parent.get(ref);
+        if (SC.kids.has(old)) SC.kids.set(old, SC.kids.get(old).filter(k => k !== ref));
+        SC.parent.set(ref, parent);
+        if (!SC.kids.has(parent)) SC.kids.set(parent, []);
+        SC.kids.get(parent).push(ref);
+        PC.delete(ref);
+        markDirty();
+        return aliases;
+    }
+    function destroy(ref) {
+        if (!exists(ref) || ref === -1) return;
+        if (isV(ref)) {
+            for (const c of kidsOf(ref)) destroy(c);
+            detach(ref);
+            vDestroyed(ref);
+            VS.delete(ref);
+            return;
+        }
+        const del = (r) => {                       // children first, so no orphans stay in the file
+            for (const c of kidsOf(r)) del(c);
+            sj('DELETE', '/api/instance/' + r);
+            const p = SC.parent.get(r);
+            if (SC.kids.has(p)) SC.kids.set(p, SC.kids.get(p).filter(k => k !== r));
+            SC.cls.delete(r); SC.name.delete(r); SC.parent.delete(r); SC.kids.delete(r); PC.delete(r);
+        };
+        del(ref);
+        if (typeof selectedRefs !== 'undefined' && selectedRefs.has(ref)) { selectedRefs.delete(ref); if (selectedRef === ref) selectedRef = null; }
+        markDirty();
+    }
+    // Clone: a plugin-local copy (parent nil); it is created in the place when it gets a Parent there.
+    function cloneObj(ref, P) {
+        mustExist(ref);
+        const nr = newVirtual(clsOf(ref), P);
+        const o = VS.get(nr);
+        o.name = nameOf(ref);
+        if (isV(ref)) o.props = JSON.parse(JSON.stringify(VS.get(ref).props));
+        else for (const [k, v] of Object.entries(sceneProps(ref))) if (!SKIP_CLONE.has(k)) o.props[k] = v;
+        for (const c of kidsOf(ref)) {
+            const cr = cloneObj(c, P);
+            VS.get(cr).parent = nr; o.kids.push(cr);
+        }
+        return nr;
+    }
+    function fullName(ref) {
+        const parts = [];
+        for (let r = ref, g = 0; r !== null && r !== undefined && g < 200; r = parentOf(r), g++) {
+            if (r === -1) { parts.unshift('game'); break; }
+            parts.unshift(nameOf(r));
+        }
+        return parts.join('.');
+    }
+    function descendants(ref, out) {
+        for (const c of kidsOf(ref)) { out.push({ '$ref': c }); descendants(c, out); }
+        return out;
+    }
+    function query(a) {
+        const ref = a.ref; mustExist(ref);
+        const args = a.a || [];
+        switch (a.m) {
+            case 'GetChildren': return kidsOf(ref).map(c => ({ '$ref': c }));
+            case 'GetDescendants': return descendants(ref, []);
+            case 'FindFirstChild': case 'FindFirstChildOfClass': case 'FindFirstChildWhichIsA': {
+                const test = a.m === 'FindFirstChild' ? (c => nameOf(c) === args[0])
+                    : a.m === 'FindFirstChildOfClass' ? (c => clsOf(c) === args[0]) : (c => isA(clsOf(c), args[0]));
+                const search = (r) => {
+                    const ks = kidsOf(r);
+                    for (const c of ks) if (test(c)) return c;
+                    if (args[1]) for (const c of ks) { const f = search(c); if (f !== undefined) return f; }
+                    return undefined;
+                };
+                const f = search(ref);
+                return f === undefined ? null : { '$ref': f };
+            }
+            case 'FindFirstAncestor': case 'FindFirstAncestorOfClass': case 'FindFirstAncestorWhichIsA': {
+                for (let p = parentOf(ref), g = 0; p !== null && g < 200; p = parentOf(p), g++) {
+                    if (p === -1) break;
+                    if (a.m === 'FindFirstAncestor' ? nameOf(p) === args[0] : a.m === 'FindFirstAncestorOfClass' ? clsOf(p) === args[0] : isA(clsOf(p), args[0])) return { '$ref': p };
+                }
+                return null;
+            }
+            case 'IsA': return isA(clsOf(ref), args[0]);
+            case 'IsDescendantOf': {
+                const t = refOf(args[0]);
+                for (let p = parentOf(ref), g = 0; p !== null && g < 200; p = parentOf(p), g++) if (p === t) return true;
+                return false;
+            }
+            case 'GetFullName': return fullName(ref);
+        }
+        throw new Error('Unknown query ' + a.m);
+    }
+
+    // ---------- plugin windows (DockWidgetPluginGui) and their GUI ----------
+    const GUI_OBJ = new Set(['Frame', 'ScrollingFrame', 'TextLabel', 'TextButton', 'TextBox']);
+    const ud2 = (xs, xo, ys, yo) => ({ '$t': 'UDim2', xs: xs, xo: xo, ys: ys, yo: yo });
+    const ud = (s, o) => ({ '$t': 'UDim', s: s, o: o });
+    const en = (e, n) => ({ '$t': 'Enum', e: e, n: n, v: 0, k: false });
+    const col = (r, g, b) => ({ r: r, g: g, b: b });
+    const TXT = col(0.106, 0.165, 0.208);
+    const GD = {
+        base: {
+            Size: ud2(0, 100, 0, 100), Position: ud2(0, 0, 0, 0), AnchorPoint: { '$t': 'V2', x: 0, y: 0 },
+            BackgroundColor3: col(0.639, 0.635, 0.647), BackgroundTransparency: 0, BorderSizePixel: 1,
+            BorderColor3: TXT, Visible: true, LayoutOrder: 0, ClipsDescendants: false, Active: false, ZIndex: 1,
+        },
+        TextLabel: { BackgroundColor3: col(1, 1, 1), Text: 'Label', TextColor3: TXT, TextSize: 14, TextWrapped: false, TextXAlignment: en('TextXAlignment', 'Center'), TextYAlignment: en('TextYAlignment', 'Center') },
+        TextButton: { Text: 'Button', TextColor3: TXT, TextSize: 14, TextWrapped: false, TextXAlignment: en('TextXAlignment', 'Center'), TextYAlignment: en('TextYAlignment', 'Center') },
+        TextBox: { BackgroundColor3: col(1, 1, 1), Text: '', PlaceholderText: '', TextColor3: TXT, TextSize: 14, ClearTextOnFocus: true, MultiLine: false, TextEditable: true, TextXAlignment: en('TextXAlignment', 'Center') },
+        ScrollingFrame: { CanvasSize: ud2(0, 0, 2, 0), ScrollBarThickness: 12 },
+        UIListLayout: { FillDirection: en('FillDirection', 'Vertical'), Padding: ud(0, 0), SortOrder: en('SortOrder', 'LayoutOrder'), HorizontalAlignment: en('HorizontalAlignment', 'Left'), VerticalAlignment: en('VerticalAlignment', 'Top') },
+        UIPadding: { PaddingTop: ud(0, 0), PaddingBottom: ud(0, 0), PaddingLeft: ud(0, 0), PaddingRight: ud(0, 0) },
+        UICorner: { CornerRadius: ud(0, 8) },
+        UIStroke: { Color: col(0, 0, 0), Thickness: 1 },
+        DockWidgetPluginGui: { Title: '', Enabled: false },
+    };
+    function guiDefault(cls, name) {
+        const c = GD[cls];
+        if (c && name in c) return c[name];
+        return GUI_OBJ.has(cls) && name in GD.base ? GD.base[name] : undefined;
+    }
+    const gv = (o, n) => (n in o.props ? o.props[n] : guiDefault(o.cls, n));
+    const enName = v => (v && v['$t'] === 'Enum') ? v.n : v;
+    const calc = (s, o) => 'calc(' + (s * 100) + '% + ' + o + 'px)';
+    const rgb = (c, a) => 'rgba(' + Math.round(c.r * 255) + ',' + Math.round(c.g * 255) + ',' + Math.round(c.b * 255) + ',' + (a === undefined ? 1 : a) + ')';
+    const udCss = u => u.s ? calc(u.s, u.o) : (u.o || 0) + 'px';
+
+    const WIN = new Map();      // DockWidgetPluginGui ref -> {el, body, title}
+    const GEL = new Map();      // GUI object ref -> element
+    let renderPending = false;
+
+    function scheduleRender() {
+        if (renderPending) return;
+        renderPending = true;
+        requestAnimationFrame(() => {
+            renderPending = false;
+            for (const [ref, w] of WIN) {
+                try { syncChildren(ref, w.body); } catch (e) { console.warn('[plugins] render', e); }
+            }
+        });
+    }
+    function vChanged(ref, name) {
+        const o = VS.get(ref);
+        if (!o) return;
+        if (o.cls === 'DockWidgetPluginGui') winUpdate(ref);
+        scheduleRender();
+    }
+    function vDestroyed(ref) {
+        const el = GEL.get(ref);
+        if (el) { el.remove(); GEL.delete(ref); }
+        const w = WIN.get(ref);
+        if (w) { w.el.remove(); WIN.delete(ref); }
+        scheduleRender();
+    }
+    function winUpdate(ref) {
+        const w = WIN.get(ref), o = VS.get(ref);
+        if (!w || !o) return;
+        w.el.style.display = o.props.Enabled ? 'flex' : 'none';
+        w.title.textContent = o.props.Title || o.name;
+    }
+    function makeWindow(ref) {
+        const o = VS.get(ref), info = o.info || {};
+        const el = document.createElement('div');
+        el.className = 'rsw-plg-win';
+        el.style.display = 'none';
+        el.innerHTML = '<div class="rsw-plg-hd"><span class="rsw-plg-t"></span><span class="rsw-plg-x" title="' + esc(T('tip_close')) + '">✕</span></div><div class="rsw-plg-body"></div>';
+        const w = Math.max(160, info.fw || 300), h = Math.max(100, info.fh || 250);
+        el.style.width = 'min(' + w + 'px, 94vw)';
+        el.style.height = 'min(' + h + 'px, 70vh)';
+        const st = info.state || 'Float';
+        el.style.top = '56px';
+        if (st === 'Left') el.style.left = '6px';
+        else if (st === 'Bottom') { el.style.top = ''; el.style.bottom = '6px'; el.style.left = '6px'; }
+        else if (st === 'Float') el.style.left = 'calc(50% - min(' + (w / 2) + 'px, 47vw))';
+        else el.style.right = '6px';
+        document.body.appendChild(el);
+        const hd = el.querySelector('.rsw-plg-hd');
+        const rec = { el: el, body: el.querySelector('.rsw-plg-body'), title: el.querySelector('.rsw-plg-t') };
+        WIN.set(ref, rec);
+        el.querySelector('.rsw-plg-x').onclick = () => {
+            o.props.Enabled = false;
+            winUpdate(ref);
+            firePropChanged(o.P, ref, 'Enabled');
+        };
+        let drag = null;
+        hd.addEventListener('pointerdown', (e) => {
+            if (e.target.classList.contains('rsw-plg-x')) return;
+            const r = el.getBoundingClientRect();
+            drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+            el.style.left = r.left + 'px'; el.style.top = r.top + 'px'; el.style.right = ''; el.style.bottom = '';
+            hd.setPointerCapture(e.pointerId);
+        });
+        hd.addEventListener('pointermove', (e) => {
+            if (!drag) return;
+            el.style.left = Math.max(0, Math.min(window.innerWidth - 60, e.clientX - drag.dx)) + 'px';
+            el.style.top = Math.max(0, Math.min(window.innerHeight - 30, e.clientY - drag.dy)) + 'px';
+        });
+        const end = () => { drag = null; };
+        hd.addEventListener('pointerup', end); hd.addEventListener('pointercancel', end);
+        winUpdate(ref);
+        return rec;
+    }
+
+    function createGuiEl(ref, o) {
+        const P = o.P;
+        let el;
+        if (o.cls === 'TextBox') {
+            el = document.createElement(gv(o, 'MultiLine') ? 'textarea' : 'input');
+            if (el.tagName === 'INPUT') el.type = 'text';
+            el.addEventListener('focus', () => {
+                if (gv(o, 'ClearTextOnFocus') && el.value) { el.value = ''; o.props.Text = ''; firePropChanged(P, ref, 'Text'); }
+                fireEv(P, ref, 'FocusGained', []);
+            });
+            el.addEventListener('blur', () => { const enter = !!el._enter; el._enter = false; fireEv(P, ref, 'FocusLost', [enter]); });
+            el.addEventListener('keydown', (e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter' && el.tagName === 'INPUT') { el._enter = true; el.blur(); }
+            });
+            el.addEventListener('input', () => { o.props.Text = el.value; firePropChanged(P, ref, 'Text'); });
+        } else {
+            el = document.createElement('div');
+            if (o.cls === 'TextLabel' || o.cls === 'TextButton') {
+                el._t = document.createElement('span');
+                el._t.style.cssText = 'position:absolute;inset:0;display:flex;pointer-events:none;overflow:hidden;padding:0 3px;box-sizing:border-box';
+                el.appendChild(el._t);
+            }
+            if (o.cls === 'ScrollingFrame') {
+                el._c = document.createElement('div');
+                el._c.style.cssText = 'position:relative;min-width:100%;min-height:100%;box-sizing:border-box';
+                el.appendChild(el._c);
+            }
+            if (o.cls === 'TextButton') {
+                el.style.cursor = 'pointer'; el.style.userSelect = 'none';
+                el.addEventListener('click', () => { fireEv(P, ref, 'Activated', []); fireEv(P, ref, 'MouseButton1Click', []); });
+                el.addEventListener('pointerdown', () => fireEv(P, ref, 'MouseButton1Down', []));
+                el.addEventListener('pointerup', () => fireEv(P, ref, 'MouseButton1Up', []));
+            }
+            el.addEventListener('pointerenter', () => fireEv(P, ref, 'MouseEnter', []));
+            el.addEventListener('pointerleave', () => fireEv(P, ref, 'MouseLeave', []));
+        }
+        el._gui = true;
+        return el;
+    }
+    const contentOf = el => el._c || el;
+
+    function applyGui(el, ref, o) {
+        const st = el.style, sz = gv(o, 'Size'), ps = gv(o, 'Position'), ap = gv(o, 'AnchorPoint');
+        st.boxSizing = 'border-box';
+        st.width = calc(sz.xs, sz.xo); st.height = calc(sz.ys, sz.yo);
+        if (el._inFlow) { st.position = 'relative'; st.left = st.top = ''; st.transform = ''; st.flex = '0 0 auto'; }
+        else {
+            st.position = 'absolute'; st.flex = '';
+            st.left = calc(ps.xs, ps.xo); st.top = calc(ps.ys, ps.yo);
+            st.transform = (ap.x || ap.y) ? 'translate(' + (-ap.x * 100) + '%,' + (-ap.y * 100) + '%)' : '';
+        }
+        const bt = gv(o, 'BackgroundTransparency');
+        st.background = bt >= 1 ? 'transparent' : rgb(gv(o, 'BackgroundColor3'), 1 - bt);
+        st.border = gv(o, 'BorderSizePixel') > 0 ? gv(o, 'BorderSizePixel') + 'px solid ' + rgb(gv(o, 'BorderColor3')) : 'none';
+        st.display = gv(o, 'Visible') ? '' : 'none';
+        st.overflow = o.cls === 'ScrollingFrame' ? 'auto' : (gv(o, 'ClipsDescendants') ? 'hidden' : '');
+        st.zIndex = String(gv(o, 'ZIndex') || 1);
+        if (o.cls === 'ScrollingFrame') {
+            const cs = gv(o, 'CanvasSize'), c = el._c;
+            c.style.width = (cs.xs || cs.xo) ? calc(cs.xs, cs.xo) : '100%';
+            c.style.height = (cs.ys || cs.yo) ? calc(cs.ys, cs.yo) : 'auto';
+        }
+        if (o.cls === 'TextLabel' || o.cls === 'TextButton' || o.cls === 'TextBox') {
+            st.color = rgb(gv(o, 'TextColor3'));
+            st.fontSize = (gv(o, 'TextSize') || 14) + 'px';
+            const xa = enName(gv(o, 'TextXAlignment')), ya = enName(gv(o, 'TextYAlignment'));
+            const jc = xa === 'Left' ? 'flex-start' : xa === 'Right' ? 'flex-end' : 'center';
+            if (o.cls === 'TextBox') {
+                st.textAlign = xa === 'Left' ? 'left' : xa === 'Right' ? 'right' : 'center';
+                st.padding = '0 4px';
+                if (el.placeholder !== gv(o, 'PlaceholderText')) el.placeholder = gv(o, 'PlaceholderText');
+                el.readOnly = gv(o, 'TextEditable') === false;
+                const tx = String(gv(o, 'Text'));
+                if (el.value !== tx) el.value = tx;
+            } else {
+                const t = el._t, tx = String(gv(o, 'Text'));
+                if (t.textContent !== tx) t.textContent = tx;
+                t.style.justifyContent = jc;
+                t.style.textAlign = xa === 'Left' ? 'left' : xa === 'Right' ? 'right' : 'center';
+                t.style.alignItems = ya === 'Top' ? 'flex-start' : ya === 'Bottom' ? 'flex-end' : 'center';
+                t.style.whiteSpace = gv(o, 'TextWrapped') ? 'pre-wrap' : 'pre';
+            }
+        }
+    }
+
+    function syncChildren(parentRef, cont) {
+        const po = VS.get(parentRef);
+        if (!po) return;
+        let layout = null, padding = null, corner = null, stroke = null;
+        const gui = [];
+        for (const k of po.kids) {
+            const o = VS.get(k);
+            if (!o) continue;
+            if (o.cls === 'UIListLayout') layout = o;
+            else if (o.cls === 'UIPadding') padding = o;
+            else if (o.cls === 'UICorner') corner = o;
+            else if (o.cls === 'UIStroke') stroke = o;
+            else if (GUI_OBJ.has(o.cls)) gui.push([k, o]);
+        }
+        // the container's own layout (UIListLayout -> flex) and padding
+        const cs = cont.style;
+        if (layout) {
+            const vertical = enName(gv(layout, 'FillDirection')) !== 'Horizontal';
+            const ha = enName(gv(layout, 'HorizontalAlignment')), va = enName(gv(layout, 'VerticalAlignment'));
+            const al = x => x === 'Center' ? 'center' : (x === 'Right' || x === 'Bottom') ? 'flex-end' : 'flex-start';
+            if (cs.display !== 'none') cs.display = 'flex';
+            cs.flexDirection = vertical ? 'column' : 'row';
+            cs.gap = udCss(gv(layout, 'Padding'));
+            cs.alignItems = al(vertical ? ha : va);
+            cs.justifyContent = al(vertical ? va : ha);
+            if (enName(gv(layout, 'SortOrder')) === 'LayoutOrder') gui.sort((a, b) => gv(a[1], 'LayoutOrder') - gv(b[1], 'LayoutOrder'));
+        } else if (cs.display === 'flex') { cs.display = ''; cs.flexDirection = cs.gap = cs.alignItems = cs.justifyContent = ''; }
+        if (padding) {
+            cs.paddingTop = udCss(gv(padding, 'PaddingTop')); cs.paddingBottom = udCss(gv(padding, 'PaddingBottom'));
+            cs.paddingLeft = udCss(gv(padding, 'PaddingLeft')); cs.paddingRight = udCss(gv(padding, 'PaddingRight'));
+        } else cs.padding = '';
+        const owner = cont._gui ? cont : (cont.parentNode && cont.parentNode._c === cont ? cont.parentNode : cont);
+        if (owner._gui) {
+            owner.style.borderRadius = corner ? udCss(gv(corner, 'CornerRadius')) : '';
+            if (stroke) owner.style.border = gv(stroke, 'Thickness') + 'px solid ' + rgb(gv(stroke, 'Color'));
+        }
+        const want = [];
+        for (const [k, o] of gui) {
+            let el = GEL.get(k);
+            if (!el) { el = createGuiEl(k, o); GEL.set(k, el); }
+            el._inFlow = !!layout;
+            applyGui(el, k, o);
+            want.push(el);
+            syncChildren(k, contentOf(el));
+        }
+        for (const c of Array.from(cont.children)) if (c._gui && !want.includes(c)) c.remove();
+        const base = cont._t ? 1 : 0;
+        want.forEach((el, i) => { if (cont.children[base + i] !== el) cont.insertBefore(el, cont.children[base + i] || null); });
+    }
+
+    function injectCss() {
+        if ($('rsw-plg-css')) return;
+        const s = document.createElement('style');
+        s.id = 'rsw-plg-css';
+        s.textContent =
+            '.rsw-plg-win{position:fixed;z-index:80;display:flex;flex-direction:column;background:var(--bg-surface,#1f2937);color:var(--text-primary,#e5e7eb);border:1px solid var(--border-strong,#4b5563);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.5);overflow:hidden}' +
+            '.rsw-plg-hd{display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:var(--bg-hover,#374151);cursor:move;touch-action:none;user-select:none;font-size:13px}' +
+            '.rsw-plg-x{cursor:pointer;padding:0 4px}' +
+            '.rsw-plg-body{flex:1;position:relative;overflow:hidden}' +
+            '#toolbar-top button.rsw-plg-btn.active{background:var(--accent-muted,#1d4ed8);color:var(--text-primary,#fff)}' +
+            '#toolbar-top button.rsw-plg-btn:disabled{opacity:.4}' +
+            '.rsw-plg-row{display:flex;align-items:center;gap:6px;margin:4px 0}.rsw-plg-row .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';
+        document.head.appendChild(s);
+    }
+
+    // ---------- the Lua side (one fengari state per plugin) ----------
+    // Everything crosses the bridge as JSON: __call(op, json) -> json. Datatypes are revived by shape/tag (see revive).
+    const LUA_PRELUDE = String.raw`
+local __call, __load = __call, __load
+local PLUGIN_NAME = __PLUGIN_NAME
+local unpack = table.unpack
+local wrap, revive, decode, encode
+local ESC = {['"'] = '\\"', ['\\'] = '\\\\', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t'}
+local ESCR = {n = '\n', r = '\r', t = '\t', b = '\b', f = '\f'}
+local function escch(c) return ESC[c] or string.format('\\u%04x', c:byte()) end
+local function num(v)
+  if v ~= v or v == math.huge or v == -math.huge then return 'null' end
+  return string.format('%.14g', v)
+end
+local function nkeys(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+
+function encode(v, out)
+  local t = type(v)
+  if t == 'nil' then out[#out + 1] = 'null'
+  elseif t == 'boolean' then out[#out + 1] = v and 'true' or 'false'
+  elseif t == 'number' then out[#out + 1] = num(v)
+  elseif t == 'string' then out[#out + 1] = '"' .. v:gsub('[%c"\\]', escch) .. '"'
+  elseif t == 'table' then
+    local mt = getmetatable(v)
+    if mt and mt.__type then
+      out[#out + 1] = mt.__enc and mt.__enc(v) or 'null'
+    else
+      local n = #v
+      if nkeys(v) == n then
+        out[#out + 1] = '['
+        for i = 1, n do if i > 1 then out[#out + 1] = ',' end encode(v[i], out) end
+        out[#out + 1] = ']'
+      else
+        out[#out + 1] = '{'
+        local first = true
+        for k, x in pairs(v) do
+          if not first then out[#out + 1] = ',' end
+          first = false
+          out[#out + 1] = '"' .. tostring(k):gsub('[%c"\\]', escch) .. '":'
+          encode(x, out)
+        end
+        out[#out + 1] = '}'
+      end
+    end
+  else out[#out + 1] = 'null' end
+end
+local function jstr(s) local o = {} encode(tostring(s), o) return o[1] end
+
+function decode(s, shape)
+  local pos = 1
+  local val
+  local function ws() pos = s:find('[^ \n\r\t]', pos) or #s + 1 end
+  local function str()
+    local out, i = {}, pos + 1
+    while true do
+      local j = s:find('["\\]', i)
+      if not j then error('JSON: unterminated string') end
+      out[#out + 1] = s:sub(i, j - 1)
+      if s:sub(j, j) == '"' then pos = j + 1 return table.concat(out) end
+      local e = s:sub(j + 1, j + 1)
+      if e == 'u' then
+        local cp = tonumber(s:sub(j + 2, j + 5), 16)
+        if cp >= 0xD800 and cp < 0xDC00 and s:sub(j + 6, j + 7) == '\\u' then
+          cp = 0x10000 + (cp - 0xD800) * 0x400 + (tonumber(s:sub(j + 8, j + 11), 16) - 0xDC00)
+          i = j + 12
+        else i = j + 6 end
+        out[#out + 1] = utf8.char(cp)
+      else out[#out + 1] = ESCR[e] or e i = j + 2 end
+    end
+  end
+  function val()
+    ws()
+    local c = s:sub(pos, pos)
+    if c == '{' then
+      pos = pos + 1
+      local o = {}
+      ws()
+      if s:sub(pos, pos) == '}' then pos = pos + 1 return revive(o, shape) end
+      while true do
+        ws() local k = str() ws()
+        pos = pos + 1
+        o[k] = val() ws()
+        local d = s:sub(pos, pos) pos = pos + 1
+        if d == '}' then break end
+      end
+      return revive(o, shape)
+    elseif c == '[' then
+      pos = pos + 1
+      local a, n = {}, 0
+      ws()
+      if s:sub(pos, pos) == ']' then pos = pos + 1 return a end
+      while true do
+        n = n + 1 a[n] = val() ws()
+        local d = s:sub(pos, pos) pos = pos + 1
+        if d == ']' then break end
+      end
+      return a
+    elseif c == '"' then return str()
+    elseif s:sub(pos, pos + 3) == 'true' then pos = pos + 4 return true
+    elseif s:sub(pos, pos + 4) == 'false' then pos = pos + 5 return false
+    elseif s:sub(pos, pos + 3) == 'null' then pos = pos + 4 return nil
+    end
+    local ns = s:match('^-?%d+%.?%d*[eE]?[+-]?%d*', pos)
+    if not ns or ns == '' then error('JSON: unexpected character at ' .. pos) end
+    pos = pos + #ns
+    return tonumber(ns)
+  end
+  return val()
+end
+
+-- ---------- datatypes ----------
+local V3m, V3mt = {}, {__type = 'Vector3'}
+local function v3(x, y, z) return setmetatable({X = x, Y = y, Z = z}, V3mt) end
+V3mt.__enc = function(v) return '{"x":' .. num(v.X) .. ',"y":' .. num(v.Y) .. ',"z":' .. num(v.Z) .. '}' end
+V3mt.__index = function(t, k)
+  if k == 'x' then return t.X elseif k == 'y' then return t.Y elseif k == 'z' then return t.Z
+  elseif k == 'Magnitude' then return math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z)
+  elseif k == 'Unit' then
+    local m = math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z)
+    if m == 0 then return t end
+    return v3(t.X / m, t.Y / m, t.Z / m)
+  end
+  return V3m[k]
+end
+V3mt.__add = function(a, b) return v3(a.X + b.X, a.Y + b.Y, a.Z + b.Z) end
+V3mt.__sub = function(a, b) return v3(a.X - b.X, a.Y - b.Y, a.Z - b.Z) end
+V3mt.__mul = function(a, b)
+  if type(a) == 'number' then return v3(a * b.X, a * b.Y, a * b.Z) end
+  if type(b) == 'number' then return v3(a.X * b, a.Y * b, a.Z * b) end
+  return v3(a.X * b.X, a.Y * b.Y, a.Z * b.Z)
+end
+V3mt.__div = function(a, b)
+  if type(b) == 'number' then return v3(a.X / b, a.Y / b, a.Z / b) end
+  return v3(a.X / b.X, a.Y / b.Y, a.Z / b.Z)
+end
+V3mt.__unm = function(a) return v3(-a.X, -a.Y, -a.Z) end
+V3mt.__eq = function(a, b) return a.X == b.X and a.Y == b.Y and a.Z == b.Z end
+V3mt.__tostring = function(v) return v.X .. ', ' .. v.Y .. ', ' .. v.Z end
+function V3m.Dot(a, b) return a.X * b.X + a.Y * b.Y + a.Z * b.Z end
+function V3m.Cross(a, b) return v3(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X) end
+function V3m.Lerp(a, b, t) return a + (b - a) * t end
+Vector3 = {new = function(x, y, z) return v3(x or 0, y or 0, z or 0) end}
+Vector3.zero, Vector3.one = v3(0, 0, 0), v3(1, 1, 1)
+Vector3.xAxis, Vector3.yAxis, Vector3.zAxis = v3(1, 0, 0), v3(0, 1, 0), v3(0, 0, 1)
+
+local C3mt = {__type = 'Color3'}
+local function c3(r, g, b) return setmetatable({R = r, G = g, B = b}, C3mt) end
+C3mt.__enc = function(c) return '{"r":' .. num(c.R) .. ',"g":' .. num(c.G) .. ',"b":' .. num(c.B) .. '}' end
+C3mt.__eq = function(a, b) return a.R == b.R and a.G == b.G and a.B == b.B end
+C3mt.__tostring = function(c) return c.R .. ', ' .. c.G .. ', ' .. c.B end
+Color3 = {
+  new = function(r, g, b) return c3(r or 0, g or 0, b or 0) end,
+  fromRGB = function(r, g, b) return c3((r or 0) / 255, (g or 0) / 255, (b or 0) / 255) end,
+  fromHex = function(h) h = h:gsub('#', '') return c3(tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255) end,
+  fromHSV = function(h, s, v)
+    local i = math.floor(h * 6) local f = h * 6 - i
+    local p, q, t = v * (1 - s), v * (1 - f * s), v * (1 - (1 - f) * s)
+    i = i % 6
+    if i == 0 then return c3(v, t, p) elseif i == 1 then return c3(q, v, p) elseif i == 2 then return c3(p, v, t)
+    elseif i == 3 then return c3(p, q, v) elseif i == 4 then return c3(t, p, v) end
+    return c3(v, p, q)
+  end,
+}
+
+local CFm, CFmt = {}, {__type = 'CFrame'}
+local function cf(x, y, z, m) return setmetatable({X = x, Y = y, Z = z, m = m or {1, 0, 0, 0, 1, 0, 0, 0, 1}}, CFmt) end
+CFmt.__enc = function(c)
+  local m = {}
+  for i = 1, 9 do m[i] = num(c.m[i]) end
+  return '{"matrix":[' .. table.concat(m, ',') .. '],"position":{"x":' .. num(c.X) .. ',"y":' .. num(c.Y) .. ',"z":' .. num(c.Z) .. '}}'
+end
+local function mulm(a, b)
+  local r = {}
+  for i = 0, 2 do for j = 0, 2 do
+    local s = 0
+    for k = 0, 2 do s = s + a[i * 3 + k + 1] * b[k * 3 + j + 1] end
+    r[i * 3 + j + 1] = s
+  end end
+  return r
+end
+CFmt.__index = function(t, k)
+  local m = rawget(t, 'm')
+  if k == 'Position' then return v3(t.X, t.Y, t.Z)
+  elseif k == 'x' then return t.X elseif k == 'y' then return t.Y elseif k == 'z' then return t.Z
+  elseif k == 'RightVector' then return v3(m[1], m[4], m[7])
+  elseif k == 'UpVector' then return v3(m[2], m[5], m[8])
+  elseif k == 'LookVector' then return v3(-m[3], -m[6], -m[9]) end
+  return CFm[k]
+end
+CFmt.__mul = function(a, b)
+  local mt = getmetatable(b)
+  local am = a.m
+  if mt == CFmt then
+    return cf(am[1] * b.X + am[2] * b.Y + am[3] * b.Z + a.X, am[4] * b.X + am[5] * b.Y + am[6] * b.Z + a.Y,
+      am[7] * b.X + am[8] * b.Y + am[9] * b.Z + a.Z, mulm(am, b.m))
+  elseif mt == V3mt then
+    return v3(am[1] * b.X + am[2] * b.Y + am[3] * b.Z + a.X, am[4] * b.X + am[5] * b.Y + am[6] * b.Z + a.Y,
+      am[7] * b.X + am[8] * b.Y + am[9] * b.Z + a.Z)
+  end
+  error('CFrame * expects a CFrame or Vector3', 2)
+end
+CFmt.__add = function(a, v) return cf(a.X + v.X, a.Y + v.Y, a.Z + v.Z, a.m) end
+CFmt.__sub = function(a, v) return cf(a.X - v.X, a.Y - v.Y, a.Z - v.Z, a.m) end
+CFmt.__eq = function(a, b)
+  if a.X ~= b.X or a.Y ~= b.Y or a.Z ~= b.Z then return false end
+  for i = 1, 9 do if a.m[i] ~= b.m[i] then return false end end
+  return true
+end
+CFmt.__tostring = function(c) return c.X .. ', ' .. c.Y .. ', ' .. c.Z end
+function CFm.Inverse(c)
+  local m = c.m
+  local t = {m[1], m[4], m[7], m[2], m[5], m[8], m[3], m[6], m[9]}
+  return cf(-(t[1] * c.X + t[2] * c.Y + t[3] * c.Z), -(t[4] * c.X + t[5] * c.Y + t[6] * c.Z), -(t[7] * c.X + t[8] * c.Y + t[9] * c.Z), t)
+end
+function CFm.ToWorldSpace(a, b) return a * b end
+function CFm.ToObjectSpace(a, b) return a:Inverse() * b end
+function CFm.PointToWorldSpace(a, v) return a * v end
+function CFm.PointToObjectSpace(a, v) return a:Inverse() * v end
+function CFm.VectorToWorldSpace(a, v)
+  local m = a.m
+  return v3(m[1] * v.X + m[2] * v.Y + m[3] * v.Z, m[4] * v.X + m[5] * v.Y + m[6] * v.Z, m[7] * v.X + m[8] * v.Y + m[9] * v.Z)
+end
+function CFm.GetComponents(c) return c.X, c.Y, c.Z, unpack(c.m) end
+function CFm.ToEulerAnglesXYZ(c)
+  local m = c.m
+  return math.atan(-m[6], m[9]), math.asin(math.max(-1, math.min(1, m[3]))), math.atan(-m[2], m[1])
+end
+CFm.ToOrientation = CFm.ToEulerAnglesXYZ
+local function rx(a) local c, s = math.cos(a), math.sin(a) return {1, 0, 0, 0, c, -s, 0, s, c} end
+local function ry(a) local c, s = math.cos(a), math.sin(a) return {c, 0, s, 0, 1, 0, -s, 0, c} end
+local function rz(a) local c, s = math.cos(a), math.sin(a) return {c, -s, 0, s, c, 0, 0, 0, 1} end
+CFrame = {}
+function CFrame.lookAt(pos, target, up)
+  local look = (target - pos).Unit
+  local right = look:Cross(up or v3(0, 1, 0)).Unit
+  local u = right:Cross(look)
+  return cf(pos.X, pos.Y, pos.Z, {right.X, u.X, -look.X, right.Y, u.Y, -look.Y, right.Z, u.Z, -look.Z})
+end
+function CFrame.new(a, b, c, ...)
+  if a == nil then return cf(0, 0, 0) end
+  if getmetatable(a) == V3mt then
+    if b ~= nil and getmetatable(b) == V3mt then return CFrame.lookAt(a, b) end
+    return cf(a.X, a.Y, a.Z)
+  end
+  if select('#', ...) >= 9 then return cf(a, b, c, {...}) end
+  return cf(a, b or 0, c or 0)
+end
+function CFrame.Angles(x, y, z) return cf(0, 0, 0, mulm(mulm(rx(x), ry(y)), rz(z))) end
+CFrame.fromEulerAnglesXYZ = CFrame.Angles
+function CFrame.fromOrientation(x, y, z) return cf(0, 0, 0, mulm(mulm(ry(y), rx(x)), rz(z))) end
+CFrame.identity = cf(0, 0, 0)
+local function cffromjson(o)
+  local m = o.matrix
+  if #m ~= 9 then m = nil end
+  return cf(o.position.x, o.position.y, o.position.z, m)
+end
+
+local UDmt = {__type = 'UDim'}
+UDmt.__enc = function(u) return '{"$t":"UDim","s":' .. num(u.Scale) .. ',"o":' .. num(u.Offset) .. '}' end
+UDim = {new = function(s, o) return setmetatable({Scale = s or 0, Offset = o or 0}, UDmt) end}
+local UD2mt = {__type = 'UDim2'}
+UD2mt.__enc = function(u)
+  return '{"$t":"UDim2","xs":' .. num(u.X.Scale) .. ',"xo":' .. num(u.X.Offset) .. ',"ys":' .. num(u.Y.Scale) .. ',"yo":' .. num(u.Y.Offset) .. '}'
+end
+UD2mt.__index = function(t, k) if k == 'Width' then return t.X elseif k == 'Height' then return t.Y end end
+UDim2 = {
+  new = function(xs, xo, ys, yo) return setmetatable({X = UDim.new(xs, xo), Y = UDim.new(ys, yo)}, UD2mt) end,
+  fromScale = function(x, y) return UDim2.new(x, 0, y, 0) end,
+  fromOffset = function(x, y) return UDim2.new(0, x, 0, y) end,
+}
+local V2mt = {__type = 'Vector2'}
+local function v2(x, y) return setmetatable({X = x, Y = y}, V2mt) end
+V2mt.__enc = function(v) return '{"$t":"V2","x":' .. num(v.X) .. ',"y":' .. num(v.Y) .. '}' end
+V2mt.__index = function(t, k) if k == 'Magnitude' then return math.sqrt(t.X * t.X + t.Y * t.Y) end end
+V2mt.__add = function(a, b) return v2(a.X + b.X, a.Y + b.Y) end
+V2mt.__sub = function(a, b) return v2(a.X - b.X, a.Y - b.Y) end
+V2mt.__mul = function(a, b)
+  if type(a) == 'number' then return v2(a * b.X, a * b.Y) end
+  if type(b) == 'number' then return v2(a.X * b, a.Y * b) end
+  return v2(a.X * b.X, a.Y * b.Y)
+end
+V2mt.__eq = function(a, b) return a.X == b.X and a.Y == b.Y end
+V2mt.__tostring = function(v) return v.X .. ', ' .. v.Y end
+Vector2 = {new = function(x, y) return v2(x or 0, y or 0) end, zero = v2(0, 0)}
+
+local ENUMV = {
+  Material = {Plastic = 256, SmoothPlastic = 272, Neon = 288, Wood = 512, WoodPlanks = 528, Marble = 784, Basalt = 788, Slate = 800,
+    CrackedLava = 804, Concrete = 816, Limestone = 820, Granite = 832, Pavement = 836, Brick = 848, Pebble = 864, Cobblestone = 880,
+    Rock = 896, Sandstone = 912, CorrodedMetal = 1040, DiamondPlate = 1056, Foil = 1072, Metal = 1088, Grass = 1280, LeafyGrass = 1284,
+    Sand = 1296, Fabric = 1312, Snow = 1328, Mud = 1344, Ground = 1360, Asphalt = 1376, Salt = 1392, Ice = 1536, Glacier = 1552,
+    Glass = 1568, ForceField = 1584, Air = 1792, Water = 2048},
+  PartType = {Ball = 0, Block = 1, Cylinder = 2},
+}
+local ITm = {__type = 'EnumItem'}
+ITm.__enc = function(i)
+  return '{"$t":"Enum","e":' .. jstr(i.EnumType) .. ',"n":' .. jstr(i.Name) .. ',"v":' .. num(i.Value) .. ',"k":' .. (i.known and 'true' or 'false') .. '}'
+end
+ITm.__tostring = function(i) return 'Enum.' .. i.EnumType .. '.' .. i.Name end
+Enum = setmetatable({}, {__index = function(t, name)
+  local vals = ENUMV[name]
+  local et = setmetatable({}, {__index = function(e, item)
+    local v = vals and vals[item]
+    local it = setmetatable({Name = item, Value = v or 0, EnumType = name, known = v ~= nil}, ITm)
+    rawset(e, item, it)
+    return it
+  end})
+  rawset(t, name, et)
+  return et
+end})
+local function enumFromValue(name, n)
+  for k, v in pairs(ENUMV[name] or {}) do if v == n then return Enum[name][k] end end
+end
+local DWmt = {__type = 'DockWidgetPluginGuiInfo'}
+DWmt.__enc = function(i)
+  return '{"state":' .. jstr(i.state) .. ',"enabled":' .. tostring(i.enabled) .. ',"fw":' .. num(i.fw) .. ',"fh":' .. num(i.fh) .. ',"mw":' .. num(i.mw) .. ',"mh":' .. num(i.mh) .. '}'
+end
+DockWidgetPluginGuiInfo = {new = function(state, enabled, override, fw, fh, mw, mh)
+  return setmetatable({state = state and state.Name or 'Float', enabled = enabled and true or false, fw = fw or 300, fh = fh or 250, mw = mw or 150, mh = mh or 150}, DWmt)
+end}
+Random = {new = function(seed)
+  if seed then math.randomseed(seed) end
+  local o = {}
+  function o:NextNumber(a, b) if a then return a + math.random() * (b - a) end return math.random() end
+  function o:NextInteger(a, b) return math.random(a, b) end
+  return o
+end}
+
+function revive(o, shape)
+  local r = o['$ref']
+  if r ~= nil then return wrap(r) end
+  local t = o['$t']
+  if t then
+    if t == 'UDim2' then return UDim2.new(o.xs, o.xo, o.ys, o.yo)
+    elseif t == 'UDim' then return UDim.new(o.s, o.o)
+    elseif t == 'V2' then return v2(o.x, o.y)
+    elseif t == 'Enum' then return Enum[o.e][o.n] end
+    return o
+  end
+  if shape then
+    if o.matrix and o.position then return cffromjson(o) end
+    if o.x ~= nil and o.y ~= nil and o.z ~= nil and nkeys(o) == 3 then return v3(o.x, o.y, o.z) end
+    if o.r ~= nil and o.g ~= nil and o.b ~= nil and nkeys(o) == 3 then return c3(o.r, o.g, o.b) end
+  end
+  return o
+end
+
+local function call(op, args)
+  local out = {}
+  encode(args or {}, out)
+  local r = decode(__call(op, table.concat(out)), true)
+  if r.err then error(r.err, 3) end
+  return r.r
+end
+local function logmsg(level, msg) call('log', {l = level, m = tostring(msg)}) end
+
+-- ---------- threads and signals ----------
+local sleepers, cancelled, nextSleep = {}, setmetatable({}, {__mode = 'k'}), 0
+local function runco(co, ...)
+  local ok, err = coroutine.resume(co, ...)
+  if not ok then logmsg('error', err) end
+end
+local function spawnco(fn, ...)
+  local co = coroutine.create(fn)
+  runco(co, ...)
+  return co
+end
+task = {}
+function task.wait(t)
+  local co, ismain = coroutine.running()
+  if ismain then error('task.wait must be called from a thread', 2) end
+  nextSleep = nextSleep + 1
+  sleepers[nextSleep] = co
+  call('sleep', {id = nextSleep, t = t or 0.03})
+  return coroutine.yield()
+end
+function task.spawn(fn, ...) if type(fn) == 'thread' then runco(fn, ...) return fn end return spawnco(fn, ...) end
+function task.delay(t, fn, ...) return spawnco(function(...) task.wait(t) fn(...) end, ...) end
+function task.defer(fn, ...) return spawnco(function(...) task.wait(0) fn(...) end, ...) end
+function task.cancel(co) cancelled[co] = true end
+wait, delay = task.wait, task.delay
+spawn = task.spawn
+function __wake(id)
+  local co = sleepers[id]
+  sleepers[id] = nil
+  if co and not cancelled[co] then runco(co, 0) end
+end
+function tick() return os.time() + (os.clock() % 1) end
+function time() return os.clock() end
+
+local SigM, ConnM = {}, {}
+SigM.__index = SigM
+ConnM.__index = ConnM
+local function Signal() return setmetatable({h = {}}, SigM) end
+function SigM:Connect(fn)
+  local c = setmetatable({Connected = true, fn = fn, sig = self}, ConnM)
+  self.h[#self.h + 1] = c
+  if self.onconnect then self.onconnect(self) end
+  return c
+end
+function SigM:Once(fn) local c c = self:Connect(function(...) c:Disconnect() fn(...) end) return c end
+function SigM:Wait() local co = coroutine.running() self:Once(function(...) runco(co, ...) end) return coroutine.yield() end
+function SigM:Fire(...)
+  local args = table.pack(...)
+  local hs = {unpack(self.h)}
+  for _, c in ipairs(hs) do if c.Connected then spawnco(c.fn, unpack(args, 1, args.n)) end end
+end
+function ConnM:Disconnect()
+  self.Connected = false
+  local h = self.sig.h
+  for i = #h, 1, -1 do if h[i] == self then table.remove(h, i) end end
+  if self.sig.ondisconnect then self.sig.ondisconnect(self.sig) end
+end
+
+-- Luau generic-for ("for k, v in t do") is rewritten by preprocessLuau into __geniter(t), as in Play mode
+function __geniter(f, s, c)
+  if type(f) == 'table' and s == nil and c == nil then
+    local mt = getmetatable(f)
+    if not (mt and mt.__call) then
+      if #f > 0 then
+        local n = #f
+        return function(_, i) i = i + 1 if i <= n then return i, f[i] end end, f, 0
+      end
+      return next, f, nil
+    end
+  end
+  return f, s, c
+end
+
+-- ---------- instances ----------
+local IM, IMT = {}, {__type = 'Instance'}
+local proxies = setmetatable({}, {__mode = 'v'})
+local sigs = {}
+function wrap(ref)
+  if ref == nil then return nil end
+  local p = proxies[ref]
+  if p == nil then p = setmetatable({__ref = ref}, IMT) proxies[ref] = p end
+  return p
+end
+IMT.__enc = function(p) return '{"$ref":' .. num(rawget(p, '__ref')) .. '}' end
+IMT.__tostring = function(p) return tostring(call('get', {ref = rawget(p, '__ref'), p = 'Name'}).v) end
+local function getsig(ref, name)
+  local s = sigs[ref]
+  if not s then s = {} sigs[ref] = s end
+  local g = s[name]
+  if not g then g = Signal() s[name] = g end
+  return g
+end
+local function fire(ref, name, ...)
+  local s = sigs[ref]
+  local g = s and s[name]
+  if g then g:Fire(...) end
+end
+local function fireOn(p, name, ...) if p then fire(rawget(p, '__ref'), name, ...) end end
+local function remap(v, s)
+  local p = proxies[v]
+  if p then rawset(p, '__ref', s) proxies[s] = p proxies[v] = nil end
+  if sigs[v] then sigs[s] = sigs[v] sigs[v] = nil end
+end
+local EVENTS = {}
+for _, n in ipairs({'Changed', 'ChildAdded', 'ChildRemoved', 'DescendantAdded', 'DescendantRemoving', 'AncestryChanged', 'Destroying',
+  'Activated', 'MouseButton1Click', 'MouseButton1Down', 'MouseButton1Up', 'MouseEnter', 'MouseLeave', 'FocusLost', 'FocusGained',
+  'WindowFocused', 'WindowFocusReleased'}) do EVENTS[n] = true end
+local ENUM_PROPS = {Material = 'Material', Shape = 'PartType'}
+IMT.__index = function(self, k)
+  local m = IM[k]
+  if m then return m end
+  local ref = rawget(self, '__ref')
+  if EVENTS[k] then return getsig(ref, k) end
+  local r = call('get', {ref = ref, p = k})
+  if r.none then
+    local c = call('q', {ref = ref, m = 'FindFirstChild', a = {k}})
+    if c then return c end
+    error(tostring(k) .. ' is not a valid member of ' .. tostring(call('get', {ref = ref, p = 'ClassName'}).v), 2)
+  end
+  local v = r.v
+  local ep = ENUM_PROPS[k]
+  if ep and type(v) == 'number' then v = enumFromValue(ep, v) or v end
+  return v
+end
+IMT.__newindex = function(self, k, v)
+  local ref = rawget(self, '__ref')
+  if k == 'Parent' then
+    local old = call('get', {ref = ref, p = 'Parent'}).v
+    local res = call('setparent', {ref = ref, parent = v})
+    if res then for _, p in ipairs(res) do remap(p[1], p[2]) end end
+    ref = rawget(self, '__ref')
+    fireOn(old, 'ChildRemoved', self)
+    fireOn(v, 'ChildAdded', self)
+    fire(ref, 'AncestryChanged', self, v)
+    fire(ref, 'prop:Parent') fire(ref, 'Changed', 'Parent')
+    return
+  end
+  call('set', {ref = ref, p = k, v = v})
+  fire(ref, 'prop:' .. k) fire(ref, 'Changed', k)
+end
+local function q(self, m, ...) return call('q', {ref = rawget(self, '__ref'), m = m, a = {...}}) end
+for _, m in ipairs({'GetChildren', 'GetDescendants', 'FindFirstChild', 'FindFirstChildOfClass', 'FindFirstChildWhichIsA',
+  'FindFirstAncestor', 'FindFirstAncestorOfClass', 'FindFirstAncestorWhichIsA', 'IsA', 'IsDescendantOf', 'GetFullName'}) do
+  IM[m] = function(self, ...) return q(self, m, ...) end
+end
+function IM.IsAncestorOf(self, other) return other:IsDescendantOf(self) end
+function IM.WaitForChild(self, name, timeout)
+  local waited = 0
+  while true do
+    local c = q(self, 'FindFirstChild', name)
+    if c then return c end
+    if timeout and waited >= timeout then return nil end
+    task.wait(0.1)
+    waited = waited + 0.1
+  end
+end
+function IM.Clone(self) return call('clone', {ref = rawget(self, '__ref')}) end
+function IM.Destroy(self)
+  local ref = rawget(self, '__ref')
+  fire(ref, 'Destroying')
+  call('destroy', {ref = ref})
+end
+function IM.ClearAllChildren(self) for _, c in ipairs(q(self, 'GetChildren')) do c:Destroy() end end
+function IM.GetPropertyChangedSignal(self, name) return getsig(rawget(self, '__ref'), 'prop:' .. name) end
+function IM.GetAttribute(self, n) return call('attr', {ref = rawget(self, '__ref'), n = n}) end
+function IM.SetAttribute(self, n, v) call('attr', {ref = rawget(self, '__ref'), n = n, set = true, v = v}) end
+function IM.GetAttributes(self) return call('attr', {ref = rawget(self, '__ref'), all = true}) end
+local services = {}
+local function getService(self, name, strict)
+  if services[name] then return services[name] end
+  local r = call('service', {n = name})
+  if r then return r end
+  if strict then error(tostring(name) .. ' is not available as a service here', 3) end
+end
+function IM.GetService(self, name) return getService(self, name, true) end
+function IM.FindService(self, name) return getService(self, name, false) end
+Instance = {new = function(cls, parent)
+  local inst = call('new', {cls = tostring(cls), parent = parent})
+  fireOn(parent, 'ChildAdded', inst)
+  return inst
+end}
+game = wrap(-1)
+setmetatable(_G, {__index = function(_, k) if k == 'workspace' then return game:GetService('Workspace') end end})
+function typeof(v)
+  if type(v) == 'table' then local mt = getmetatable(v) if mt and mt.__type then return mt.__type end end
+  return type(v)
+end
+
+local modcache = {}
+function require(m)
+  local ref = type(m) == 'table' and rawget(m, '__ref')
+  if not ref then error('require expects a ModuleScript', 2) end
+  if modcache[ref] ~= nil then return modcache[ref].v end
+  local src = call('get', {ref = ref, p = 'Source'}).v
+  if type(src) ~= 'string' then error('require: not a ModuleScript', 2) end
+  local fn, err = __load('local script = ... ; ' .. src, '=' .. tostring(call('get', {ref = ref, p = 'Name'}).v))
+  if not fn then error(err, 2) end
+  local res = fn(m)
+  modcache[ref] = {v = res}
+  return res
+end
+
+local function fmt(...)
+  local t, p = table.pack(...), {}
+  for i = 1, t.n do p[i] = tostring(t[i]) end
+  return table.concat(p, '\t')
+end
+function print(...) logmsg('print', fmt(...)) end
+function warn(...) logmsg('warn', fmt(...)) end
+
+math.clamp = math.clamp or function(x, a, b) return math.max(a, math.min(b, x)) end
+math.round = math.round or function(x) return x >= 0 and math.floor(x + 0.5) or math.ceil(x - 0.5) end
+math.sign = math.sign or function(x) return x > 0 and 1 or (x < 0 and -1 or 0) end
+table.find = table.find or function(t, v, init) for i = init or 1, #t do if t[i] == v then return i end end end
+table.clear = table.clear or function(t) for k in pairs(t) do t[k] = nil end end
+table.clone = table.clone or function(t) local r = {} for k, v in pairs(t) do r[k] = v end return setmetatable(r, getmetatable(t)) end
+string.split = string.split or function(s, sep)
+  sep = sep or ','
+  local out, i = {}, 1
+  if sep == '' then for c in s:gmatch('.') do out[#out + 1] = c end return out end
+  while true do
+    local a, b = s:find(sep, i, true)
+    if not a then out[#out + 1] = s:sub(i) break end
+    out[#out + 1] = s:sub(i, a - 1)
+    i = b + 1
+  end
+  return out
+end
+
+-- ---------- services ----------
+local Sel = {SelectionChanged = Signal()}
+function Sel:Get() return call('selget') end
+function Sel:Set(t) call('selset', {list = t}) end
+function Sel:Add(t) local cur = call('selget') for _, x in ipairs(t) do cur[#cur + 1] = x end call('selset', {list = cur}) end
+function Sel:Remove(t)
+  local drop, keep = {}, {}
+  for _, x in ipairs(t) do drop[x] = true end
+  for _, x in ipairs(call('selget')) do if not drop[x] then keep[#keep + 1] = x end end
+  call('selset', {list = keep})
+end
+services.Selection = Sel
+function __selection_changed() Sel.SelectionChanged:Fire() end
+
+local warned = {}
+local function once(key, text) if not warned[key] then warned[key] = true logmsg('warn', text) end end
+services.ChangeHistoryService = {
+  SetWaypoint = function() end,
+  TryBeginRecording = function(_, name) return name end,
+  FinishRecording = function() end,
+  ResetWaypoints = function() end,
+  GetCanUndo = function() return false end,
+  GetCanRedo = function() return false end,
+  Undo = function() once('undo', 'ChangeHistoryService:Undo is not supported in RbxStudio') end,
+  Redo = function() once('redo', 'ChangeHistoryService:Redo is not supported in RbxStudio') end,
+}
+local RS = {Heartbeat = Signal(), RenderStepped = Signal(), Stepped = Signal()}
+local function hbwatch() call('tick', {on = #RS.Heartbeat.h + #RS.RenderStepped.h + #RS.Stepped.h > 0}) end
+for _, s in ipairs({RS.Heartbeat, RS.RenderStepped, RS.Stepped}) do s.onconnect, s.ondisconnect = hbwatch, hbwatch end
+function RS:IsEdit() return true end
+function RS:IsRunning() return false end
+function RS:IsRunMode() return false end
+function RS:IsStudio() return true end
+services.RunService = RS
+function __heartbeat(dt) RS.Stepped:Fire(os.clock(), dt) RS.RenderStepped:Fire(dt) RS.Heartbeat:Fire(dt) end
+local function noHttp() error('HttpService requests are not supported in RbxStudio plugins', 2) end
+services.HttpService = {
+  JSONEncode = function(_, v) local o = {} encode(v, o) return table.concat(o) end,
+  JSONDecode = function(_, s) return decode(s, false) end,
+  GenerateGUID = function(_, wrapb)
+    local g = string.gsub('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx', '[xy]', function(c)
+      local v = c == 'x' and math.random(0, 15) or math.random(8, 11)
+      return string.format('%x', v)
+    end)
+    if wrapb == false then return g end
+    return '{' .. g .. '}'
+  end,
+  UrlEncode = function(_, s) return (s:gsub('[^%w%-_%.~]', function(c) return string.format('%%%02X', c:byte()) end)) end,
+  GetAsync = noHttp, PostAsync = noHttp, RequestAsync = noHttp,
+}
+
+-- ---------- the plugin object ----------
+local btnsig = {}
+local function makeButton(bid)
+  local state = {Enabled = true, Active = false, ClickableWhenViewportHidden = true}
+  local click = Signal()
+  btnsig[bid] = click
+  local methods = {SetActive = function(_, v) state.Active = v and true or false call('btn', {id = bid, active = state.Active}) end}
+  return setmetatable({}, {
+    __type = 'PluginToolbarButton',
+    __index = function(_, k) if k == 'Click' then return click end return methods[k] or state[k] end,
+    __newindex = function(_, k, v) state[k] = v if k == 'Enabled' then call('btn', {id = bid, enabled = v and true or false}) end end,
+  })
+end
+function __btn_click(bid) local s = btnsig[bid] if s then s:Fire() end end
+function __ev(ref, name, json)
+  local s = sigs[ref]
+  local g = s and s[name]
+  if g then
+    local a = decode(json or '[]', true)
+    g:Fire(unpack(a, 1, #a))
+  end
+end
+plugin = setmetatable({Name = PLUGIN_NAME, Unloading = Signal(), Deactivation = Signal()}, {
+  __index = function(_, k) return function() error('plugin:' .. tostring(k) .. ' is not supported in RbxStudio yet', 2) end end})
+function plugin:CreateToolbar(name)
+  local tid = call('toolbar', {name = tostring(name)})
+  local tb = {}
+  function tb:CreateButton(id, tip, icon, text)
+    local bid = call('button', {tb = tid, id = tostring(id), tip = tostring(tip or ''), icon = tostring(icon or ''), text = tostring(text or '')})
+    return makeButton(bid)
+  end
+  return setmetatable(tb, {__type = 'PluginToolbar'})
+end
+function plugin:CreateDockWidgetPluginGui(id, info) return call('widget', {id = tostring(id), info = info}) end
+function plugin:CreatePluginAction() return {Triggered = Signal()} end
+function plugin:GetSetting(k) return call('getsetting', {k = tostring(k)}) end
+function plugin:SetSetting(k, v) call('setsetting', {k = tostring(k), v = v}) end
+function plugin:Activate() end
+function plugin:Deactivate() end
+function plugin:IsActivated() return false end
+function plugin:GetMouse()
+  return setmetatable({X = 0, Y = 0, Hit = CFrame.new()}, {__index = function(t, k) local s = Signal() rawset(t, k, s) return s end})
+end
+function __unload() plugin.Unloading:Fire() end
+function __run_main(ref)
+  local src = call('get', {ref = ref, p = 'Source'}).v
+  local fn, err = __load('local script = ... ; ' .. tostring(src), '=' .. PLUGIN_NAME)
+  if not fn then logmsg('error', err) return end
+  spawnco(fn, wrap(ref))
+end
+`;
+
+    // ---------- the host: starting / stopping plugins, the JS side of the bridge ----------
+    const RUN = new Map();          // plugin id -> P
+    let hbRaf = 0, hbLast = 0, lastSel = '', lastPlace = null, pollTimer = null, pollN = 0;
+    const SETTINGS_KEY = 'rsw_plugin_settings:';
+
+    function loadFengari() {
+        return (typeof ensureFengariLoaded === 'function') ? ensureFengariLoaded() : Promise.resolve(!!window.fengari);
+    }
+    function callLua(P, fname, ...args) {
+        if (!P.L || P.stopped) return;
+        const { lua } = window.fengari, L = P.L;
+        lua.lua_getglobal(L, fname);
+        for (const a of args) {
+            if (typeof a === 'number') lua.lua_pushnumber(L, a);
+            else if (typeof a === 'string') lua.lua_pushstring(L, window.fengari.to_luastring(a));
+            else lua.lua_pushnil(L);
+        }
+        if (lua.lua_pcall(L, args.length, 0, 0) !== lua.LUA_OK) {
+            let msg = 'error'; try { msg = lua.lua_tojsstring(L, -1); } catch (e) { /* keep */ }
+            lua.lua_pop(L, 1);
+            logOut('error', msg, P);
+        }
+    }
+    function fireEv(P, ref, name, args) { callLua(P, '__ev', ref, name, JSON.stringify(args || [])); }
+    function firePropChanged(P, ref, prop) { fireEv(P, ref, 'prop:' + prop, []); fireEv(P, ref, 'Changed', [prop]); }
+
+    function selectionSet(refs) {
+        refs = refs.filter(r => typeof r === 'number' && r >= 0 && sceneHas(r));
+        if (!refs.length) { deselect(); return; }
+        selectedRefs = new Set(refs);
+        selectedRef = refs[refs.length - 1];
+        selAnchorRef = selectedRef;
+        try { revealRefs(refs, selectedRef); } catch (e) { /* tree not ready */ }
+        highlightSelected(selectedRef); renderTree(); updateInventoryCount();
+        api('GET', '/api/instance/' + selectedRef).then(pr => { if (pr && pr.ok) renderProps(pr); });
+    }
+    const selSig = () => (typeof selectedRefs === 'undefined') ? '' : [...selectedRefs].sort((a, b) => a - b).join(',');
+
+    function getSetting(P, k) {
+        try { const all = JSON.parse(localStorage.getItem(SETTINGS_KEY + P.id) || '{}'); return all[k]; } catch (e) { return undefined; }
+    }
+    function setSetting(P, k, v) {
+        try {
+            const all = JSON.parse(localStorage.getItem(SETTINGS_KEY + P.id) || '{}');
+            if (v === undefined || v === null) delete all[k]; else all[k] = v;
+            localStorage.setItem(SETTINGS_KEY + P.id, JSON.stringify(all));
+        } catch (e) { /* storage unavailable: the setting just does not persist */ }
+    }
+
+    function addToolbarButton(P, a) {
+        const tb = P.toolbars.get(a.tb);
+        const bar = $('toolbar-top'), end = $('rsw-plg-end');
+        if (!tb || !bar) throw new Error('Toolbar not found');
+        if (!tb.sep) {
+            tb.sep = document.createElement('div'); tb.sep.className = 'sep';
+            bar.insertBefore(tb.sep, end); P.els.push(tb.sep);
+        }
+        const id = P.nextBtn++;
+        const b = document.createElement('button');
+        b.className = 'rsw-plg-btn m-keep';
+        b.textContent = a.text || a.id;
+        b.title = tb.name + ': ' + (a.tip || a.text || a.id);
+        b.onclick = () => callLua(P, '__btn_click', id);
+        bar.insertBefore(b, end); P.els.push(b);
+        P.buttons.set(id, b);
+        return id;
+    }
+
+    function hbLoop(ts) {
+        hbRaf = 0;
+        const dt = hbLast ? Math.min(0.1, (ts - hbLast) / 1000) : 0.016;
+        hbLast = ts;
+        let any = false;
+        for (const P of RUN.values()) if (P.hb) { any = true; callLua(P, '__heartbeat', dt); }
+        if (any) hbRaf = requestAnimationFrame(hbLoop); else hbLast = 0;
+    }
+
+    function bridgeOp(P, op, a) {
+        switch (op) {
+            case 'log': logOut(a.l, a.m, P); return;
+            case 'sleep': {
+                const h = setTimeout(() => { P.timers.delete(h); callLua(P, '__wake', a.id); }, Math.max(0, a.t) * 1000);
+                P.timers.add(h); return;
+            }
+            case 'get': { const v = readProp(refOf(a.ref), a.p); return v === NONE ? NONE : { v: v }; }
+            case 'set': setProp(refOf(a.ref), a.p, a.v); return;
+            case 'q': return query({ ref: refOf(a.ref), m: a.m, a: a.a });
+            case 'new': {
+                const vr = newVirtual(String(a.cls), P);
+                const par = (a.parent === undefined || a.parent === null) ? null : refOf(a.parent);
+                if (par === null) return { '$ref': vr };
+                const al = setParent(vr, par, P);
+                return { '$ref': al.length ? al[0][1] : vr };
+            }
+            case 'setparent': {
+                const par = (a.parent === undefined || a.parent === null) ? null : refOf(a.parent);
+                const al = setParent(refOf(a.ref), par, P);
+                return al.length ? al : undefined;
+            }
+            case 'destroy': destroy(refOf(a.ref)); return;
+            case 'clone': return { '$ref': cloneObj(refOf(a.ref), P) };
+            case 'service': {
+                for (const r of kidsOf(-1)) if (clsOf(r) === a.n) return { '$ref': r };
+                return null;
+            }
+            case 'selget': return (typeof selectedRefs === 'undefined' ? [] : [...selectedRefs]).filter(r => sceneHas(r)).map(r => ({ '$ref': r }));
+            case 'selset': selectionSet((a.list || []).map(refOf)); return;
+            case 'toolbar': { const id = P.nextTb++; P.toolbars.set(id, { name: a.name, sep: null }); return id; }
+            case 'button': return addToolbarButton(P, a);
+            case 'btn': {
+                const b = P.buttons.get(a.id);
+                if (b) { if (a.active !== undefined) b.classList.toggle('active', !!a.active); if (a.enabled !== undefined) b.disabled = !a.enabled; }
+                return;
+            }
+            case 'widget': {
+                const vr = newVirtual('DockWidgetPluginGui', P);
+                const o = VS.get(vr);
+                o.name = a.id; o.info = a.info || {};
+                o.props.Enabled = !!o.info.enabled; o.props.Title = a.id;
+                makeWindow(vr);
+                return { '$ref': vr };
+            }
+            case 'tick': P.hb = !!a.on; if (P.hb && !hbRaf) hbRaf = requestAnimationFrame(hbLoop); return;
+            case 'getsetting': return getSetting(P, a.k);
+            case 'setsetting': setSetting(P, a.k, a.v); return;
+            case 'attr': {
+                if (!P.warned.has('attr')) { P.warned.add('attr'); logOut('warn', 'Attributes are kept only while the plugin runs; they are not saved in the place', P); }
+                const ref = refOf(a.ref);
+                if (!P.attrs.has(ref)) P.attrs.set(ref, {});
+                const m = P.attrs.get(ref);
+                if (a.all) return m;
+                if (a.set) { if (a.v === undefined || a.v === null) delete m[a.n]; else m[a.n] = a.v; return; }
+                return m[a.n];
+            }
+        }
+        throw new Error('Unknown bridge call ' + op);
+    }
+
+    async function startPlugin(entry) {
+        if (RUN.has(entry.id)) return true;
+        const P = { id: entry.id, name: entry.name, L: null, stopped: false, timers: new Set(), toolbars: new Map(), buttons: new Map(),
+            els: [], nextTb: 1, nextBtn: 1, hb: false, warned: new Set(), attrs: new Map() };
+        RUN.set(entry.id, P);
+        try {
+            if (!(await loadFengari())) throw new Error(T('fengari'));
+            const src = await call('GET', '/api/plugins/' + encodeURIComponent(entry.id) + '/source');
+            if (P.stopped) return false;
+            if (!src.ok) throw new Error(src.error || T('err'));
+            if (src.main === null || src.main === undefined) throw new Error(T('main_missing'));
+            // the plugin's own scripts become plugin-local objects: script.Parent, require(script.Module), ...
+            const map = new Map();
+            for (const it of src.items) {
+                const vr = newVirtual(it.cls, P);
+                const o = VS.get(vr);
+                o.name = it.name;
+                if (it.source !== undefined) o.props.Source = it.source;
+                map.set(it.ref, vr);
+            }
+            for (const it of src.items) {
+                const pv = map.get(it.parent);
+                if (pv !== undefined) { VS.get(map.get(it.ref)).parent = pv; VS.get(pv).kids.push(map.get(it.ref)); }
+            }
+            const { lua, lauxlib, lualib, to_luastring } = window.fengari;
+            const L = lauxlib.luaL_newstate();
+            lualib.luaL_openlibs(L);
+            P.L = L;
+            lua.lua_pushcfunction(L, (L2) => {
+                const op = lua.lua_tojsstring(L2, 1), arg = lua.lua_tojsstring(L2, 2);
+                let out;
+                try { out = JSON.stringify({ r: bridgeOp(P, op, arg ? JSON.parse(arg) : {}) }); }
+                catch (e) { out = JSON.stringify({ err: (e && e.message) ? e.message : String(e) }); }
+                lua.lua_pushstring(L2, to_luastring(out));
+                return 1;
+            });
+            lua.lua_setglobal(L, '__call');
+            lua.lua_pushcfunction(L, (L2) => {
+                const code = lua.lua_tojsstring(L2, 1), name = lua.lua_tojsstring(L2, 2);
+                if (loadLuaChunk(L2, code, name) === lua.LUA_OK) return 1;      // Luau syntax is converted like in Play mode
+                lua.lua_pushnil(L2); lua.lua_insert(L2, -2);
+                return 2;
+            });
+            lua.lua_setglobal(L, '__load');
+            lua.lua_pushstring(L, to_luastring(P.name)); lua.lua_setglobal(L, '__PLUGIN_NAME');
+            const buf = to_luastring(LUA_PRELUDE);
+            let st = lauxlib.luaL_loadbuffer(L, buf, buf.length, to_luastring('=plugin-prelude'));
+            if (st === lua.LUA_OK) st = lua.lua_pcall(L, 0, 0, 0);
+            if (st !== lua.LUA_OK) throw new Error('prelude: ' + lua.lua_tojsstring(L, -1));
+            callLua(P, '__run_main', map.get(src.main));
+            ensurePoll();
+            return true;
+        } catch (e) {
+            const msg = (e && e.message) ? e.message : String(e);
+            say(T('start_fail', { name: entry.name, msg: msg }), 'err');
+            logOut('error', msg, P);
+            stopPlugin(entry.id);
+            return false;
+        }
+    }
+    function stopPlugin(id) {
+        const P = RUN.get(id);
+        if (!P) return;
+        try { callLua(P, '__unload'); } catch (e) { /* the plugin is going away anyway */ }
+        P.stopped = true;
+        for (const h of P.timers) clearTimeout(h);
+        P.els.forEach(e => e.remove());
+        for (const [vr, o] of Array.from(VS)) if (o.P === P) { vDestroyed(vr); VS.delete(vr); }
+        RUN.delete(id);
+        P.L = null;
+        if (!RUN.size && pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    }
+    function ensurePoll() {
+        if (pollTimer) return;
+        lastSel = selSig();
+        pollTimer = setInterval(async () => {
+            if (!RUN.size) return;
+            const s = selSig();
+            if (s !== lastSel) { lastSel = s; for (const P of Array.from(RUN.values())) callLua(P, '__selection_changed'); }
+            if (++pollN % 5) return;                      // every ~2 s: was another place opened? then plugins restart on it
+            try {
+                const r = await (await fetch('/api/plugins_scene_version')).json();
+                const id = r && r.v ? r.v[0] : null;
+                if (id !== null) {
+                    if (lastPlace !== null && id !== lastPlace) { lastPlace = id; restartAll(); } else lastPlace = id;
+                }
+            } catch (e) { /* offline: ignore */ }
+        }, 400);
+    }
+    async function restartAll() {
+        const ids = Array.from(RUN.keys());
+        ids.forEach(stopPlugin);
+        clearScene();
+        const r = await call('GET', '/api/plugins');
+        for (const p of (r.plugins || [])) if (p.enabled && ids.includes(p.id)) await startPlugin(p);
+    }
+
+    // ---------- the manager ----------
+    const EXAMPLE_NAME = 'Selection Info (example).lua';
+    const EXAMPLE_LUA = [
+        'local toolbar = plugin:CreateToolbar("Example")',
+        'local button = toolbar:CreateButton("SelInfo", "Show the selection", "", "Selection")',
+        'local info = DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, false, false, 260, 220, 200, 120)',
+        'local widget = plugin:CreateDockWidgetPluginGui("SelInfoWidget", info)',
+        'widget.Title = "Selection info"',
+        'local Selection = game:GetService("Selection")',
+        'local list = Instance.new("TextLabel")',
+        'list.Size = UDim2.new(1, -16, 1, -64); list.Position = UDim2.new(0, 8, 0, 8)',
+        'list.BackgroundTransparency = 1; list.TextWrapped = true; list.Text = ""',
+        'list.TextXAlignment = Enum.TextXAlignment.Left; list.TextYAlignment = Enum.TextYAlignment.Top',
+        'list.TextColor3 = Color3.new(1, 1, 1); list.Parent = widget',
+        'local btn = Instance.new("TextButton")',
+        'btn.Size = UDim2.new(1, -16, 0, 40); btn.Position = UDim2.new(0, 8, 1, -48)',
+        'btn.Text = "Anchor selected parts"; btn.Parent = widget',
+        'local function refresh()',
+        '  local lines = {}',
+        '  for _, o in ipairs(Selection:Get()) do lines[#lines + 1] = o.ClassName .. "  " .. o.Name end',
+        '  list.Text = #lines > 0 and table.concat(lines, "\\n") or "Nothing selected"',
+        'end',
+        'Selection.SelectionChanged:Connect(refresh)',
+        'btn.Activated:Connect(function()',
+        '  for _, o in ipairs(Selection:Get()) do if o:IsA("BasePart") then o.Anchored = true end end',
+        '  refresh()',
+        'end)',
+        'button.Click:Connect(function()',
+        '  widget.Enabled = not widget.Enabled',
+        '  button:SetActive(widget.Enabled)',
+        '  refresh()',
+        'end)',
+        'print("Selection info plugin loaded")',
+    ].join('\n');
+
+    function b64(buf) {
+        const u = new Uint8Array(buf);
+        let s = '';
+        for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+        return btoa(s);
+    }
+    async function upload(name, buf) {
+        const r = await call('POST', '/api/plugins/upload', { name: name, data: b64(buf) });
+        if (!r.ok) { say(r.error || T('err'), 'err'); return; }
+        stopPlugin(r.plugin.id);
+        say(T('installed', { name: r.plugin.name }));
+        if (r.plugin.enabled) await startPlugin(r.plugin);
+        openManager();
+    }
+    function row(p) {
+        return '<div class="rsw-plg-row"><input type="checkbox" data-en="' + esc(p.id) + '"' + (p.enabled ? ' checked' : '') + ' style="width:auto" title="' + esc(T('on')) + '">' +
+            '<span class="n" title="' + esc(p.id) + '">' + esc(p.name) + '</span>' +
+            '<span style="opacity:.6;font-size:12px">' + p.kind + ' · ' + Math.max(1, Math.round(p.size / 1024)) + ' KB</span>' +
+            '<button data-rl="' + esc(p.id) + '">' + T('reload') + '</button><button data-rm="' + esc(p.id) + '">' + T('remove') + '</button></div>';
+    }
+    async function openManager() {
+        const r = await call('GET', '/api/plugins');
+        const list = r.plugins || [];
+        showModal('<h3>' + T('h') + '</h3>' +
+            '<div id="plg-list" style="max-height:50vh;overflow:auto">' + (list.length ? list.map(row).join('') : '<p style="opacity:.7">' + T('empty') + '</p>') + '</div>' +
+            '<div class="modal-row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><button id="plg-add" style="background:#2563eb">' + T('install') + '</button>' +
+            '<button id="plg-ex">' + T('example') + '</button><button id="plg-x">' + T('close') + '</button></div>' +
+            '<p style="opacity:.7;font-size:12px;margin:8px 0 0">' + T('hint') + '</p>');
+        $('plg-x').onclick = closeModal;
+        $('plg-add').onclick = () => {
+            const inp = document.createElement('input');
+            inp.type = 'file'; inp.accept = '.lua,.luau,.rbxm';
+            inp.onchange = async () => { const f = inp.files && inp.files[0]; if (f) await upload(f.name, await f.arrayBuffer()); };
+            inp.click();
+        };
+        $('plg-ex').onclick = () => upload(EXAMPLE_NAME, new TextEncoder().encode(EXAMPLE_LUA).buffer);
+        const byId = id => list.find(p => p.id === id);
+        $('plg-list').onclick = async (e) => {
+            const t = e.target;
+            if (t.dataset.rl) { stopPlugin(t.dataset.rl); await startPlugin(byId(t.dataset.rl)); }
+            else if (t.dataset.rm) {
+                const p = byId(t.dataset.rm);
+                if (!confirm(T('remove_q', { name: p.name }))) return;
+                stopPlugin(p.id);
+                await call('DELETE', '/api/plugins/' + encodeURIComponent(p.id));
+                say(T('removed', { name: p.name }));
+                openManager();
+            }
+        };
+        $('plg-list').onchange = async (e) => {
+            const id = e.target.dataset.en;
+            if (!id) return;
+            const rr = await call('POST', '/api/plugins/' + encodeURIComponent(id) + '/enabled', { enabled: e.target.checked });
+            if (!rr.ok) return;
+            if (rr.plugin.enabled) await startPlugin(rr.plugin); else stopPlugin(id);
+        };
+    }
+
+    // ---------- startup ----------
+    function init() {
+        injectCss();
+        const bar = $('toolbar-top');
+        if (bar) {
+            const b = document.createElement('button');
+            b.textContent = '🧩';
+            b.title = T('btn_title');
+            b.className = 'm-keep';
+            b.onclick = openManager;
+            const anchor = bar.querySelector('#account-btn');
+            if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(b, anchor.nextSibling); else bar.appendChild(b);
+            const end = document.createElement('span');
+            end.id = 'rsw-plg-end'; end.style.display = 'none';
+            b.parentNode.insertBefore(end, b.nextSibling);
+        }
+        // plugins that are switched on start with the editor (fengari is loaded only when there is something to run)
+        setTimeout(async () => {
+            const r = await call('GET', '/api/plugins');
+            for (const p of (r.plugins || [])) if (p.enabled) await startPlugin(p);
+        }, 800);
+    }
+    init();
+})();
