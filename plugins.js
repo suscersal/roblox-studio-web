@@ -197,6 +197,11 @@
         if (ref === -1) return NONE;
         if (isV(ref)) {
             const o = VS.get(ref);
+            if (name === 'AbsoluteSize' || name === 'AbsolutePosition') {
+                renderNow();
+                const el = GEL.get(ref), r = el ? el.getBoundingClientRect() : { width: 0, height: 0, left: 0, top: 0 };
+                return name === 'AbsoluteSize' ? { '$t': 'V2', x: r.width, y: r.height } : { '$t': 'V2', x: r.left, y: r.top };
+            }
             if (name in o.props) return o.props[name];
             const d = guiDefault(o.cls, name);
             return d === undefined ? NONE : d;
@@ -243,6 +248,10 @@
         if (isV(ref)) {
             const o = VS.get(ref);
             if (name === 'Name') o.name = String(value); else o.props[name] = value;
+            if ((o.cls === 'Handles' || o.cls === 'ArcHandles') && name === 'Adornee' && o.P && !o.P.warned.has('handles')) {
+                o.P.warned.add('handles');
+                logOut('warn', 'Handles/ArcHandles are not drawn in RbxStudio: the plugin runs, but its 3D move/rotate handles do not appear', o.P);
+            }
             vChanged(ref, name);
             return;
         }
@@ -451,6 +460,9 @@
             }
         });
     }
+    function renderNow() {
+        for (const [ref, w] of WIN) { try { syncChildren(ref, w.body); } catch (e) { console.warn('[plugins] render', e); } }
+    }
     function vChanged(ref, name) {
         const o = VS.get(ref);
         if (!o) return;
@@ -550,6 +562,10 @@
             el.addEventListener('pointerenter', () => fireEv(P, ref, 'MouseEnter', []));
             el.addEventListener('pointerleave', () => fireEv(P, ref, 'MouseLeave', []));
         }
+        const inp = (state, e) => ({ UserInputType: en('UserInputType', e.pointerType === 'touch' ? 'Touch' : 'MouseButton1'),
+            UserInputState: en('UserInputState', state), Position: { x: e.clientX, y: e.clientY, z: 0 } });
+        el.addEventListener('pointerdown', (e) => fireEv(P, ref, 'InputBegan', [inp('Begin', e)]));
+        el.addEventListener('pointerup', (e) => fireEv(P, ref, 'InputEnded', [inp('End', e)]));
         el._gui = true;
         return el;
     }
@@ -1125,7 +1141,7 @@ end
 local EVENTS = {}
 for _, n in ipairs({'Changed', 'ChildAdded', 'ChildRemoved', 'DescendantAdded', 'DescendantRemoving', 'AncestryChanged', 'Destroying',
   'Activated', 'MouseButton1Click', 'MouseButton1Down', 'MouseButton1Up', 'MouseEnter', 'MouseLeave', 'FocusLost', 'FocusGained',
-  'WindowFocused', 'WindowFocusReleased'}) do EVENTS[n] = true end
+  'WindowFocused', 'WindowFocusReleased', 'InputBegan', 'InputEnded', 'InputChanged', 'MouseDrag'}) do EVENTS[n] = true end
 local ENUM_PROPS = {Material = 'Material', Shape = 'PartType'}
 IMT.__index = function(self, k)
   local m = IM[k]
@@ -1180,6 +1196,18 @@ function IM.Destroy(self)
   local ref = rawget(self, '__ref')
   fire(ref, 'Destroying')
   call('destroy', {ref = ref})
+end
+function IM.GetPivot(self)
+  if self:IsA('BasePart') then return self.CFrame end
+  local sum, n = Vector3.new(0, 0, 0), 0
+  for _, d in ipairs(self:GetDescendants()) do if d:IsA('BasePart') then sum = sum + d.Position n = n + 1 end end
+  if n == 0 then return CFrame.new() end
+  return CFrame.new(sum / n)
+end
+function IM.PivotTo(self, cf)
+  if self:IsA('BasePart') then self.CFrame = cf return end
+  local delta = cf * self:GetPivot():Inverse()
+  for _, d in ipairs(self:GetDescendants()) do if d:IsA('BasePart') then d.CFrame = delta * d.CFrame end end
 end
 function IM.ClearAllChildren(self) for _, c in ipairs(q(self, 'GetChildren')) do c:Destroy() end end
 function IM.GetPropertyChangedSignal(self, name) return getsig(rawget(self, '__ref'), 'prop:' .. name) end
@@ -1283,6 +1311,14 @@ function RS:IsRunMode() return false end
 function RS:IsStudio() return true end
 services.RunService = RS
 function __heartbeat(dt) RS.Stepped:Fire(os.clock(), dt) RS.RenderStepped:Fire(dt) RS.Heartbeat:Fire(dt) end
+local UIS = {InputBegan = Signal(), InputChanged = Signal(), InputEnded = Signal(), KeyboardEnabled = true, MouseEnabled = true, TouchEnabled = false}
+local function uiswatch() call('uis', {on = #UIS.InputBegan.h + #UIS.InputChanged.h + #UIS.InputEnded.h > 0}) end
+for _, s in ipairs({UIS.InputBegan, UIS.InputChanged, UIS.InputEnded}) do s.onconnect, s.ondisconnect = uiswatch, uiswatch end
+function UIS:GetMouseLocation() return call('mouse') end
+function UIS:IsKeyDown(k) return call('iskey', {n = k.Name}) end
+function UIS:IsMouseButtonPressed() return call('iskey', {n = 'MouseButton1'}) end
+function __uis(name, json) UIS[name]:Fire(decode(json, true), false) end
+services.UserInputService = UIS
 local function noHttp() error('HttpService requests are not supported in RbxStudio plugins', 2) end
 services.HttpService = {
   JSONEncode = function(_, v) local o = {} encode(v, o) return table.concat(o) end,
@@ -1419,6 +1455,43 @@ end
         return id;
     }
 
+    // UserInputService: window-level pointer/keyboard listeners, attached once and only while a plugin listens
+    const KEYS = new Set();
+    let lastMouse = { x: 0, y: 0 }, uisOn = false;
+    function keyName(e) {
+        const c = e.code || '';
+        if (/^Key[A-Z]$/.test(c)) return c.slice(3);
+        if (/^Digit\d$/.test(c)) return ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'][+c.slice(5)];
+        const m = { Enter: 'Return', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', ShiftLeft: 'LeftShift', ShiftRight: 'RightShift',
+            ControlLeft: 'LeftControl', ControlRight: 'RightControl', AltLeft: 'LeftAlt', AltRight: 'RightAlt' };
+        return m[c] || c;
+    }
+    function uisFire(name, input) {
+        const json = JSON.stringify(input);
+        for (const P of Array.from(RUN.values())) if (P.uis) callLua(P, '__uis', name, json);
+    }
+    function uisAttach() {
+        if (uisOn) return;
+        uisOn = true;
+        const ptr = (state) => (e) => {
+            lastMouse = { x: e.clientX, y: e.clientY };
+            const mouseType = state === 'Change' ? 'MouseMovement' : (e.pointerType === 'touch' ? 'Touch' : 'MouseButton1');
+            if (state === 'Begin') KEYS.add('MouseButton1'); else if (state === 'End') KEYS.delete('MouseButton1');
+            uisFire(state === 'Begin' ? 'InputBegan' : state === 'End' ? 'InputEnded' : 'InputChanged',
+                { UserInputType: en('UserInputType', mouseType), UserInputState: en('UserInputState', state), Position: { x: e.clientX, y: e.clientY, z: 0 } });
+        };
+        window.addEventListener('pointerdown', ptr('Begin'), true);
+        window.addEventListener('pointerup', ptr('End'), true);
+        window.addEventListener('pointermove', ptr('Change'), true);
+        const key = (state) => (e) => {
+            const n = keyName(e);
+            if (state === 'Begin') KEYS.add(n); else KEYS.delete(n);
+            uisFire(state === 'Begin' ? 'InputBegan' : 'InputEnded',
+                { UserInputType: en('UserInputType', 'Keyboard'), UserInputState: en('UserInputState', state), KeyCode: en('KeyCode', n) });
+        };
+        window.addEventListener('keydown', (e) => { if (!e.repeat) key('Begin')(e); }, true);
+        window.addEventListener('keyup', key('End'), true);
+    }
     function hbLoop(ts) {
         hbRaf = 0;
         const dt = hbLast ? Math.min(0.1, (ts - hbLast) / 1000) : 0.016;
@@ -1453,6 +1526,7 @@ end
             case 'destroy': destroy(refOf(a.ref)); return;
             case 'clone': return { '$ref': cloneObj(refOf(a.ref), P) };
             case 'service': {
+                if (a.n === 'CoreGui') { if (!P.coreGui) { P.coreGui = newVirtual('CoreGui', P); VS.get(P.coreGui).name = 'CoreGui'; } return { '$ref': P.coreGui }; }
                 for (const r of kidsOf(-1)) if (clsOf(r) === a.n) return { '$ref': r };
                 return null;
             }
@@ -1473,6 +1547,9 @@ end
                 makeWindow(vr);
                 return { '$ref': vr };
             }
+            case 'uis': P.uis = !!a.on; if (P.uis) uisAttach(); return;
+            case 'mouse': return { '$t': 'V2', x: lastMouse.x, y: lastMouse.y };
+            case 'iskey': return KEYS.has(a.n);
             case 'tick': P.hb = !!a.on; if (P.hb && !hbRaf) hbRaf = requestAnimationFrame(hbLoop); return;
             case 'getsetting': return getSetting(P, a.k);
             case 'setsetting': setSetting(P, a.k, a.v); return;
@@ -1627,14 +1704,38 @@ end
         for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
         return btoa(s);
     }
-    async function upload(name, buf) {
-        const r = await call('POST', '/api/plugins/upload', { name: name, data: b64(buf) });
+    async function afterInstall(r, reopen) {
         if (!r.ok) { say(r.error || T('err'), 'err'); return; }
         stopPlugin(r.plugin.id);
         say(T('installed', { name: r.plugin.name }));
         if (r.plugin.enabled) await startPlugin(r.plugin);
-        openManager();
+        if (reopen) openManager();
     }
+    async function upload(name, buf) {
+        await afterInstall(await call('POST', '/api/plugins/upload', { name: name, data: b64(buf) }), true);
+    }
+    // The Android WebView has no <input type=file> chooser: the app's own picker (the one used for .rbxl) copies the file
+    // and calls window.onAndroidFileImported(path, err, shownName). We route that one call here while a plugin is awaited.
+    function pickNative() {
+        const cur = window.onAndroidFileImported;
+        if (typeof cur === 'function' && !cur.__plg) {
+            const wrapped = async function (path, err, shownName) {
+                if (!window._pluginImportPending) return cur.apply(this, arguments);
+                window._pluginImportPending = false;
+                if (!path) { say(err || T('err'), 'err'); return; }
+                await afterInstall(await call('POST', '/api/plugins/import_path', { path: path, name: shownName || '' }), true);
+            };
+            wrapped.__plg = true;
+            window.onAndroidFileImported = wrapped;
+        }
+        window._pluginImportPending = true;
+        window.AndroidBridge.pickRbxlFile();
+    }
+    // Toolbox (cloud.js), category Plugin: «Install» downloads the asset and installs it as a plugin
+    window.rswInstallPluginAsset = async function (assetId, name) {
+        say('…');
+        await afterInstall(await call('POST', '/api/plugins/install_asset', { assetId: assetId, name: name }), false);
+    };
     function row(p) {
         return '<div class="rsw-plg-row"><input type="checkbox" data-en="' + esc(p.id) + '"' + (p.enabled ? ' checked' : '') + ' style="width:auto" title="' + esc(T('on')) + '">' +
             '<span class="n" title="' + esc(p.id) + '">' + esc(p.name) + '</span>' +
@@ -1651,9 +1752,16 @@ end
             '<p style="opacity:.7;font-size:12px;margin:8px 0 0">' + T('hint') + '</p>');
         $('plg-x').onclick = closeModal;
         $('plg-add').onclick = () => {
+            if (window.AndroidBridge && typeof window.AndroidBridge.pickRbxlFile === 'function') { pickNative(); return; }
             const inp = document.createElement('input');
-            inp.type = 'file'; inp.accept = '.lua,.luau,.rbxm';
-            inp.onchange = async () => { const f = inp.files && inp.files[0]; if (f) await upload(f.name, await f.arrayBuffer()); };
+            inp.type = 'file';
+            inp.style.display = 'none';       // like the other pickers: attached to the page, no extension filter (Android pickers grey out unknown ones such as .lua)
+            document.body.appendChild(inp);
+            inp.onchange = async () => {
+                const f = inp.files && inp.files[0];
+                inp.remove();
+                if (f) await upload(f.name, await f.arrayBuffer());
+            };
             inp.click();
         };
         $('plg-ex').onclick = () => upload(EXAMPLE_NAME, new TextEncoder().encode(EXAMPLE_LUA).buffer);

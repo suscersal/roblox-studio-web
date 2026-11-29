@@ -6444,18 +6444,11 @@ def api_plugins_list():
     return jsonify({'ok': True, 'plugins': out})
 
 
-@flask_app.route('/api/plugins/upload', methods=['POST'])
-def api_plugins_upload():
-    """Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an update)."""
-    d = request.json or {}
-    name = os.path.basename(str(d.get('name') or '').replace('\\', '/'))
+def _plugin_store(name, raw):
+    """Validates and saves a plugin file (the same name replaces the plugin = an update). Returns a Flask response."""
     p = _plugin_path(name)
     if p is None:
         return jsonify({'ok': False, 'error': _alang('Нужен файл .lua, .luau или .rbxm', 'A .lua, .luau or .rbxm file is required')}), 400
-    try:
-        raw = base64.b64decode(d.get('data') or '', validate=False)
-    except Exception:
-        return jsonify({'ok': False, 'error': _alang('Файл не прочитан', 'Could not read the file')}), 400
     if not raw or len(raw) > PLUGIN_MAX_BYTES:
         return jsonify({'ok': False, 'error': _alang('Файл пустой или больше 8 МБ', 'The file is empty or larger than 8 MB')}), 400
     folder = _plugins_dir()
@@ -6479,6 +6472,76 @@ def api_plugins_upload():
     st.setdefault(p.name, True)
     _plugins_state_save(st)
     return jsonify({'ok': True, 'plugin': _plugin_entry(p, st)})
+
+
+def _plugin_name_with_ext(name, raw):
+    """A file from a picker may come without an extension: a binary model is an .rbxm, anything else is Lua."""
+    name = os.path.basename(str(name or '').replace('\\', '/')).strip() or 'plugin'
+    if not name.lower().endswith(PLUGIN_EXTS):
+        name += '.rbxm' if raw[:8] == b'<roblox!' else '.lua'
+    return name
+
+
+@flask_app.route('/api/plugins/upload', methods=['POST'])
+def api_plugins_upload():
+    """Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an update)."""
+    d = request.json or {}
+    try:
+        raw = base64.b64decode(d.get('data') or '', validate=False)
+    except Exception:
+        return jsonify({'ok': False, 'error': _alang('Файл не прочитан', 'Could not read the file')}), 400
+    return _plugin_store(os.path.basename(str(d.get('name') or '').replace('\\', '/')), raw)
+
+
+@flask_app.route('/api/plugins/import_path', methods=['POST'])
+def api_plugins_import_path():
+    """Android: the native picker copies the chosen file into the app folder as imported_<ts>.rbxl (the extension is
+    lost, the real name comes separately). Body: {path, name}. Only those picker copies may be read here."""
+    d = request.json or {}
+    path = str(d.get('path') or '')
+    if not _re.match(r'^imported_\d+\.rbxl$', os.path.basename(path)) or not os.path.isfile(path):
+        return jsonify({'ok': False, 'error': _alang('Файл не найден', 'File not found')}), 400
+    try:
+        with open(path, 'rb') as f:
+            raw = f.read(PLUGIN_MAX_BYTES + 1)
+    except OSError as e:
+        return jsonify({'ok': False, 'error': str(e)}), 400
+    try:
+        os.unlink(path)                           # a temporary copy, not needed any more
+    except OSError:
+        pass
+    return _plugin_store(_plugin_name_with_ext(d.get('name'), raw), raw)
+
+
+@flask_app.route('/api/plugins/install_asset', methods=['POST'])
+def api_plugins_install_asset():
+    """Installs a plugin from the Creator Store (Toolbox, category Plugin). Body: {assetId, name}.
+    The download is the same as for Toolbox models (Open Cloud key first, then the account session)."""
+    d = request.get_json(silent=True) or {}
+    asset_id = str(d.get('assetId', '')).strip()
+    if not asset_id.isdigit():
+        return jsonify({'ok': False, 'error': _alang('ID ассета должен быть числом', 'Asset ID must be a number')}), 400
+    raw, errors = None, []
+    for label, fn in (('key', _rbx_get_bytes_opencloud), ('cookie', _rbx_get_place_bytes_cookie)):
+        try:
+            got = fn(asset_id)
+        except _urlerr.HTTPError as e:
+            errors.append(f'{label}: HTTP {e.code}')
+            continue
+        except Exception as e:
+            errors.append(f'{label}: {e}')
+            continue
+        if got is not None:
+            raw = got
+            break
+    if raw is None:
+        if not errors:
+            return jsonify({'ok': False, 'error': _alang('Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»', 'Neither an API key nor an account sign-in: set up either in the «Account» window')}), 400
+        return jsonify({'ok': False, 'error': _alang('Не удалось скачать ассет — ', 'Could not download the asset — ') + '; '.join(errors)}), 502
+    if raw[:8] != b'<roblox!':
+        return jsonify({'ok': False, 'error': _alang('Это не бинарная модель .rbxm (XML-формат не поддерживается)', 'This is not a binary .rbxm model (the XML format is not supported)')}), 400
+    title = _re.sub(r'[\\/:*?"<>|\x00-\x1f]', '', str(d.get('name') or '')).strip().lstrip('.')[:80] or 'Plugin'
+    return _plugin_store(f'{title} ({asset_id}).rbxm', raw)
 
 
 @flask_app.route('/api/plugins/<path:pid>/enabled', methods=['POST'])

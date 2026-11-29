@@ -18,6 +18,7 @@
             tb_go: 'Найти',
             tb_more: 'Ещё',
             tb_insert: 'Вставить',
+            tb_plugin: 'Установить плагин',
             tb_copy: 'Копировать ID',
             tb_copied: 'ID скопирован',
             tb_empty: 'Ничего не найдено',
@@ -64,6 +65,7 @@
             tb_go: 'Search',
             tb_more: 'More',
             tb_insert: 'Insert',
+            tb_plugin: 'Install plugin',
             tb_copy: 'Copy ID',
             tb_copied: 'ID copied',
             tb_empty: 'Nothing found',
@@ -185,7 +187,9 @@
             '<div style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.name) + '">' + esc(i.name) + '</div>' +
             (TB.cat === 'Model'
                 ? '<button data-ins="' + esc(i.id) + '" style="background:#16a34a">' + T('tb_insert') + '</button>'
-                : '<button data-cp="' + esc(i.id) + '">' + T('tb_copy') + '</button>') +
+                : (TB.cat === 'Plugin' && typeof window.rswInstallPluginAsset === 'function')
+                    ? '<button data-plg="' + esc(i.id) + '" data-name="' + esc(i.name) + '" style="background:#16a34a">' + T('tb_plugin') + '</button>'
+                    : '<button data-cp="' + esc(i.id) + '">' + T('tb_copy') + '</button>') +
             '</div>';
     }
     async function tbSearch(append) {
@@ -229,6 +233,7 @@
             const b = e.target.closest('button');
             if (!b) return;
             if (b.dataset.ins) tbInsert(b.dataset.ins, b);
+            else if (b.dataset.plg) { b.disabled = true; window.rswInstallPluginAsset(b.dataset.plg, b.dataset.name).then(() => { b.disabled = false; }); }
             else if (b.dataset.cp) {
                 try { navigator.clipboard.writeText(b.dataset.cp); } catch (err) { /* ok */ }
                 say(T('tb_copied'));
