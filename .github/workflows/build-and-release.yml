@@ -67,7 +67,7 @@ jobs:
           # "Hot" paths — what goes into scripts/sync-android-python.sh
           # and doesn't require rebuilding native code. icons.txt/icons/ are not
           # included — see the explanation above the job.
-          HOT_REGEX='^(app\.py|rbxl_parser\.py|index\.html|style\.css|script\.js|assistant\.js|collab\.js|cloud\.js)$'
+          HOT_REGEX='^(app\.py|rbxl_parser\.py|index\.html|style\.css|script\.js|assistant\.js|collab\.js|cloud\.js|plugins\.js)$'
 
           # We remove from the change list files that don't affect the build at all
           NON_IGNORED=$(echo "$CHANGED" | grep -Ev "$IGNORE_REGEX" || true)
