@@ -1319,6 +1319,14 @@ function UIS:IsKeyDown(k) return call('iskey', {n = k.Name}) end
 function UIS:IsMouseButtonPressed() return call('iskey', {n = 'MouseButton1'}) end
 function __uis(name, json) UIS[name]:Fire(decode(json, true), false) end
 services.UserInputService = UIS
+local Theme = {Name = 'Dark'}
+function Theme:GetColor() return Color3.fromRGB(46, 46, 46) end
+local SS = {ActiveScript = nil, Theme = Theme, UseLocalSpace = false, GridSize = 1, RotateIncrement = 15,
+  ShowConstraintDetails = false, StudioLocaleId = 'en-us', ThemeChanged = Signal()}
+function SS:GetUserId() return 0 end                 -- the account id is deliberately not exposed to plugins
+function SS:GetClassIcon(cls) return {Image = '', ImageRectOffset = Vector2.new(0, 0), ImageRectSize = Vector2.new(16, 16)} end
+services.StudioService = SS
+function settings() return {Studio = {Theme = Theme, ThemeChanged = SS.ThemeChanged}} end
 local function noHttp() error('HttpService requests are not supported in RbxStudio plugins', 2) end
 services.HttpService = {
   JSONEncode = function(_, v) local o = {} encode(v, o) return table.concat(o) end,
