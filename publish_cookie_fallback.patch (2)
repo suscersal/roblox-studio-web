@@ -1,0 +1,45 @@
+diff --git a/app.py b/app.py
+index 7d35ceb..32b70e7 100644
+--- a/app.py
++++ b/app.py
+@@ -5421,18 +5421,30 @@ def api_publish():
+             if status == 200:
+                 return jsonify({'ok': True, 'status': status, 'text': text, 'via': via})
+             key_note = f'key: HTTP {status}'
+-        # fallback path: no key or it wasn't accepted (401/403) — Published only
+-        if has_cookie and version_type == 'Published' and (status is None or status in (401, 403)):
++        # fallback path: no key or it wasn't accepted (any non-200) — Published only
++        if has_cookie and version_type == 'Published' and status != 200:
+             with open(tmp_path, 'rb') as f:
+                 raw = f.read()
+-            st2, d2 = _oc_cookie_call('POST', 'https://data.roblox.com/Data/Upload.ashx',
+-                                      query={'assetid': place_id}, raw=raw, timeout=300,
+-                                      headers={'User-Agent': 'Roblox/WinInet',
+-                                               'Content-Type': 'application/octet-stream',
+-                                               'Accept': 'application/json'})
+-            text2 = d2 if isinstance(d2, str) else json.dumps(d2, ensure_ascii=False)
+-            if key_note and not (200 <= st2 < 300):
+-                text2 = f'{key_note}; cookie: HTTP {st2}: {text2}'
++            # The legacy upload endpoint is picky: try a few known header/query variants and report each result
++            base_h = {'User-Agent': 'Roblox/WinInet', 'Requester': 'Client', 'Accept': 'application/json'}
++            variants = [
++                ('octet', {'assetid': place_id}, 'application/octet-stream'),
++                ('xml', {'assetid': place_id}, 'application/xml'),
++                ('typed', {'assetid': place_id, 'type': 'Place', 'json': '1'}, 'application/octet-stream'),
++            ]
++            tried, st2, text2 = [], None, ''
++            for vname, vquery, vctype in variants:
++                st2, d2 = _oc_cookie_call('POST', 'https://data.roblox.com/Data/Upload.ashx',
++                                          query=vquery, raw=raw, timeout=300,
++                                          headers=dict(base_h, **{'Content-Type': vctype}))
++                text2 = d2 if isinstance(d2, str) else json.dumps(d2, ensure_ascii=False)
++                if 200 <= st2 < 300:
++                    break
++                tried.append(f'{vname}: HTTP {st2}')
++                print(f'[publish] cookie variant {vname} failed: HTTP {st2}: {text2[:300]}')
++            if not (200 <= st2 < 300):
++                parts = ([key_note] if key_note else []) + ['cookie ' + ', '.join(tried)]
++                text2 = '; '.join(parts) + ' | last: ' + text2[:200]
+             return jsonify({'ok': 200 <= st2 < 300, 'status': st2, 'text': text2, 'via': 'cookie'})
+         return jsonify({'ok': False, 'status': status, 'text': text, 'via': via})
+     except Exception as e:
