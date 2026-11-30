@@ -5421,13 +5421,14 @@ def api_publish():
             if status == 200:
                 return jsonify({'ok': True, 'status': status, 'text': text, 'via': via})
             key_note = f'key: HTTP {status}'
-        # fallback path: no key or it wasn't accepted (401/403) — Published only
-        if has_cookie and version_type == 'Published' and (status is None or status in (401, 403)):
+        # fallback path: no key or it wasn't accepted (any non-200) — Published only
+        if has_cookie and version_type == 'Published' and status != 200:
             with open(tmp_path, 'rb') as f:
                 raw = f.read()
             st2, d2 = _oc_cookie_call('POST', 'https://data.roblox.com/Data/Upload.ashx',
                                       query={'assetid': place_id}, raw=raw, timeout=300,
                                       headers={'User-Agent': 'Roblox/WinInet',
+                                               'Requester': 'Client',
                                                'Content-Type': 'application/octet-stream',
                                                'Accept': 'application/json'})
             text2 = d2 if isinstance(d2, str) else json.dumps(d2, ensure_ascii=False)
