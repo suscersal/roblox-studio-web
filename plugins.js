@@ -22,6 +22,8 @@
             installed: 'Plugin installed: {name}',
             removed: 'Plugin removed: {name}',
             reload: '↻ Reload',
+            export: 'Export the plugin file',
+            exported: 'Saved: {name}',
             remove: '🗑',
             remove_q: 'Remove the plugin «{name}»?',
             on: 'on',
@@ -44,6 +46,8 @@
             installed: 'Плагин установлен: {name}',
             removed: 'Плагин удалён: {name}',
             reload: '↻ Перезапустить',
+            export: 'Экспортировать файл плагина',
+            exported: 'Сохранено: {name}',
             remove: '🗑',
             remove_q: 'Удалить плагин «{name}»?',
             on: 'вкл',
@@ -1152,7 +1156,9 @@ IMT.__index = function(self, k)
   if r.none then
     local c = call('q', {ref = ref, m = 'FindFirstChild', a = {k}})
     if c then return c end
-    error(tostring(k) .. ' is not a valid member of ' .. tostring(call('get', {ref = ref, p = 'ClassName'}).v), 2)
+    local msg = tostring(k) .. ' is not a valid member of ' .. tostring(call('get', {ref = ref, p = 'ClassName'}).v)
+    if r.n then msg = msg .. ' "' .. tostring(r.n) .. '"' .. (r.k and #r.k > 0 and (' (children: ' .. table.concat(r.k, ', ') .. ')') or ' (no children)') end
+    error(msg, 2)
   end
   local v = r.v
   local ep = ENUM_PROPS[k]
@@ -1389,7 +1395,7 @@ end
 function __unload() plugin.Unloading:Fire() end
 function __run_main(ref)
   local src = call('get', {ref = ref, p = 'Source'}).v
-  local fn, err = __load('local script = ... ; ' .. tostring(src), '=' .. PLUGIN_NAME)
+  local fn, err = __load('local script = ... ; ' .. tostring(src), '=' .. tostring(call('get', {ref = ref, p = 'Name'}).v))
   if not fn then logmsg('error', err) return end
   spawnco(fn, wrap(ref))
 end
@@ -1516,7 +1522,12 @@ end
                 const h = setTimeout(() => { P.timers.delete(h); callLua(P, '__wake', a.id); }, Math.max(0, a.t) * 1000);
                 P.timers.add(h); return;
             }
-            case 'get': { const v = readProp(refOf(a.ref), a.p); return v === NONE ? NONE : { v: v }; }
+            case 'get': {
+                const ref = refOf(a.ref), v = readProp(ref, a.p);
+                if (v !== NONE) return { v: v };
+                // for objects of the plugin file the error lists what is there (a missing child usually means a different script/parent)
+                return isV(ref) ? { none: true, n: nameOf(ref), k: kidsOf(ref).slice(0, 12).map(nameOf) } : NONE;
+            }
             case 'set': setProp(refOf(a.ref), a.p, a.v); return;
             case 'q': return query({ ref: refOf(a.ref), m: a.m, a: a.a });
             case 'new': {
@@ -1592,6 +1603,7 @@ end
                 const o = VS.get(vr);
                 o.name = it.name;
                 if (it.source !== undefined) o.props.Source = it.source;
+                if (it.props) Object.assign(o.props, it.props);
                 map.set(it.ref, vr);
             }
             for (const it of src.items) {
@@ -1623,7 +1635,9 @@ end
             let st = lauxlib.luaL_loadbuffer(L, buf, buf.length, to_luastring('=plugin-prelude'));
             if (st === lua.LUA_OK) st = lua.lua_pcall(L, 0, 0, 0);
             if (st !== lua.LUA_OK) throw new Error('prelude: ' + lua.lua_tojsstring(L, -1));
-            callLua(P, '__run_main', map.get(src.main));
+            if (src.truncated) logOut('warn', 'The plugin file has more objects than can be loaded; the rest are skipped', P);
+            // like Studio: every Script that is not inside another script runs, each in its own thread
+            for (const r of (src.mains && src.mains.length ? src.mains : [src.main])) callLua(P, '__run_main', map.get(r));
             ensurePoll();
             return true;
         } catch (e) {
@@ -1748,7 +1762,26 @@ end
         return '<div class="rsw-plg-row"><input type="checkbox" data-en="' + esc(p.id) + '"' + (p.enabled ? ' checked' : '') + ' style="width:auto" title="' + esc(T('on')) + '">' +
             '<span class="n" title="' + esc(p.id) + '">' + esc(p.name) + '</span>' +
             '<span style="opacity:.6;font-size:12px">' + p.kind + ' · ' + Math.max(1, Math.round(p.size / 1024)) + ' KB</span>' +
-            '<button data-rl="' + esc(p.id) + '">' + T('reload') + '</button><button data-rm="' + esc(p.id) + '">' + T('remove') + '</button></div>';
+            '<button data-rl="' + esc(p.id) + '">' + T('reload') + '</button><button data-ex="' + esc(p.id) + '" title="' + esc(T('export')) + '">⬇</button><button data-rm="' + esc(p.id) + '">' + T('remove') + '</button></div>';
+    }
+    // Export: in the app the native «Save as» window, in a browser — «Share» or a download
+    async function exportPlugin(id) {
+        const bridge = window.AndroidBridge && typeof window.AndroidBridge.exportRbxlFile === 'function';
+        const r = await call('POST', '/api/plugins/' + encodeURIComponent(id) + '/export', { inline: !bridge });
+        if (!r.ok) { say(r.error || T('err'), 'err'); return; }
+        if (bridge) { window.AndroidBridge.exportRbxlFile(r.path, r.name); return; }
+        const bin = atob(r.b64), u = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        const blob = new Blob([u], { type: 'application/octet-stream' });
+        const file = new File([blob], r.name, { type: 'application/octet-stream' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            try { await navigator.share({ files: [file], title: r.name }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+        }
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = r.name; a.style.display = 'none';
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        say(T('exported', { name: r.name }));
     }
     async function openManager() {
         const r = await call('GET', '/api/plugins');
@@ -1775,8 +1808,9 @@ end
         $('plg-ex').onclick = () => upload(EXAMPLE_NAME, new TextEncoder().encode(EXAMPLE_LUA).buffer);
         const byId = id => list.find(p => p.id === id);
         $('plg-list').onclick = async (e) => {
-            const t = e.target;
+            const t = (e.target.closest && e.target.closest('button')) || e.target;   // emoji on buttons become <span class="ic">
             if (t.dataset.rl) { stopPlugin(t.dataset.rl); await startPlugin(byId(t.dataset.rl)); }
+            else if (t.dataset.ex) await exportPlugin(t.dataset.ex);
             else if (t.dataset.rm) {
                 const p = byId(t.dataset.rm);
                 if (!confirm(T('remove_q', { name: p.name }))) return;

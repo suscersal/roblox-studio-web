@@ -6349,7 +6349,8 @@ def cloud_js():
 # .rbxm and gives plugins a light snapshot of the scene. Changes to the scene go through the ordinary /api/instance.
 PLUGIN_EXTS = ('.lua', '.luau', '.rbxm')
 PLUGIN_MAX_BYTES = 8 * 1024 * 1024
-PLUGIN_MAX_ITEMS = 5000
+PLUGIN_MAX_ITEMS = 60000
+PLUGIN_MAX_PROPS_BYTES = 8 * 1024 * 1024
 _PLUGIN_NAME_RE = _re.compile(r'^[^\\/:*?"<>|\x00-\x1f]{1,100}$')
 _SCRIPT_CLASSES_PLUGIN = ('Script', 'LocalScript', 'ModuleScript')
 
@@ -6393,33 +6394,60 @@ def _plugin_entry(p, st):
             'size': p.stat().st_size, 'enabled': bool(st.get(p.name, True))}
 
 
+def _plugin_json_props(pp):
+    """The plain (JSON-safe) properties of an object of the plugin file: so that a rig/part the plugin clones into the place
+    keeps its Size, Color, ... Binary blobs, attributes and the script source are left out."""
+    out = {}
+    for k, v in pp.items():
+        if k in ('Name', 'Source', 'AttributesSerialize', 'Tags', 'SourceAssetId') or not isinstance(k, str):
+            continue
+        try:
+            v = serialize_prop(v)
+            if len(json.dumps(v)) <= 2000:
+                out[k] = v
+        except Exception:
+            pass
+    return out
+
+
 def _plugin_items(path):
-    """The instances of a plugin file: [{ref, cls, name, parent, source?}] and the ref of the main script."""
+    """The instances of a plugin file: ([{ref, cls, name, parent, source?|props?}], main, mains, truncated).
+    Like Studio, every Script that is not inside another script runs (mains); main is the first of them."""
     if path.suffix.lower() in ('.lua', '.luau'):
         src = path.read_text(encoding='utf-8', errors='replace')
-        return [{'ref': 1, 'cls': 'Script', 'name': path.stem, 'parent': -1, 'source': src}], 1
+        return [{'ref': 1, 'cls': 'Script', 'name': path.stem, 'parent': -1, 'source': src}], 1, [1], False
     other = parse_rbxl(str(path))
     r2c, pmap, props = other['referent_to_class'], other['parent_map'], other['props']
-    items = []
+    items, truncated, props_bytes = [], False, 0
     for r in sorted(r2c):
+        if len(items) >= PLUGIN_MAX_ITEMS:
+            truncated = True
+            break
         cls = r2c[r]
         pp = props.get(r, {})
         it = {'ref': r, 'cls': cls, 'name': str(serialize_prop(pp.get('Name', cls))), 'parent': pmap.get(r, -1)}
         if cls in _SCRIPT_CLASSES_PLUGIN:
             it['source'] = str(serialize_prop(pp.get('Source', '')))
+        elif props_bytes < PLUGIN_MAX_PROPS_BYTES:
+            jp = _plugin_json_props(pp)
+            if jp:
+                it['props'] = jp
+                props_bytes += len(json.dumps(jp))
         items.append(it)
-        if len(items) >= PLUGIN_MAX_ITEMS:
-            break
     by_ref = {it['ref']: it for it in items}
 
-    def depth(it):
-        d, g = 0, 0
-        while it['parent'] in by_ref and g < 100:
-            it, d, g = by_ref[it['parent']], d + 1, g + 1
-        return d
-    mains = [it for it in items if it['cls'] in ('Script', 'LocalScript')]
-    mains.sort(key=lambda it: (depth(it), it['ref']))
-    return items, (mains[0]['ref'] if mains else None)
+    def in_script(it):
+        p, g = it['parent'], 0
+        while p in by_ref and g < 200:
+            if by_ref[p]['cls'] in _SCRIPT_CLASSES_PLUGIN:
+                return True
+            p, g = by_ref[p]['parent'], g + 1
+        return False
+    tops = [it for it in items if it['cls'] == 'Script' and not in_script(it)]
+    if not tops:
+        tops = [it for it in items if it['cls'] == 'LocalScript' and not in_script(it)]
+    mains = [it['ref'] for it in tops]
+    return items, (mains[0] if mains else None), mains, truncated
 
 
 @flask_app.route('/plugins.js')
@@ -6456,7 +6484,7 @@ def _plugin_store(name, raw):
     tmp = folder / ('.upload' + p.suffix)         # a dot-name is never a valid plugin id
     try:
         tmp.write_bytes(raw)
-        _items, main = _plugin_items(tmp)         # also validates that an .rbxm parses
+        _items, main, _mains, _trunc = _plugin_items(tmp)   # also validates that an .rbxm parses
         if main is None:
             return jsonify({'ok': False, 'error': _alang('В файле нет Script/LocalScript', 'The file has no Script/LocalScript')}), 400
         os.replace(str(tmp), str(p))
@@ -6561,10 +6589,22 @@ def api_plugins_source(pid):
     if p is None or not p.is_file():
         return jsonify({'ok': False, 'error': _alang('Плагин не найден', 'Plugin not found')}), 404
     try:
-        items, main = _plugin_items(p)
+        items, main, mains, truncated = _plugin_items(p)
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 400
-    return jsonify({'ok': True, 'id': p.name, 'name': p.stem, 'main': main, 'items': items})
+    return jsonify({'ok': True, 'id': p.name, 'name': p.stem, 'main': main, 'mains': mains, 'truncated': truncated, 'items': items})
+
+
+@flask_app.route('/api/plugins/<path:pid>/export', methods=['POST'])
+def api_plugins_export(pid):
+    """Export a plugin file. {inline: true} -> the bytes as base64 (the browser saves/shares them); otherwise the path of the
+    file in the app folder, for the native «Save as» window of the Android app (it only copies the file)."""
+    p = _plugin_path(pid)
+    if p is None or not p.is_file():
+        return jsonify({'ok': False, 'error': _alang('Плагин не найден', 'Plugin not found')}), 404
+    if (request.get_json(silent=True) or {}).get('inline'):
+        return jsonify({'ok': True, 'name': p.name, 'b64': base64.b64encode(p.read_bytes()).decode('ascii')})
+    return jsonify({'ok': True, 'name': p.name, 'path': str(p)})
 
 
 @flask_app.route('/api/plugins/<path:pid>', methods=['DELETE'])
