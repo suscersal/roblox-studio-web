@@ -621,11 +621,13 @@
         if (o.cls === 'TextBox') {
             el = document.createElement(gv(o, 'MultiLine') ? 'textarea' : 'input');
             if (el.tagName === 'INPUT') el.type = 'text';
+            el._ref = ref;
             el.addEventListener('focus', () => {
+                uisFire('TextBoxFocused', { '$ref': ref });
                 if (gv(o, 'ClearTextOnFocus') && el.value) { el.value = ''; o.props.Text = ''; firePropChanged(P, ref, 'Text'); }
                 fireEv(P, ref, 'FocusGained', []);
             });
-            el.addEventListener('blur', () => { const enter = !!el._enter; el._enter = false; fireEv(P, ref, 'FocusLost', [enter]); });
+            el.addEventListener('blur', () => { const enter = !!el._enter; el._enter = false; fireEv(P, ref, 'FocusLost', [enter]); uisFire('TextBoxFocusReleased', { '$ref': ref }); });
             el.addEventListener('keydown', (e) => {
                 e.stopPropagation();
                 if (e.key === 'Enter' && el.tagName === 'INPUT') { el._enter = true; el.blur(); }
@@ -1671,13 +1673,33 @@ function RS:IsRunMode() return false end
 function RS:IsStudio() return true end
 services.RunService = RS
 function __heartbeat(dt) RS.Stepped:Fire(os.clock(), dt) RS.RenderStepped:Fire(dt) RS.Heartbeat:Fire(dt) end
-local UIS = {InputBegan = Signal(), InputChanged = Signal(), InputEnded = Signal(), KeyboardEnabled = true, MouseEnabled = true, TouchEnabled = false}
-local function uiswatch() call('uis', {on = #UIS.InputBegan.h + #UIS.InputChanged.h + #UIS.InputEnded.h > 0}) end
-for _, s in ipairs({UIS.InputBegan, UIS.InputChanged, UIS.InputEnded}) do s.onconnect, s.ondisconnect = uiswatch, uiswatch end
+local UIS = {InputBegan = Signal(), InputChanged = Signal(), InputEnded = Signal(), WindowFocused = Signal(), WindowFocusReleased = Signal(),
+  TextBoxFocused = Signal(), TextBoxFocusReleased = Signal(), KeyboardEnabled = true, MouseEnabled = true, TouchEnabled = false,
+  MouseIconEnabled = true, ModalEnabled = false}
+UIS.MouseBehavior = Enum.MouseBehavior.Default
+local uisSignals = {UIS.InputBegan, UIS.InputChanged, UIS.InputEnded, UIS.WindowFocused, UIS.WindowFocusReleased, UIS.TextBoxFocused, UIS.TextBoxFocusReleased}
+local function uiswatch()
+  local n = 0
+  for _, s in ipairs(uisSignals) do n = n + #s.h end
+  call('uis', {on = n > 0})
+end
+for _, s in ipairs(uisSignals) do s.onconnect, s.ondisconnect = uiswatch, uiswatch end
 function UIS:GetMouseLocation() return call('mouse') end
 function UIS:IsKeyDown(k) return call('iskey', {n = k.Name}) end
 function UIS:IsMouseButtonPressed() return call('iskey', {n = 'MouseButton1'}) end
-function __uis(name, json) UIS[name]:Fire(decode(json, true), false) end
+function UIS:GetFocusedTextBox() return call('focusedtb') end
+function UIS:GetMouseDelta() return Vector2.new(0, 0) end
+function UIS:GetMouseButtonsPressed() return {} end
+function UIS:GetKeysPressed()
+  local r = {}
+  for _, n in ipairs(call('keys')) do r[#r + 1] = {KeyCode = Enum.KeyCode[n], UserInputType = Enum.UserInputType.Keyboard, UserInputState = Enum.UserInputState.Begin} end
+  return r
+end
+function __uis(name, json)
+  if name == 'WindowFocused' or name == 'WindowFocusReleased' then UIS[name]:Fire()
+  elseif name == 'TextBoxFocused' or name == 'TextBoxFocusReleased' then UIS[name]:Fire(decode(json, true))
+  else UIS[name]:Fire(decode(json, true), false) end
+end
 services.UserInputService = UIS
 local Theme = {Name = 'Dark'}
 function Theme:GetColor() return Color3.fromRGB(46, 46, 46) end
@@ -1912,6 +1934,8 @@ end
         };
         window.addEventListener('keydown', (e) => { if (!e.repeat) key('Begin')(e); }, true);
         window.addEventListener('keyup', key('End'), true);
+        window.addEventListener('focus', () => uisFire('WindowFocused', null));
+        window.addEventListener('blur', () => { KEYS.clear(); uisFire('WindowFocusReleased', null); });
     }
     function hbLoop(ts) {
         hbRaf = 0;
@@ -2022,6 +2046,8 @@ end
             case 'uis': P.uis = !!a.on; if (P.uis) uisAttach(); return;
             case 'mouse': return { '$t': 'V2', x: lastMouse.x, y: lastMouse.y };
             case 'iskey': return KEYS.has(a.n);
+            case 'keys': return Array.from(KEYS).filter(k => k !== 'MouseButton1');
+            case 'focusedtb': { const el = document.activeElement; return (el && el._gui && el._ref !== undefined) ? { '$ref': el._ref } : null; }
             case 'cam': return cameraOp(a);
             case 'raycast': return raycastOp(a);
             case 'tick': P.hb = !!a.on; if (P.hb && !hbRaf) hbRaf = requestAnimationFrame(hbLoop); return;
