@@ -193,12 +193,19 @@
         return p;
     }
     function identityCF(pos) { return { matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], position: pos }; }
+    const REF_PROPS = new Set(['CurrentCamera', 'PrimaryPart', 'Adornee', 'Part0', 'Part1', 'Attachment0', 'Attachment1', 'CameraSubject']);
     function readProp(ref, name) {
         mustExist(ref);
         if (name === 'ClassName') return clsOf(ref);
         if (name === 'Name') return nameOf(ref);
         if (name === 'Parent') { const p = parentOf(ref); return p === null ? null : { '$ref': p }; }
         if (ref === -1) return NONE;
+        if (isV(ref) && VS.get(ref).cls === 'Camera' && typeof camera !== 'undefined' && camera) {       // the editor's own camera
+            const e = camera.matrixWorld.elements, r = $('viewport').getBoundingClientRect();
+            if (name === 'CFrame') return { matrix: [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], position: { x: e[12], y: e[13], z: e[14] } };
+            if (name === 'FieldOfView') return camera.fov;
+            if (name === 'ViewportSize') return { '$t': 'V2', x: r.width, y: r.height };
+        }
         if (isV(ref)) {
             const o = VS.get(ref);
             if (name === 'AbsoluteSize' || name === 'AbsolutePosition') {
@@ -218,6 +225,11 @@
         if (name === 'Position') return (p.CFrame && p.CFrame.position) || p.Position || NONE;
         if (name === 'Orientation' || name === 'Rotation') return p.Rotation || NONE;
         if (name === 'Color') return p.Color || p.Color3 || NONE;
+        if (REF_PROPS.has(name) || (name === 'Value' && clsOf(ref) === 'ObjectValue')) {     // a property that holds another object: the file stores its number
+            if (!(name in p)) return NONE;
+            const v = p[name];
+            return (typeof v === 'number' && v >= 0 && SC.cls.has(v)) ? { '$ref': v } : null;
+        }
         if (name in p) return p[name];
         if (name in DEFAULTS && (isA(clsOf(ref), 'BasePart') || name === 'Enabled' || name === 'Archivable')) return DEFAULTS[name];
         if (name === 'Shape' && clsOf(ref) === 'Part') return 1;
@@ -417,7 +429,7 @@
     }
 
     // ---------- plugin windows (DockWidgetPluginGui) and their GUI ----------
-    const GUI_OBJ = new Set(['Frame', 'ScrollingFrame', 'TextLabel', 'TextButton', 'TextBox']);
+    const GUI_OBJ = new Set(['Frame', 'ScrollingFrame', 'TextLabel', 'TextButton', 'TextBox', 'ImageLabel', 'ImageButton', 'CanvasGroup']);
     const ud2 = (xs, xo, ys, yo) => ({ '$t': 'UDim2', xs: xs, xo: xo, ys: ys, yo: yo });
     const ud = (s, o) => ({ '$t': 'UDim', s: s, o: o });
     const en = (e, n) => ({ '$t': 'Enum', e: e, n: n, v: 0, k: false });
@@ -427,11 +439,14 @@
         base: {
             Size: ud2(0, 100, 0, 100), Position: ud2(0, 0, 0, 0), AnchorPoint: { '$t': 'V2', x: 0, y: 0 },
             BackgroundColor3: col(0.639, 0.635, 0.647), BackgroundTransparency: 0, BorderSizePixel: 1,
-            BorderColor3: TXT, Visible: true, LayoutOrder: 0, ClipsDescendants: false, Active: false, ZIndex: 1,
+            BorderColor3: TXT, Visible: true, LayoutOrder: 0, ClipsDescendants: false, Active: false, ZIndex: 1, AutomaticSize: en('AutomaticSize', 'None'),
         },
         TextLabel: { BackgroundColor3: col(1, 1, 1), Text: 'Label', TextColor3: TXT, TextSize: 14, TextWrapped: false, TextXAlignment: en('TextXAlignment', 'Center'), TextYAlignment: en('TextYAlignment', 'Center') },
         TextButton: { Text: 'Button', TextColor3: TXT, TextSize: 14, TextWrapped: false, TextXAlignment: en('TextXAlignment', 'Center'), TextYAlignment: en('TextYAlignment', 'Center') },
         TextBox: { BackgroundColor3: col(1, 1, 1), Text: '', PlaceholderText: '', TextColor3: TXT, TextSize: 14, ClearTextOnFocus: true, MultiLine: false, TextEditable: true, TextXAlignment: en('TextXAlignment', 'Center') },
+        ImageLabel: { BackgroundColor3: col(1, 1, 1), Image: '' },
+        ImageButton: { Image: '' },
+        UIFlexItem: { FlexMode: en('UIFlexMode', 'None') },
         ScrollingFrame: { CanvasSize: ud2(0, 0, 2, 0), ScrollBarThickness: 12 },
         UIListLayout: { FillDirection: en('FillDirection', 'Vertical'), Padding: ud(0, 0), SortOrder: en('SortOrder', 'LayoutOrder'), HorizontalAlignment: en('HorizontalAlignment', 'Left'), VerticalAlignment: en('VerticalAlignment', 'Top') },
         UIPadding: { PaddingTop: ud(0, 0), PaddingBottom: ud(0, 0), PaddingLeft: ud(0, 0), PaddingRight: ud(0, 0) },
@@ -462,10 +477,34 @@
             for (const [ref, w] of WIN) {
                 try { syncChildren(ref, w.body); } catch (e) { console.warn('[plugins] render', e); }
             }
+            try { renderOverlays(); } catch (e) { console.warn('[plugins] overlay', e); }
         });
+    }
+    // A ScreenGui a plugin puts into CoreGui is drawn over the 3D view (Studio shows it over the viewport)
+    const OVL = new Map();      // ScreenGui ref -> overlay element
+    function underCoreGui(ref) {
+        for (let r = VS.get(ref).parent, g = 0; r !== undefined && g < 50; r = (VS.get(r) || {}).parent, g++) {
+            const o = VS.get(r);
+            if (o && o.cls === 'CoreGui') return true;
+        }
+        return false;
+    }
+    function renderOverlays() {
+        const live = new Set(), vp = $('viewport');
+        if (vp) for (const [ref, o] of VS) {
+            if (o.cls !== 'ScreenGui' || !underCoreGui(ref)) continue;
+            live.add(ref);
+            let el = OVL.get(ref);
+            if (!el) { el = document.createElement('div'); el.className = 'rsw-plg-ovl'; document.body.appendChild(el); OVL.set(ref, el); }
+            const r = vp.getBoundingClientRect();
+            el.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;overflow:hidden;display:' + (o.props.Enabled === false ? 'none' : 'block');
+            syncChildren(ref, el);
+        }
+        for (const [ref, el] of OVL) if (!live.has(ref)) { el.remove(); OVL.delete(ref); }
     }
     function renderNow() {
         for (const [ref, w] of WIN) { try { syncChildren(ref, w.body); } catch (e) { console.warn('[plugins] render', e); } }
+        try { renderOverlays(); } catch (e) { console.warn('[plugins] overlay', e); }
     }
     function vChanged(ref, name) {
         const o = VS.get(ref);
@@ -557,7 +596,7 @@
                 el._c.style.cssText = 'position:relative;min-width:100%;min-height:100%;box-sizing:border-box';
                 el.appendChild(el._c);
             }
-            if (o.cls === 'TextButton') {
+            if (o.cls === 'TextButton' || o.cls === 'ImageButton') {
                 el.style.cursor = 'pointer'; el.style.userSelect = 'none';
                 el.addEventListener('click', () => { fireEv(P, ref, 'Activated', []); fireEv(P, ref, 'MouseButton1Click', []); });
                 el.addEventListener('pointerdown', () => fireEv(P, ref, 'MouseButton1Down', []));
@@ -570,6 +609,7 @@
             UserInputState: en('UserInputState', state), Position: { x: e.clientX, y: e.clientY, z: 0 } });
         el.addEventListener('pointerdown', (e) => fireEv(P, ref, 'InputBegan', [inp('Begin', e)]));
         el.addEventListener('pointerup', (e) => fireEv(P, ref, 'InputEnded', [inp('End', e)]));
+        if (o.cls === 'TextButton' || o.cls === 'ImageButton' || o.cls === 'TextBox' || o.cls === 'ScrollingFrame') el.dataset.i = '1';
         el._gui = true;
         return el;
     }
@@ -579,11 +619,19 @@
         const st = el.style, sz = gv(o, 'Size'), ps = gv(o, 'Position'), ap = gv(o, 'AnchorPoint');
         st.boxSizing = 'border-box';
         st.width = calc(sz.xs, sz.xo); st.height = calc(sz.ys, sz.yo);
+        const au = enName(gv(o, 'AutomaticSize')), autoX = au === 'X' || au === 'XY', autoY = au === 'Y' || au === 'XY';   // sized by the content
+        if (autoX) { st.width = 'auto'; st.minWidth = calc(sz.xs, sz.xo); } else st.minWidth = '';
+        if (autoY) { st.height = 'auto'; st.minHeight = calc(sz.ys, sz.yo); } else st.minHeight = '';
+        if (el._t) { el._t.style.position = (autoX || autoY) ? 'relative' : 'absolute'; el._t.style.inset = (autoX || autoY) ? '' : '0'; }
         if (el._inFlow) { st.position = 'relative'; st.left = st.top = ''; st.transform = ''; st.flex = '0 0 auto'; }
         else {
             st.position = 'absolute'; st.flex = '';
             st.left = calc(ps.xs, ps.xo); st.top = calc(ps.ys, ps.yo);
             st.transform = (ap.x || ap.y) ? 'translate(' + (-ap.x * 100) + '%,' + (-ap.y * 100) + '%)' : '';
+        }
+        if (el._inFlow) {                                    // UIFlexItem: FlexMode.Fill takes the space that is left along the layout
+            const flex = o.kids.map(k => VS.get(k)).find(k => k && k.cls === 'UIFlexItem');
+            if (flex && enName(gv(flex, 'FlexMode')) === 'Fill') { st.flex = '1 1 0'; st.minWidth = '0'; st.minHeight = '0'; }
         }
         const bt = gv(o, 'BackgroundTransparency');
         st.background = bt >= 1 ? 'transparent' : rgb(gv(o, 'BackgroundColor3'), 1 - bt);
@@ -678,6 +726,7 @@
             '.rsw-plg-hd{display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:var(--bg-hover,#374151);cursor:move;touch-action:none;user-select:none;font-size:13px}' +
             '.rsw-plg-x{cursor:pointer;padding:0 4px}' +
             '.rsw-plg-body{flex:1;position:relative;overflow:hidden}' +
+            '.rsw-plg-ovl{z-index:79;pointer-events:none}.rsw-plg-ovl *{pointer-events:none}.rsw-plg-ovl [data-i]{pointer-events:auto}' +
             '#toolbar-top button.rsw-plg-btn.active{background:var(--accent-muted,#1d4ed8);color:var(--text-primary,#fff)}' +
             '#toolbar-top button.rsw-plg-btn:disabled{opacity:.4}' +
             '.rsw-plg-row{display:flex;align-items:center;gap:6px;margin:4px 0}.rsw-plg-row .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';
@@ -1215,6 +1264,25 @@ function IM.PivotTo(self, cf)
   local delta = cf * self:GetPivot():Inverse()
   for _, d in ipairs(self:GetDescendants()) do if d:IsA('BasePart') then d.CFrame = delta * d.CFrame end end
 end
+local Raymt = {__type = 'Ray'}
+local function mkray(o, d) return setmetatable({Origin = o, Direction = d, Unit = nil}, Raymt) end
+Raymt.__index = function(t, k) if k == 'Unit' then return t end end
+Ray = {new = mkray}
+function IM.ScreenPointToRay(self, x, y) local r = call('cam', {m = 'r', x = x, y = y}) return mkray(r.o, r.d) end
+IM.ViewportPointToRay = IM.ScreenPointToRay
+function IM.WorldToViewportPoint(self, v) local r = call('cam', {m = 'w', v = v}) return v3(r.x, r.y, r.z), r.on end
+IM.WorldToScreenPoint = IM.WorldToViewportPoint
+RaycastParams = {new = function() return {FilterDescendantsInstances = {}, FilterType = Enum.RaycastFilterType.Exclude, IgnoreWater = false, CollisionGroup = 'Default'} end}
+function IM.Raycast(self, o, d, params)
+  local f, mode = {}, 'Exclude'
+  if params then
+    for _, x in ipairs(params.FilterDescendantsInstances or {}) do f[#f + 1] = x end
+    mode = params.FilterType and params.FilterType.Name or 'Exclude'
+  end
+  local r = call('raycast', {o = o, d = d, f = f, mode = mode})
+  if not r then return nil end
+  return {Instance = r.inst, Position = r.p, Normal = r.n, Distance = r.dist, Material = Enum.Material.Plastic}
+end
 function IM.ClearAllChildren(self) for _, c in ipairs(q(self, 'GetChildren')) do c:Destroy() end end
 function IM.GetPropertyChangedSignal(self, name) return getsig(rawget(self, '__ref'), 'prop:' .. name) end
 function IM.GetAttribute(self, n) return call('attr', {ref = rawget(self, '__ref'), n = n}) end
@@ -1248,13 +1316,40 @@ function require(m)
   if modcache[ref] ~= nil then return modcache[ref].v end
   local src = call('get', {ref = ref, p = 'Source'}).v
   if type(src) ~= 'string' then error('require: not a ModuleScript', 2) end
-  local fn, err = __load('local script = ... ; ' .. src, '=' .. tostring(call('get', {ref = ref, p = 'Name'}).v))
+  local fn, err = __loadscript(m, src, tostring(call('get', {ref = ref, p = 'Name'}).v))
   if not fn then error(err, 2) end
-  local res = fn(m)
+  local res = fn()
   modcache[ref] = {v = res}
   return res
 end
 
+-- Luau string requires: require("./Sibling"), require("../Dir/Module"): relative to the parent of the requiring script
+local function resolveRequire(scr, path)
+  local node = scr.Parent
+  for seg in path:gmatch('[^/]+') do
+    if seg == '..' then node = node.Parent
+    elseif seg ~= '.' then
+      seg = seg:gsub('%.luau?$', '')
+      local nxt = node and node:FindFirstChild(seg)
+      if not nxt then error('Could not resolve require("' .. path .. '") from ' .. scr:GetFullName(), 3) end
+      node = nxt
+    end
+  end
+  if node and node.ClassName ~= 'ModuleScript' then node = node:FindFirstChild('init') or node end   -- a folder: its init module
+  return node
+end
+function __loadscript(scr, src, name)       -- script/require come from the chunk's environment: no extra locals (Lua allows 200 per function)
+  local fn, err = __load(src, '=' .. name)
+  if not fn then return nil, err end
+  debug.setupvalue(fn, 1, setmetatable({script = scr, require = __mkrequire(scr)}, {__index = _G, __newindex = _G}))
+  return fn
+end
+function __mkrequire(scr)
+  return function(m)
+    if type(m) == 'string' then m = resolveRequire(scr, m) end
+    return require(m)
+  end
+end
 local function fmt(...)
   local t, p = table.pack(...), {}
   for i = 1, t.n do p[i] = tostring(t[i]) end
@@ -1268,6 +1363,10 @@ math.round = math.round or function(x) return x >= 0 and math.floor(x + 0.5) or 
 math.sign = math.sign or function(x) return x > 0 and 1 or (x < 0 and -1 or 0) end
 table.find = table.find or function(t, v, init) for i = init or 1, #t do if t[i] == v then return i end end end
 table.clear = table.clear or function(t) for k in pairs(t) do t[k] = nil end end
+table.create = table.create or function(n, v) local t = {} if v ~= nil then for i = 1, n do t[i] = v end end return t end
+table.freeze = table.freeze or function(t) return t end            -- not enforced here
+table.isfrozen = table.isfrozen or function() return false end
+table.getn = table.getn or function(t) return #t end
 table.clone = table.clone or function(t) local r = {} for k, v in pairs(t) do r[k] = v end return setmetatable(r, getmetatable(t)) end
 string.split = string.split or function(s, sep)
   sep = sep or ','
@@ -1299,6 +1398,7 @@ function __selection_changed() Sel.SelectionChanged:Fire() end
 local warned = {}
 local function once(key, text) if not warned[key] then warned[key] = true logmsg('warn', text) end end
 services.ChangeHistoryService = {
+  OnUndo = Signal(), OnRedo = Signal(),      -- never fired: there is no undo history here
   SetWaypoint = function() end,
   TryBeginRecording = function(_, name) return name end,
   FinishRecording = function() end,
@@ -1333,6 +1433,58 @@ function SS:GetUserId() return 0 end                 -- the account id is delibe
 function SS:GetClassIcon(cls) return {Image = '', ImageRectOffset = Vector2.new(0, 0), ImageRectSize = Vector2.new(16, 16)} end
 services.StudioService = SS
 function settings() return {Studio = {Theme = Theme, ThemeChanged = SS.ThemeChanged}} end
+_G.unpack = _G.unpack or table.unpack                      -- Luau still has the global unpack
+function newproxy(addmeta) return setmetatable({}, addmeta and {} or nil) end   -- a unique token (a table here, not userdata)
+-- bit32 (Luau library) over 32-bit unsigned values
+local function toi(n) n = math.floor(n) % 4294967296 if n >= 2147483648 then n = n - 4294967296 end return math.tointeger(n) or n end
+local function tou(n) if n < 0 then n = n + 4294967296 end return n end
+bit32 = {}
+function bit32.band(...) local r = -1 for _, v in ipairs({...}) do r = r & toi(v) end return tou(r) end
+function bit32.bor(...) local r = 0 for _, v in ipairs({...}) do r = r | toi(v) end return tou(r) end
+function bit32.bxor(...) local r = 0 for _, v in ipairs({...}) do r = r ~ toi(v) end return tou(r) end
+function bit32.bnot(a) return tou(~toi(a)) end
+function bit32.btest(...) return bit32.band(...) ~= 0 end
+function bit32.rshift(a, n) if n < 0 then return bit32.lshift(a, -n) end if n >= 32 then return 0 end return math.floor(tou(toi(a)) / 2 ^ n) end
+function bit32.lshift(a, n) if n < 0 then return bit32.rshift(a, -n) end if n >= 32 then return 0 end return math.floor(tou(toi(a)) * 2 ^ n % 4294967296) end
+function bit32.arshift(a, n)
+  local x = toi(a)
+  if n < 0 then return bit32.lshift(a, -n) end
+  if n >= 32 then return x < 0 and 4294967295 or 0 end
+  return tou(math.floor(x / 2 ^ n))
+end
+function bit32.lrotate(a, n) n = n % 32 return bit32.bor(bit32.lshift(a, n), bit32.rshift(a, 32 - n)) end
+function bit32.rrotate(a, n) return bit32.lrotate(a, -n) end
+function bit32.extract(n, f, w) w = w or 1 return bit32.band(bit32.rshift(n, f), 2 ^ w - 1) end
+function bit32.replace(n, v, f, w)
+  w = w or 1
+  local mask = 2 ^ w - 1
+  return bit32.bor(bit32.band(n, bit32.bnot(bit32.lshift(mask, f))), bit32.lshift(bit32.band(v, mask), f))
+end
+function bit32.countlz(a) a = tou(toi(a)) + 0.0 if a == 0 then return 32 end local n = 0 while a < 2147483648 do a = a * 2 n = n + 1 end return n end
+function bit32.countrz(a) a = tou(toi(a)) + 0.0 if a == 0 then return 32 end local n = 0 while a % 2 == 0 do a = a / 2 n = n + 1 end return n end
+-- small services that are harmless to emulate
+local function noopService() return setmetatable({}, {__index = function() return function() end end}) end
+services.RbxAnalyticsService = noopService()     -- analytics are dropped
+services.AnalyticsService = noopService()
+services.ContentProvider = {PreloadAsync = function(_, _, cb) if cb then cb() end end}
+services.Debris = {AddItem = function(_, item, t) task.delay(t or 10, function() pcall(function() item:Destroy() end) end) end}
+services.TextService = {GetTextSize = function(_, text, size)       -- an estimate: no font metrics here
+  return Vector2.new(#tostring(text) * (size or 14) * 0.5, size or 14)
+end}
+services.GuiService = {
+  GetGuiInset = function() return Vector2.new(0, 36), Vector2.new(0, 0) end,
+  IsTenFootInterface = function() return false end,
+  GetScreenResolution = function() return call('mouse') and Vector2.new(1280, 720) end,
+  SelectedObject = nil,
+}
+local tags = {}
+services.CollectionService = {
+  AddTag = function(_, inst, tag) once('tags', 'CollectionService tags are kept only while the plugin runs and are not saved in the place') tags[tag] = tags[tag] or {} tags[tag][inst] = true end,
+  RemoveTag = function(_, inst, tag) if tags[tag] then tags[tag][inst] = nil end end,
+  HasTag = function(_, inst, tag) return tags[tag] ~= nil and tags[tag][inst] == true end,
+  GetTagged = function(_, tag) local r = {} for i in pairs(tags[tag] or {}) do r[#r + 1] = i end return r end,
+  GetTags = function(_, inst) local r = {} for t, set in pairs(tags) do if set[inst] then r[#r + 1] = t end end return r end,
+}
 local function noHttp() error('HttpService requests are not supported in RbxStudio plugins', 2) end
 services.HttpService = {
   JSONEncode = function(_, v) local o = {} encode(v, o) return table.concat(o) end,
@@ -1383,6 +1535,7 @@ function plugin:CreateToolbar(name)
   return setmetatable(tb, {__type = 'PluginToolbar'})
 end
 function plugin:CreateDockWidgetPluginGui(id, info) return call('widget', {id = tostring(id), info = info}) end
+plugin.CreateDockWidgetPluginGuiAsync = plugin.CreateDockWidgetPluginGui   -- the newer name of the same call
 function plugin:CreatePluginAction() return {Triggered = Signal()} end
 function plugin:GetSetting(k) return call('getsetting', {k = tostring(k)}) end
 function plugin:SetSetting(k, v) call('setsetting', {k = tostring(k), v = v}) end
@@ -1395,9 +1548,9 @@ end
 function __unload() plugin.Unloading:Fire() end
 function __run_main(ref)
   local src = call('get', {ref = ref, p = 'Source'}).v
-  local fn, err = __load('local script = ... ; ' .. tostring(src), '=' .. tostring(call('get', {ref = ref, p = 'Name'}).v))
+  local fn, err = __loadscript(wrap(ref), tostring(src), tostring(call('get', {ref = ref, p = 'Name'}).v))
   if not fn then logmsg('error', err) return end
-  spawnco(fn, wrap(ref))
+  spawnco(fn)
 end
 `;
 
@@ -1515,6 +1668,42 @@ end
         if (any) hbRaf = requestAnimationFrame(hbLoop); else hbLast = 0;
     }
 
+    // Camera methods on the editor's three.js camera; screen coordinates are window (client) pixels, like the mouse position
+    function cameraOp(a) {
+        const r = $('viewport').getBoundingClientRect();
+        camera.updateMatrixWorld();
+        if (a.m === 'w') {                                     // WorldToViewportPoint
+            const v = new THREE.Vector3(a.v.x, a.v.y, a.v.z), ndc = v.clone().project(camera);
+            const depth = -v.clone().applyMatrix4(camera.matrixWorldInverse).z;
+            return { x: r.left + (ndc.x * 0.5 + 0.5) * r.width, y: r.top + (-ndc.y * 0.5 + 0.5) * r.height, z: depth,
+                on: depth > 0 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1 };
+        }
+        const nx = ((a.x - r.left) / r.width) * 2 - 1, ny = -((a.y - r.top) / r.height) * 2 + 1;     // a ray through a screen point
+        const p = new THREE.Vector3(nx, ny, 0.5).unproject(camera), o = camera.position, d = p.sub(o).normalize();
+        return { o: { x: o.x, y: o.y, z: o.z }, d: { x: d.x, y: d.y, z: d.z } };
+    }
+    // workspace:Raycast over the meshes the editor draws (sceneObjs: ref -> mesh); the filter list and its descendants
+    function raycastOp(a) {
+        ensureScene();
+        const dir = new THREE.Vector3(a.d.x, a.d.y, a.d.z), len = dir.length();
+        if (!len) return null;
+        dir.normalize();
+        const rc = new THREE.Raycaster(new THREE.Vector3(a.o.x, a.o.y, a.o.z), dir, 0, len);
+        const targets = [];
+        for (const k in sceneObjs) { const m = sceneObjs[k]; if (m) targets.push(m); }
+        const filt = new Set((a.f || []).map(refOf));
+        const inFilter = (ref) => { for (let c = ref, g = 0; c !== undefined && c !== null && g < 200; c = SC.parent.get(c), g++) if (filt.has(c)) return true; return false; };
+        const include = a.mode === 'Include' || a.mode === 'Whitelist';
+        for (const h of rc.intersectObjects(targets, true)) {
+            let obj = h.object, ref;
+            while (obj) { if (obj.userData && obj.userData.ref !== undefined) { ref = Number(obj.userData.ref); break; } obj = obj.parent; }
+            if (ref === undefined || !SC.cls.has(ref)) continue;
+            if (include ? !inFilter(ref) : (filt.size && inFilter(ref))) continue;
+            const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() : dir.clone().negate();
+            return { inst: { '$ref': ref }, p: { x: h.point.x, y: h.point.y, z: h.point.z }, n: { x: n.x, y: n.y, z: n.z }, dist: h.distance };
+        }
+        return null;
+    }
     function bridgeOp(P, op, a) {
         switch (op) {
             case 'log': logOut(a.l, a.m, P); return;
@@ -1523,7 +1712,17 @@ end
                 P.timers.add(h); return;
             }
             case 'get': {
-                const ref = refOf(a.ref), v = readProp(ref, a.p);
+                const ref = refOf(a.ref);
+                if (a.p === 'CurrentCamera' && !isV(ref) && clsOf(ref) === 'Workspace') {     // Roblox always has a camera: a stand-in if the file has none
+                    const c = readProp(ref, 'CurrentCamera');
+                    if (c && c !== NONE) return { v: c };
+                    if (!P.camera) {
+                        P.camera = newVirtual('Camera', P);
+                        Object.assign(VS.get(P.camera).props, { CFrame: identityCF({ x: 0, y: 20, z: 30 }), FieldOfView: 70, ViewportSize: { '$t': 'V2', x: window.innerWidth, y: window.innerHeight } });
+                    }
+                    return { v: { '$ref': P.camera } };
+                }
+                const v = readProp(ref, a.p);
                 if (v !== NONE) return { v: v };
                 // for objects of the plugin file the error lists what is there (a missing child usually means a different script/parent)
                 return isV(ref) ? { none: true, n: nameOf(ref), k: kidsOf(ref).slice(0, 12).map(nameOf) } : NONE;
@@ -1569,6 +1768,8 @@ end
             case 'uis': P.uis = !!a.on; if (P.uis) uisAttach(); return;
             case 'mouse': return { '$t': 'V2', x: lastMouse.x, y: lastMouse.y };
             case 'iskey': return KEYS.has(a.n);
+            case 'cam': return cameraOp(a);
+            case 'raycast': return raycastOp(a);
             case 'tick': P.hb = !!a.on; if (P.hb && !hbRaf) hbRaf = requestAnimationFrame(hbLoop); return;
             case 'getsetting': return getSetting(P, a.k);
             case 'setsetting': setSetting(P, a.k, a.v); return;

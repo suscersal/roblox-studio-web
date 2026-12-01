@@ -12591,6 +12591,29 @@ end
             return { end: idx === -1 ? src.length : idx + close.length };
         }
 
+        // The right-hand side of "s ..= 'text'" is partly a string segment, so expandCompoundAssign must see it: the strings are
+        // masked with placeholders while it runs (a comment still ends the run: a trailing "-- note" must stay outside of "(...)").
+        function expandCompoundAcrossStrings(segs) {
+            const out = [];
+            let buf = '', strs = [];
+            const flush = () => {
+                if (!buf) return;
+                const parts = expandCompoundAssign(buf).split(/\u0001(\d+)\u0002/);
+                parts.forEach((p, i) => {
+                    if (i % 2) out.push({ type: 'skip', text: strs[+p] });
+                    else if (p) out.push({ type: 'code', text: p });
+                });
+                buf = ''; strs = [];
+            };
+            for (const seg of segs) {
+                if (seg.type === 'code') buf += seg.text;
+                else if (seg.text.startsWith('--')) { flush(); out.push(seg); }
+                else { strs.push(seg.text); buf += '\u0001' + (strs.length - 1) + '\u0002'; }
+            }
+            flush();
+            return out;
+        }
+
         // "x OP= y" -> "x = x OP (y)" — only inside code segments.
         function expandCompoundAssign(code) {
             const opRe = /([+\-*/%^]|\.\.|\/\/)=(?!=)/g;
@@ -12808,6 +12831,7 @@ end
                 for (;;) {
                     p = sig(p);
                     if (isP(p, '...')) p = sig(p + 1);
+                    if (isP(p, '<')) p = sig(skipBalanced(p, '<', '>'));   // a generic function type: <P, T>(a: P) -> T
                     if (p >= N) return N;
                     if (toks[p].t === 'str') p++;
                     else if (isP(p, '(')) {
@@ -12821,6 +12845,7 @@ end
                             p++;
                             while (isP(p, '.') && isId(p + 1)) p += 2;
                             if (isP(p, '<')) p = skipBalanced(p, '<', '>');
+                            if (isP(p, '...')) p++;                      // a generic pack: T...
                         }
                     } else return p;
                     for (;;) { const q = sig(p); if (isP(q, '?')) p = q + 1; else break; }
@@ -13109,8 +13134,7 @@ end
 
         function preprocessLuau(src) {
             src = expandIfExpressions(stripLuauTypes(expandLuauLiterals(src)));
-            const segs = splitLuaSegments(src);
-            for (const seg of segs) if (seg.type === 'code') seg.text = expandCompoundAssign(seg.text);
+            const segs = expandCompoundAcrossStrings(splitLuaSegments(src));
             expandGenericFor(segs);
             return expandContinue(segs.map(s => s.text).join(''));
         }

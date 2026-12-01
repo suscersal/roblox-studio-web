@@ -6414,12 +6414,25 @@ def _plugin_json_props(pp):
         if k in ('Name', 'Source', 'AttributesSerialize', 'Tags', 'SourceAssetId') or not isinstance(k, str):
             continue
         try:
-            v = serialize_prop(v)
+            v = _plugin_finite(serialize_prop(v))
             if len(json.dumps(v)) <= 2000:
                 out[k] = v
         except Exception:
             pass
     return out
+
+
+def _plugin_finite(v):
+    """JSON has no Infinity/NaN (a part with an infinite Size would break the whole response): clamp them."""
+    if isinstance(v, float):
+        if v != v:
+            return 0.0
+        return max(-3.4e38, min(3.4e38, v))
+    if isinstance(v, dict):
+        return {k: _plugin_finite(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plugin_finite(x) for x in v]
+    return v
 
 
 def _plugin_items(path):
