@@ -264,10 +264,6 @@
         if (isV(ref)) {
             const o = VS.get(ref);
             if (name === 'Name') o.name = String(value); else o.props[name] = value;
-            if ((o.cls === 'Handles' || o.cls === 'ArcHandles') && name === 'Adornee' && o.P && !o.P.warned.has('handles')) {
-                o.P.warned.add('handles');
-                logOut('warn', 'Handles/ArcHandles are not drawn in RbxStudio: the plugin runs, but its 3D move/rotate handles do not appear', o.P);
-            }
             vChanged(ref, name);
             return;
         }
@@ -310,9 +306,14 @@
         if (p === null) return;
         if (isV(ref)) { const po = VS.get(p); if (po) po.kids = po.kids.filter(k => k !== ref); VS.get(ref).parent = undefined; }
     }
+    function coreGuiOf(P) {
+        if (!P.coreGui) { P.coreGui = newVirtual('CoreGui', P); VS.get(P.coreGui).name = 'CoreGui'; }
+        return P.coreGui;
+    }
     function newVirtual(cls, P) {
         const ref = vNext--;
         VS.set(ref, { cls: cls, name: cls, parent: undefined, kids: [], props: {}, P: P });
+        if (EDITOR_ONLY.has(cls)) adornKick();
         return ref;
     }
     function setParent(ref, parent, P) {
@@ -327,6 +328,11 @@
             detach(ref);
             if (parent === null || parent === undefined) return aliases;
             if (isV(parent)) { const o = VS.get(ref); o.parent = parent; VS.get(parent).kids.push(ref); vChanged(ref, 'Parent'); return aliases; }
+            if (EDITOR_ONLY.has(VS.get(ref).cls)) {          // adornments are drawn by the editor only: they never become objects of the place
+                const cg = coreGuiOf(VS.get(ref).P);
+                VS.get(ref).parent = cg; VS.get(cg).kids.push(ref); adornKick();
+                return aliases;
+            }
             if (VS.get(ref).P && isA(VS.get(ref).cls, 'GuiBase2d')) throw new Error('A GUI object cannot be put into the place');
             materialize(ref, parent, aliases);       // parent is a ref of the place (or -1 = game)
             markDirty();
@@ -454,6 +460,17 @@
         UIStroke: { Color: col(0, 0, 0), Thickness: 1 },
         DockWidgetPluginGui: { Title: '', Enabled: false },
     };
+    const assetId = s => { const m = /(?:id=|rbxassetid:\/\/|^)(\d{3,})/.exec(String(s || '')); return m ? m[1] : null; };
+    // RichText: only the safe subset (b, i, u, s, br, font color/size); everything else is shown as text
+    function richHtml(t) {
+        let h = esc(t);
+        h = h.replace(/&lt;(\/?)(b|i|u|s)&gt;/g, '<$1$2>').replace(/&lt;br\s*\/?&gt;/g, '<br>');
+        h = h.replace(/&lt;font\s+([^&]*?(?:&quot;[^&]*?&quot;[^&]*?)*)&gt;/g, (m, attrs) => {
+            const c = /color\s*=\s*&quot;(#[0-9a-fA-F]{3,8}|rgb\([\d,\s]*\))&quot;/.exec(attrs), z = /size\s*=\s*&quot;(\d+)&quot;/.exec(attrs);
+            return '<span style="' + (c ? 'color:' + c[1] + ';' : '') + (z ? 'font-size:' + z[1] + 'px;' : '') + '">';
+        }).replace(/&lt;\/font&gt;/g, '</span>');
+        return h;
+    }
     function guiDefault(cls, name) {
         const c = GD[cls];
         if (c && name in c) return c[name];
@@ -461,7 +478,8 @@
     }
     const gv = (o, n) => (n in o.props ? o.props[n] : guiDefault(o.cls, n));
     const enName = v => (v && v['$t'] === 'Enum') ? v.n : v;
-    const calc = (s, o) => 'calc(' + (s * 100) + '% + ' + o + 'px)';
+    // a zero scale part must be plain px: calc(0% + 24px) is treated as `auto` when the parent has no definite size
+    const calc = (s, o) => s ? 'calc(' + (s * 100) + '% + ' + o + 'px)' : o + 'px';
     const rgb = (c, a) => 'rgba(' + Math.round(c.r * 255) + ',' + Math.round(c.g * 255) + ',' + Math.round(c.b * 255) + ',' + (a === undefined ? 1 : a) + ')';
     const udCss = u => u.s ? calc(u.s, u.o) : (u.o || 0) + 'px';
 
@@ -478,6 +496,7 @@
                 try { syncChildren(ref, w.body); } catch (e) { console.warn('[plugins] render', e); }
             }
             try { renderOverlays(); } catch (e) { console.warn('[plugins] overlay', e); }
+            try { fixAllAutoSizes(); } catch (e) { console.warn('[plugins] autosize', e); }
         });
     }
     // A ScreenGui a plugin puts into CoreGui is drawn over the 3D view (Studio shows it over the viewport)
@@ -502,9 +521,37 @@
         }
         for (const [ref, el] of OVL) if (!live.has(ref)) { el.remove(); OVL.delete(ref); }
     }
+    // AutomaticSize for a container whose children are placed by Position (no UIListLayout): CSS cannot size it by absolutely
+    // positioned children, Roblox does — so after the layout its size is taken from the children's extents (deepest first).
+    function fixAutoSizes(root) {
+        const walk = (el) => {
+            for (const k of Array.from(el.children)) {
+                if (!k._gui) continue;
+                const c = contentOf(k);
+                walk(c);
+                if ((k._autoX || k._autoY) && !c._layout && k.style.display !== 'none') {
+                    const r = k.getBoundingClientRect();
+                    let w = 0, h = 0;
+                    for (const x of Array.from(c.children)) {
+                        if (!x._gui || x.style.display === 'none') continue;
+                        const xr = x.getBoundingClientRect();
+                        w = Math.max(w, xr.right - r.left); h = Math.max(h, xr.bottom - r.top);
+                    }
+                    if (k._autoY && h) k.style.height = Math.max(h, k._minH) + 'px';
+                    if (k._autoX && w) k.style.width = Math.max(w, k._minW) + 'px';
+                }
+            }
+        };
+        walk(root);
+    }
+    function fixAllAutoSizes() {
+        for (const [, w] of WIN) fixAutoSizes(w.body);
+        for (const [, el] of OVL) fixAutoSizes(el);
+    }
     function renderNow() {
         for (const [ref, w] of WIN) { try { syncChildren(ref, w.body); } catch (e) { console.warn('[plugins] render', e); } }
         try { renderOverlays(); } catch (e) { console.warn('[plugins] overlay', e); }
+        try { fixAllAutoSizes(); } catch (e) { console.warn('[plugins] autosize', e); }
     }
     function vChanged(ref, name) {
         const o = VS.get(ref);
@@ -591,6 +638,10 @@
                 el._t.style.cssText = 'position:absolute;inset:0;display:flex;pointer-events:none;overflow:hidden;padding:0 3px;box-sizing:border-box';
                 el.appendChild(el._t);
             }
+            if (o.cls === 'ImageLabel' || o.cls === 'ImageButton') {
+                el._i = document.createElement('div');           // the picture layer (tinted / faded separately from the background)
+                el.appendChild(el._i);
+            }
             if (o.cls === 'ScrollingFrame') {
                 el._c = document.createElement('div');
                 el._c.style.cssText = 'position:relative;min-width:100%;min-height:100%;box-sizing:border-box';
@@ -620,6 +671,7 @@
         st.boxSizing = 'border-box';
         st.width = calc(sz.xs, sz.xo); st.height = calc(sz.ys, sz.yo);
         const au = enName(gv(o, 'AutomaticSize')), autoX = au === 'X' || au === 'XY', autoY = au === 'Y' || au === 'XY';   // sized by the content
+        el._autoX = autoX; el._autoY = autoY; el._minW = sz.xo || 0; el._minH = sz.yo || 0;
         if (autoX) { st.width = 'auto'; st.minWidth = calc(sz.xs, sz.xo); } else st.minWidth = '';
         if (autoY) { st.height = 'auto'; st.minHeight = calc(sz.ys, sz.yo); } else st.minHeight = '';
         if (el._t) { el._t.style.position = (autoX || autoY) ? 'relative' : 'absolute'; el._t.style.inset = (autoX || autoY) ? '' : '0'; }
@@ -631,7 +683,10 @@
         }
         if (el._inFlow) {                                    // UIFlexItem: FlexMode.Fill takes the space that is left along the layout
             const flex = o.kids.map(k => VS.get(k)).find(k => k && k.cls === 'UIFlexItem');
-            if (flex && enName(gv(flex, 'FlexMode')) === 'Fill') { st.flex = '1 1 0'; st.minWidth = '0'; st.minHeight = '0'; }
+            const mode = flex ? enName(gv(flex, 'FlexMode')) : 'None';
+            if (mode === 'Fill') { st.flex = '1 1 0'; st.minWidth = '0'; st.minHeight = '0'; }
+            else if (mode === 'Grow') st.flex = '1 0 auto';
+            else if (mode === 'Shrink') st.flex = '0 1 auto';
         }
         const bt = gv(o, 'BackgroundTransparency');
         st.background = bt >= 1 ? 'transparent' : rgb(gv(o, 'BackgroundColor3'), 1 - bt);
@@ -644,9 +699,25 @@
             c.style.width = (cs.xs || cs.xo) ? calc(cs.xs, cs.xo) : '100%';
             c.style.height = (cs.ys || cs.yo) ? calc(cs.ys, cs.yo) : 'auto';
         }
+        if (el._i) {
+            const id = assetId(gv(o, 'Image')), ic = gv(o, 'ImageColor3') || col(1, 1, 1), scale = String(enName(gv(o, 'ScaleType')) || 'Stretch');
+            const url = id ? "url('/api/asset-proxy?id=" + id + "')" : 'none';
+            const size = scale === 'Fit' ? 'contain' : scale === 'Crop' ? 'cover' : scale === 'Tile' ? 'auto' : '100% 100%';
+            const white = ic.r >= 0.99 && ic.g >= 0.99 && ic.b >= 0.99;
+            const rep_ = scale === 'Tile' ? 'repeat' : 'no-repeat';
+            el._i.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:' + (1 - (gv(o, 'ImageTransparency') || 0)) +
+                ';background-size:' + size + ';background-position:center;background-repeat:' + rep_ +
+                (white ? ';background-image:' + url
+                    : ';background-color:' + rgb(ic) + ';-webkit-mask-image:' + url + ';mask-image:' + url + ';-webkit-mask-size:' + size + ';mask-size:' + size +
+                    ';-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:' + rep_ + ';mask-repeat:' + rep_);
+        }
         if (o.cls === 'TextLabel' || o.cls === 'TextButton' || o.cls === 'TextBox') {
             st.color = rgb(gv(o, 'TextColor3'));
             st.fontSize = (gv(o, 'TextSize') || 14) + 'px';
+            const fnt = String(enName(gv(o, 'Font')) || '');
+            st.fontWeight = /Bold|Black|Heavy/.test(fnt) ? '700' : '';
+            st.fontStyle = /Italic/.test(fnt) ? 'italic' : '';
+            st.fontFamily = /Code|Mono|Inconsolata/.test(fnt) ? 'monospace' : '';
             const xa = enName(gv(o, 'TextXAlignment')), ya = enName(gv(o, 'TextYAlignment'));
             const jc = xa === 'Left' ? 'flex-start' : xa === 'Right' ? 'flex-end' : 'center';
             if (o.cls === 'TextBox') {
@@ -658,7 +729,11 @@
                 if (el.value !== tx) el.value = tx;
             } else {
                 const t = el._t, tx = String(gv(o, 'Text'));
-                if (t.textContent !== tx) t.textContent = tx;
+                if (gv(o, 'RichText') === true) {
+                    const html = richHtml(tx);
+                    if (t._h !== html) { t.innerHTML = html; t._h = html; }
+                } else if (t._h) { t.textContent = tx; t._h = null; }
+                else if (t.textContent !== tx) t.textContent = tx;
                 t.style.justifyContent = jc;
                 t.style.textAlign = xa === 'Left' ? 'left' : xa === 'Right' ? 'right' : 'center';
                 t.style.alignItems = ya === 'Top' ? 'flex-start' : ya === 'Bottom' ? 'flex-end' : 'center';
@@ -683,6 +758,7 @@
         }
         // the container's own layout (UIListLayout -> flex) and padding
         const cs = cont.style;
+        cont._layout = !!layout;
         if (layout) {
             const vertical = enName(gv(layout, 'FillDirection')) !== 'Horizontal';
             const ha = enName(gv(layout, 'HorizontalAlignment')), va = enName(gv(layout, 'VerticalAlignment'));
@@ -713,9 +789,187 @@
             syncChildren(k, contentOf(el));
         }
         for (const c of Array.from(cont.children)) if (c._gui && !want.includes(c)) c.remove();
-        const base = cont._t ? 1 : 0;
+        const base = (cont._t || cont._i) ? 1 : 0;
         want.forEach((el, i) => { if (cont.children[base + i] !== el) cont.insertBefore(el, cont.children[base + i] || null); });
     }
+
+    // ---------- 3D adornments: *HandleAdornment, SelectionBox, Handles, ArcHandles ----------
+    const ADORN = new Set(['BoxHandleAdornment', 'SphereHandleAdornment', 'CylinderHandleAdornment', 'ConeHandleAdornment', 'LineHandleAdornment', 'SelectionBox']);
+    const EDITOR_ONLY = new Set([...ADORN, 'Handles', 'ArcHandles']);
+    const AD = { objs: new Map(), raf: 0, drag: null, ray: null };
+    const cfM4 = cf => { const m = cf.matrix, q = cf.position; return new THREE.Matrix4().set(m[0], m[1], m[2], q.x, m[3], m[4], m[5], q.y, m[6], m[7], m[8], q.z, 0, 0, 0, 1); };
+    const NORMALS = { Right: [1, 0, 0], Top: [0, 1, 0], Back: [0, 0, 1], Left: [-1, 0, 0], Bottom: [0, -1, 0], Front: [0, 0, -1] };
+    // the world matrix and size of what the adornment is attached to (a part, or the bounding box of a model)
+    function adorneeInfo(o) {
+        const ad = o.props.Adornee, ref = ad ? refOf(ad) : null;
+        if (ref === null || ref === undefined || !exists(ref)) return null;
+        if (isA(clsOf(ref), 'BasePart')) {
+            const cf = readProp(ref, 'CFrame'), sz = readProp(ref, 'Size');
+            return (cf === NONE || sz === NONE) ? null : { m: cfM4(cf), size: sz };
+        }
+        const min = [1e30, 1e30, 1e30], max = [-1e30, -1e30, -1e30];
+        let n = 0;
+        const walk = (r) => {
+            for (const c of kidsOf(r)) {
+                if (n > 400) return;
+                if (isA(clsOf(c), 'BasePart')) {
+                    const cf = readProp(c, 'CFrame'), sz = readProp(c, 'Size');
+                    if (cf === NONE || sz === NONE) continue;
+                    n++;
+                    const R = cf.matrix, h = [sz.x / 2, sz.y / 2, sz.z / 2];
+                    for (let i = 0; i < 3; i++) {
+                        const e = Math.abs(R[i * 3]) * h[0] + Math.abs(R[i * 3 + 1]) * h[1] + Math.abs(R[i * 3 + 2]) * h[2], pos = [cf.position.x, cf.position.y, cf.position.z][i];
+                        min[i] = Math.min(min[i], pos - e); max[i] = Math.max(max[i], pos + e);
+                    }
+                }
+                walk(c);
+            }
+        };
+        walk(ref);
+        if (!n) return null;
+        return { m: new THREE.Matrix4().makeTranslation((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2), size: { x: max[0] - min[0], y: max[1] - min[1], z: max[2] - min[2] } };
+    }
+    function adornMaterial(o, line) {
+        const c = o.props.Color3 || o.props.Color || { r: 1, g: 1, b: 1 }, always = !!o.props.AlwaysOnTop;
+        const m = line ? new THREE.LineBasicMaterial({ color: new THREE.Color(c.r, c.g, c.b) })
+            : new THREE.MeshBasicMaterial({ color: new THREE.Color(c.r, c.g, c.b), side: THREE.DoubleSide });
+        m.transparent = true; m.opacity = 1 - (o.props.Transparency || 0); m.depthTest = !always;
+        return m;
+    }
+    function buildAdorn(o, info) {
+        const g = new THREE.Group(), cls = o.cls, pr = o.props;
+        const add = (geo, line, face) => {
+            const m = line ? new THREE.LineSegments(geo, adornMaterial(o, true)) : new THREE.Mesh(geo, adornMaterial(o, false));
+            m.renderOrder = pr.AlwaysOnTop ? 999 : 0;
+            if (face) m.userData.face = face; else m.raycast = () => { };
+            g.add(m); return m;
+        };
+        if (cls === 'BoxHandleAdornment') { const s = pr.Size || { x: 1, y: 1, z: 1 }; add(new THREE.BoxGeometry(s.x, s.y, s.z)); }
+        else if (cls === 'SphereHandleAdornment') add(new THREE.SphereGeometry(pr.Radius || 1, 16, 12));
+        else if (cls === 'CylinderHandleAdornment') add(new THREE.CylinderGeometry(pr.Radius || 1, pr.Radius || 1, pr.Height || 1, 20).rotateX(Math.PI / 2));
+        else if (cls === 'ConeHandleAdornment') add(new THREE.ConeGeometry(pr.Radius || 1, pr.Height || 1, 20).rotateX(Math.PI / 2));
+        else if (cls === 'LineHandleAdornment') { const t = pr.Thickness || 1, l = pr.Length || 5; add(new THREE.BoxGeometry(t * 0.05, t * 0.05, l).translate(0, 0, l / 2)); }
+        else if (cls === 'SelectionBox' && info) add(new THREE.EdgesGeometry(new THREE.BoxGeometry(info.size.x, info.size.y, info.size.z)), true);
+        else if (cls === 'Handles' && info) {
+            const sz = info.size, half = [sz.x / 2, sz.y / 2, sz.z / 2];
+            for (const [f, n] of Object.entries(NORMALS)) {
+                const m = add(new THREE.BoxGeometry(1, 1, 1), false, f);
+                const i = n.findIndex(v => v !== 0);
+                m.userData.base = new THREE.Vector3(n[0] * (half[0] + 0.6), n[1] * (half[1] + 0.6), n[2] * (half[2] + 0.6));
+                m.userData.dir = new THREE.Vector3(n[0], n[1], n[2]); m.userData.axis = i; m.userData.handle = true;
+            }
+        } else if (cls === 'ArcHandles' && info) {
+            const r = Math.max(0.6, Math.hypot(info.size.x, info.size.y, info.size.z) / 2 + 0.4);
+            [['X', 0], ['Y', 1], ['Z', 2]].forEach(([ax, i]) => {
+                const t = add(new THREE.TorusGeometry(r, r * 0.04, 8, 48), false, ax);
+                t.userData.arc = true; t.userData.axis = i;
+                if (i === 0) t.rotation.y = Math.PI / 2; else if (i === 1) t.rotation.x = Math.PI / 2;
+            });
+        }
+        return g;
+    }
+    function updateAdorn(ref, o) {
+        const info = (o.cls === 'Handles' || o.cls === 'ArcHandles' || o.cls === 'SelectionBox') ? adorneeInfo(o) : (o.props.Adornee ? adorneeInfo(o) : { m: new THREE.Matrix4(), size: null });
+        let rec = AD.objs.get(ref);
+        const sig = o.cls + JSON.stringify([o.props.Size, o.props.Radius, o.props.Height, o.props.Length, o.props.Thickness, o.props.Color3, o.props.Color, o.props.Transparency, o.props.AlwaysOnTop, info && info.size]);
+        if (!info || o.props.Visible === false || (o.props.Adornee && !info)) { if (rec) rec.g.visible = false; return; }
+        if (!rec || rec.sig !== sig) {
+            if (rec) { scene.remove(rec.g); }
+            rec = { g: buildAdorn(o, info), sig: sig }; AD.objs.set(ref, rec);
+            rec.g.matrixAutoUpdate = false; scene.add(rec.g);
+        }
+        rec.g.visible = true;
+        const base = info.m.clone(), off = (o.props.CFrame && o.props.CFrame.matrix) ? cfM4(o.props.CFrame) : new THREE.Matrix4();
+        rec.g.matrix.copy(base.multiply(off)); rec.g.matrixWorldNeedsUpdate = true;
+        if (o.cls === 'Handles' || o.cls === 'ArcHandles') {                 // handles keep a constant size on screen
+            const wp = new THREE.Vector3().setFromMatrixPosition(rec.g.matrix), d = camera.position.distanceTo(wp), s = Math.max(0.15, d * 0.035);
+            rec.g.children.forEach(m => { if (m.userData.handle) { m.position.copy(m.userData.base); m.position.add(m.userData.dir.clone().multiplyScalar(s * 0.6)); m.scale.set(s, s, s); } });
+        }
+        rec.g.updateMatrixWorld(true);
+    }
+    function adornLoop() {
+        AD.raf = 0;
+        if (typeof scene === 'undefined' || !scene || typeof THREE === 'undefined') return;
+        const live = new Set();
+        for (const [ref, o] of VS) {
+            if (!EDITOR_ONLY.has(o.cls) || !underCoreGui(ref)) continue;
+            live.add(ref);
+            try { updateAdorn(ref, o); } catch (e) { console.warn('[plugins] adornment', e); }
+        }
+        for (const [ref, rec] of AD.objs) if (!live.has(ref)) { scene.remove(rec.g); AD.objs.delete(ref); }
+        if (live.size || AD.objs.size) AD.raf = requestAnimationFrame(adornLoop);
+    }
+    function adornKick() { if (!AD.raf) AD.raf = requestAnimationFrame(adornLoop); }
+    // dragging Handles / ArcHandles: the pointer is taken before the editor's own selection sees it
+    function viewportRay(e) {
+        const r = $('viewport').getBoundingClientRect();
+        const nx = ((e.clientX - r.left) / r.width) * 2 - 1, ny = -((e.clientY - r.top) / r.height) * 2 + 1;
+        camera.updateMatrixWorld();
+        const p = new THREE.Vector3(nx, ny, 0.5).unproject(camera);
+        return new THREE.Ray(camera.position.clone(), p.sub(camera.position).normalize());
+    }
+    function inViewport(e) {
+        const r = $('viewport').getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return false;
+        const t = e.target;
+        return !(t && t.closest && t.closest('.rsw-plg-win, [data-i]'));
+    }
+    function axisParam(ray, origin, dir) {                              // the parameter t of the point origin + dir * t closest to the ray
+        const w = origin.clone().sub(ray.origin), b = ray.direction.dot(dir), d = ray.direction.dot(w), e = dir.dot(w), den = 1 - b * b;
+        return Math.abs(den) < 1e-6 ? 0 : (b * d - e) / den;
+    }
+    function dragStart(e) {
+        if (!AD.objs.size || e.button > 0 || !inViewport(e)) return;
+        const ray = viewportRay(e), rc = new THREE.Raycaster(ray.origin, ray.direction, 0, 1e5);
+        let best = null;
+        for (const [ref, rec] of AD.objs) {
+            const o = VS.get(ref);
+            if (!o || (o.cls !== 'Handles' && o.cls !== 'ArcHandles') || !rec.g.visible) continue;
+            const hit = rc.intersectObjects(rec.g.children, false)[0];
+            if (hit && (!best || hit.distance < best.hit.distance)) best = { ref, rec, o, hit };
+        }
+        if (!best) return;
+        e.stopImmediatePropagation(); e.preventDefault();
+        const m = best.rec.g.matrixWorld, c = new THREE.Vector3().setFromMatrixPosition(m), u = best.hit.object.userData;
+        const d = { ref: best.ref, o: best.o, face: u.face, c, m, arc: !!u.arc, axis: u.axis };
+        if (d.arc) {
+            const n = new THREE.Vector3().setFromMatrixColumn(m, d.axis).normalize();
+            d.n = n; const q = ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, c), new THREE.Vector3());
+            d.a0 = q ? Math.atan2(q.clone().sub(c).dot(new THREE.Vector3().setFromMatrixColumn(m, (d.axis + 2) % 3).normalize()), q.clone().sub(c).dot(new THREE.Vector3().setFromMatrixColumn(m, (d.axis + 1) % 3).normalize())) : 0;
+            d.ax = en('Axis', u.face);
+        } else {
+            d.dir = new THREE.Vector3().setFromMatrixColumn(m, u.axis).normalize();
+            const sign = NORMALS[u.face][u.axis]; d.dir.multiplyScalar(sign);
+            d.t0 = axisParam(ray, c, d.dir); d.nf = en('NormalId', u.face);
+        }
+        AD.drag = d;
+        fireEv(d.o.P, d.ref, 'MouseButton1Down', [d.arc ? d.ax : d.nf]);
+    }
+    function dragMove(e) {
+        const d = AD.drag;
+        if (!d) return;
+        e.stopImmediatePropagation(); e.preventDefault();
+        const ray = viewportRay(e);
+        if (d.arc) {
+            const q = ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(d.n, d.c), new THREE.Vector3());
+            if (!q) return;
+            const u = new THREE.Vector3().setFromMatrixColumn(d.m, (d.axis + 1) % 3).normalize(), v = new THREE.Vector3().setFromMatrixColumn(d.m, (d.axis + 2) % 3).normalize();
+            const a = Math.atan2(q.clone().sub(d.c).dot(v), q.clone().sub(d.c).dot(u));
+            let rel = a - d.a0; while (rel > Math.PI) rel -= 2 * Math.PI; while (rel < -Math.PI) rel += 2 * Math.PI;
+            fireEv(d.o.P, d.ref, 'MouseDrag', [d.ax, rel, 0]);
+        } else fireEv(d.o.P, d.ref, 'MouseDrag', [d.nf, axisParam(ray, d.c, d.dir) - d.t0]);
+    }
+    function dragEnd(e) {
+        const d = AD.drag;
+        if (!d) return;
+        AD.drag = null;
+        e.stopImmediatePropagation();
+        fireEv(d.o.P, d.ref, 'MouseButton1Up', [d.arc ? d.ax : d.nf]);
+    }
+    window.addEventListener('pointerdown', dragStart, true);
+    window.addEventListener('pointermove', dragMove, true);
+    window.addEventListener('pointerup', dragEnd, true);
+    window.addEventListener('pointercancel', dragEnd, true);
 
     function injectCss() {
         if ($('rsw-plg-css')) return;
@@ -1744,7 +1998,7 @@ end
             case 'destroy': destroy(refOf(a.ref)); return;
             case 'clone': return { '$ref': cloneObj(refOf(a.ref), P) };
             case 'service': {
-                if (a.n === 'CoreGui') { if (!P.coreGui) { P.coreGui = newVirtual('CoreGui', P); VS.get(P.coreGui).name = 'CoreGui'; } return { '$ref': P.coreGui }; }
+                if (a.n === 'CoreGui') return { '$ref': coreGuiOf(P) };
                 for (const r of kidsOf(-1)) if (clsOf(r) === a.n) return { '$ref': r };
                 return null;
             }
