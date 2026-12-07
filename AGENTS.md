@@ -134,3 +134,7 @@ For frontend changes, test in a browser: open a file, select an object, edit a p
 - Play mode (cannon.js physics, first-person camera, Lua via fengari) is experimental; it is not fully Roblox-compatible.
 - `HIDDEN` in `app.py` is the set of services/classes hidden from the Explorer; change it there, not in the JS.
 - Publishing goes through Roblox Open Cloud (`publish_place`) and needs an API key with permissions for the target universe/place.
+
+## Studio reference
+
+`docs/studio-reference/` holds notes distilled from a real Roblox Studio install (class metadata, PlayerModule/CoreScripts map, ProximityPrompt behaviour from Studio's own tests). Use it as the ground truth when the emulator must match real Studio; regenerate `data/class-metadata.json` with `tools/extract_reflection_metadata.py`.
