@@ -17390,7 +17390,9 @@ end
         }
 
         function showAddDialog() {
-            const ALL_CLS = [
+            // Built-in list: the fallback when /api/class_meta is unavailable (old server / no metadata) and the
+            // source of emulator-specific entries (SpherePart, Fire, Smoke, ...) that Studio's metadata lacks.
+            const LEGACY_CLS = [
                 'Part', 'WedgePart', 'SpherePart', 'MeshPart', 'Seat', 'VehicleSeat', 'TrussPart', 'SpawnLocation', 'Model', 'Folder',
                 'Script', 'LocalScript', 'ModuleScript', 'RemoteEvent', 'RemoteFunction',
                 'BindableEvent', 'BindableFunction', 'ScreenGui', 'Frame', 'TextLabel',
@@ -17398,12 +17400,13 @@ end
                 'ParticleEmitter', 'Attachment', 'Fire', 'Smoke', 'PointLight', 'SpotLight',
                 'SurfaceLight', 'NumberValue', 'StringValue', 'BoolValue', 'IntValue',
                 'Animation', 'Tool', 'Camera'
-            ].sort();
+            ];
             if (!document.getElementById('add-grid-css')) {
                 const st = document.createElement('style');
                 st.id = 'add-grid-css';
                 st.textContent =
                     '#add-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;max-height:44vh;overflow-y:auto;padding:2px}' +
+                    '#add-grid .add-cat{grid-column:1/-1;font-size:11px;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.04em;padding:6px 2px 0}' +
                     '#add-grid .add-tile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border-radius:8px;' +
                     'background:#374151;border:2px solid transparent;cursor:pointer;text-align:center;font-size:11px;line-height:1.15;word-break:break-word}' +
                     '#add-grid .add-tile:hover{background:#4b5563}' +
@@ -17415,9 +17418,7 @@ end
             showModal(
                 '<h3>' + t('tb_add') + '</h3>' +
                 '<input id="add-search" placeholder="' + _escAttr(t('add_search_ph')) + '" oninput="addFilterClasses()">' +
-                '<div id="add-grid">' + ALL_CLS.map(c =>
-                    '<div class="add-tile' + (c === 'Part' ? ' sel' : '') + '" data-cls="' + c + '" onclick="addPickClass(\'' + c + '\')">' +
-                    '<div class="ph"></div><span>' + c + '</span></div>').join('') + '</div>' +
+                '<div id="add-grid"></div>' +
                 '<input id="add-cls" type="hidden" value="Part">' +
                 '<input id="add-name" placeholder="' + t('add_name_ph') + '" value="NewPart" oninput="this.dataset.edited=1">' +
                 '<p style="font-size:11px;color:#9ca3af;margin-top:4px">' + t('add_parent_label') + ' ' +
@@ -17427,23 +17428,56 @@ end
                 '<button onclick="closeModal()">' + t('btn_cancel') + '</button>' +
                 '</div>'
             );
-            // icons are loaded after the window is shown (one request; cached for the session)
-            const fill = (icons) => {
-                document.querySelectorAll('#add-grid .add-tile').forEach(el => {
-                    const src = icons[el.dataset.cls];
-                    const ph = el.querySelector('.ph');
-                    if (src && ph) {
-                        const img = document.createElement('img');
-                        img.src = src;
-                        img.onerror = () => { img.style.visibility = 'hidden'; };
-                        ph.replaceWith(img);
-                    }
-                });
+            // groups: [{cat: 'Parts' | null, classes: [..]}]. Without metadata — one flat alphabetical group, as before.
+            const buildGroups = (meta) => {
+                if (!meta || !meta.length) return [{ cat: null, classes: LEGACY_CLS.slice().sort() }];
+                const byCat = new Map();
+                const seen = new Set();
+                for (const m of meta) {
+                    if (!byCat.has(m.category)) byCat.set(m.category, []);
+                    byCat.get(m.category).push(m.name);
+                    seen.add(m.name);
+                }
+                // entries of the built-in list that Studio's metadata does not offer stay available (no regression)
+                const extra = LEGACY_CLS.filter(c => !seen.has(c));
+                if (extra.length) byCat.set('Other', extra.sort());
+                return Array.from(byCat, ([cat, classes]) => ({ cat, classes }));
             };
-            if (window._addIcons) fill(window._addIcons);
-            else api('GET', '/api/class_icons?classes=' + ALL_CLS.join(',')).then(r => {
-                if (r && r.ok) { window._addIcons = r.icons; fill(r.icons); }
-            }).catch(e => console.warn('class_icons:', e));
+            const render = (groups) => {
+                const grid = document.getElementById('add-grid');
+                if (!grid) return;   // the window was closed while the metadata was loading
+                const cur = document.getElementById('add-cls').value;
+                grid.innerHTML = groups.map(g =>
+                    (g.cat ? '<div class="add-cat" data-cat="' + _escAttr(g.cat) + '">' + esc(g.cat) + '</div>' : '') +
+                    g.classes.map(c =>
+                        '<div class="add-tile' + (c === cur ? ' sel' : '') + '" data-cls="' + c + '" onclick="addPickClass(\'' + c + '\')">' +
+                        '<div class="ph"></div><span>' + c + '</span></div>').join('')).join('');
+                addFilterClasses();
+                // icons are loaded after the window is shown (one request; cached for the session)
+                const names = groups.flatMap(g => g.classes);
+                const fill = (icons) => {
+                    document.querySelectorAll('#add-grid .add-tile').forEach(el => {
+                        const src = icons[el.dataset.cls];
+                        const ph = el.querySelector('.ph');
+                        if (src && ph) {
+                            const img = document.createElement('img');
+                            img.src = src;
+                            img.onerror = () => { img.style.visibility = 'hidden'; };
+                            ph.replaceWith(img);
+                        }
+                    });
+                };
+                if (window._addIconsFor && names.every(n => n in window._addIconsFor)) fill(window._addIconsFor);
+                else api('GET', '/api/class_icons?classes=' + names.join(',')).then(r => {
+                    if (r && r.ok) { window._addIconsFor = Object.assign(window._addIconsFor || {}, r.icons); fill(window._addIconsFor); }
+                }).catch(e => console.warn('class_icons:', e));
+            };
+            render(buildGroups(window._addMeta));   // immediately: cached metadata, or the built-in list
+            if (!window._addMeta) {
+                api('GET', '/api/class_meta').then(r => {
+                    if (r && r.ok && r.classes && r.classes.length) { window._addMeta = r.classes; render(buildGroups(r.classes)); }
+                }).catch(e => console.warn('class_meta:', e));
+            }
         }
 
         function addPickClass(cls) {
@@ -17455,9 +17489,15 @@ end
 
         function addFilterClasses() {
             const q = (document.getElementById('add-search').value || '').trim().toLowerCase();
-            document.querySelectorAll('#add-grid .add-tile').forEach(el => {
-                el.style.display = (!q || el.dataset.cls.toLowerCase().includes(q)) ? '' : 'none';
+            let lastCat = null, anyInCat = false;
+            const flush = () => { if (lastCat) lastCat.style.display = (!q || anyInCat) ? '' : 'none'; };
+            document.querySelectorAll('#add-grid > *').forEach(el => {
+                if (el.classList.contains('add-cat')) { flush(); lastCat = el; anyInCat = false; return; }
+                const show = !q || el.dataset.cls.toLowerCase().includes(q);
+                el.style.display = show ? '' : 'none';
+                if (show) anyInCat = true;
             });
+            flush();
         }
 
         async function doAdd() {
@@ -18268,7 +18308,7 @@ end
             closeModal();
             const r = await api('POST', '/api/publish', b);
             if (r.ok) notify(t('notify_published'));
-            else notify('HTTP ' + r.status + ': ' + (r.text || r.error), 'err');
+            else notify('HTTP ' + r.status + ': ' + (r.text || r.error) + (r.hint ? '\n' + r.hint : ''), 'err');
         }
 
         async function fetchUserIdByUsername() {

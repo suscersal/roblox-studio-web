@@ -33,12 +33,19 @@ Purpose: a ground truth to check the emulator against ("do it like real Studio, 
 4. **ProximityPrompt semantics** are specified by the tests (see the dedicated page). The default prompt UI script itself (`ProximityPrompt.lua`, the one that builds the `ProximityPrompts` ScreenGui with `Prompt`/`Indicator` BillboardGuis) is **not** present as a loose `.lua` file; it is probably packed inside one of the `.rbxm`/`.rbxp` files (not checked).
 5. **Menu bar.** `SystemMenu.xml` defines the real File menu order: New, Open, Open Recent (submenu), separator, Close, separator, Import 3D/Mesh importer, Insert from File, Export Place, separator, Save, Save As, Save to Roblox (+With Notes/As), separator, Publish to Roblox (+As), separator, Download a Copy, separator, Game Settings, Avatar Settings, Creator Config, separator, Studio Settings, Beta Features, ... Items can be gated by `fflag`/`internal` attributes.
 
+See also: [web-endpoints.md](web-endpoints.md) (server/web endpoints, incl. native publish/save/Team Create strings from the exe), [api-surface.md](api-surface.md) (services/methods/endpoints used by Studio's Lua) and [proximityprompt-behavior.md](proximityprompt-behavior.md).
+
 ## Regenerating the data
 
 ```bash
 python3 tools/extract_reflection_metadata.py "<Roblox studio>/ReflectionMetadata.xml" \
-        docs/studio-reference/data/class-metadata.json
+        docs/studio-reference/data/class-metadata.json class_metadata.py
 ```
+
+`class_metadata.py` (compact subset, generated) is what `app.py` imports; it backs `GET /api/class_meta`,
+which the Add dialog uses to group classes by Studio's `ClassCategory` (ordered by `ExplorerOrder`).
+Filter: has a category, not a service, not `Insertable=false` / `Browsable=false` / `Deprecated`, not FFlag-gated,
+plus a hand-kept `_ADD_NOT_CREATABLE` set in `app.py` for abstract classes the metadata cannot flag.
 
 ## Not covered / unverified
 

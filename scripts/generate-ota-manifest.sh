@@ -34,7 +34,7 @@ mkdir -p "$OUT_DIR"
 # style.css/script.js — used to be part of index.html (a single file),
 # after the split into separate files forgetting them here would mean that an
 # OTA update reaches only the markup while CSS/JS stay old.
-HOT_FILES=(app.py rbxl_parser.py index.html style.css script.js assistant.js collab.js cloud.js plugins.js)
+HOT_FILES=(app.py rbxl_parser.py index.html style.css script.js assistant.js collab.js cloud.js plugins.js class_metadata.py)
 
 python3 - "$VERSION" "$SRC" "$OUT_DIR" "${HOT_FILES[@]}" <<'PYEOF'
 import sys, os, json, hashlib, shutil

@@ -133,6 +133,10 @@ import time
 from urllib.parse import quote
 from rbxl_parser import parse_rbxl, save_rbxl, publish_place, export_rbxm, import_rbxm, scan_rbxm
 from rbxl_parser import union_mesh_from_parsed as _union_mesh_solid, union_mesh_render_json
+try:
+    from class_metadata import CLASS_META
+except Exception:  # a missing/old OTA bundle must not break startup: the Add dialog falls back to its built-in list
+    CLASS_META = {}
 from flask import Flask, request, jsonify, Response, send_from_directory
 from pathlib import Path
 import sys
@@ -2424,10 +2428,34 @@ def vendor_files(fn):
     return send_from_directory(str(VENDOR_DIR), fn)
 
 
+# Abstract / internal / service classes that Studio's metadata still lists with a category but that cannot be
+# created from Insert Object. Maintained by hand (the metadata has no "creatable" flag).
+_ADD_NOT_CREATABLE = {
+    'Light', 'Constraint', 'StyleBase', 'TextSource', 'SurfaceGuiBase', 'ValueBase', 'AvatarRules',
+    'RenderingTest', 'AuroraScript', 'TextChatService',
+}
+
+
+@flask_app.route('/api/class_meta')
+def api_class_meta():
+    """Classes for the «Add» dialog, from Studio's ReflectionMetadata (class_metadata.py).
+    Same filter as Studio's Insert Object: has a ClassCategory, not a service, not
+    Insertable=false / Browsable=false / Deprecated, and not gated behind an FFlag
+    (those are experimental and off in a regular Studio build).
+    Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category then ExplorerOrder, name."""
+    out = []
+    for name, m in CLASS_META.items():
+        if name in _ADD_NOT_CREATABLE or not m.get('c') or m.get('s') or m.get('i') == 0 or m.get('b') == 0 or m.get('d') or m.get('f'):
+            continue
+        out.append({'name': name, 'category': m['c'], 'order': m.get('o', 1000), 'parent': m.get('p', '')})
+    out.sort(key=lambda x: (x['category'], x['order'], x['name']))
+    return jsonify({'ok': True, 'classes': out})
+
+
 @flask_app.route('/api/class_icons')
 def api_class_icons():
     """Class icons (data-URI) for the «Add» dialog: ?classes=Part,Script,..."""
-    names = [c for c in (request.args.get('classes') or '').split(',') if c][:200]
+    names = [c for c in (request.args.get('classes') or '').split(',') if c][:400]
     return jsonify({'ok': True, 'icons': {c: icon_src(c) for c in names}})
 
 
@@ -5381,6 +5409,35 @@ def api_save():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+def _publish_hint(status, text=''):
+    """A human explanation of an Open Cloud publish failure (HTTP status of POST .../versions).
+    Hints are the usual causes, not a diagnosis: the server's own message is always shown too."""
+    try:
+        st = int(status)
+    except (TypeError, ValueError):
+        return ''
+    if st == 401:
+        return _alang('Ключ не принят: неверный, отозван или просрочен. Создайте новый в Creator Dashboard → Open Cloud → API Keys.',
+                      'The key was not accepted: invalid, revoked or expired. Create a new one in Creator Dashboard → Open Cloud → API Keys.')
+    if st == 403:
+        return _alang('Нет прав: у ключа должна быть система universe-places с операцией Write именно для этой игры; '
+                      'ключ должен принадлежать владельцу игры (для группы — создан в группе); проверьте список разрешённых IP у ключа.',
+                      'No permission: the key needs the universe-places system with Write for exactly this experience; '
+                      'the key must belong to the experience owner (for a group — created in the group); check the key\'s allowed IP list.')
+    if st == 404:
+        return _alang('Не найдено: проверьте пару Universe ID и Place ID (это разные числа, плейс должен быть в этой игре).',
+                      'Not found: check the Universe ID / Place ID pair (they are different numbers and the place must belong to that experience).')
+    if st == 400:
+        return _alang('Roblox отклонил файл или запрос — подробности в тексте ответа ниже.',
+                      'Roblox rejected the file or the request — see the response text.')
+    if st == 429:
+        return _alang('Слишком много запросов: лимит публикации 10 в минуту на ключ. Подождите минуту.',
+                      'Too many requests: the publish limit is 10 per minute per key. Wait a minute.')
+    if st >= 500:
+        return _alang('Ошибка на стороне Roblox — повторите позже.', 'Roblox-side error — try again later.')
+    return ''
+
+
 @flask_app.route('/api/publish', methods=['POST'])
 def api_publish():
     """Publishing to Roblox. Open Cloud first (POST universes/{id}/places/{id}/versions, an API key is needed),
@@ -5414,13 +5471,15 @@ def api_publish():
     os.close(fd)
     try:
         save_rbxl(parsed, tmp_path)
-        status, text, via, key_note = None, '', None, ''
+        status, text, via, key_note, key_hint = None, '', None, '', ''
         if api_key and universe_id.isdigit():
             status, text = publish_place(tmp_path, universe_id, place_id, api_key, version_type)
             via = 'api-key'
             if status == 200:
                 return jsonify({'ok': True, 'status': status, 'text': text, 'via': via})
             key_note = f'key: HTTP {status}'
+            key_hint = _publish_hint(status, text)
+            print(f'[publish] key failed: HTTP {status}: {str(text)[:300]}')
         # fallback path: no key or it wasn't accepted (any non-200) — Published only
         if has_cookie and version_type == 'Published' and status != 200:
             with open(tmp_path, 'rb') as f:
@@ -5445,8 +5504,9 @@ def api_publish():
             if not (200 <= st2 < 300):
                 parts = ([key_note] if key_note else []) + ['cookie ' + ', '.join(tried)]
                 text2 = '; '.join(parts) + ' | last: ' + text2[:200]
-            return jsonify({'ok': 200 <= st2 < 300, 'status': st2, 'text': text2, 'via': 'cookie'})
-        return jsonify({'ok': False, 'status': status, 'text': text, 'via': via})
+            return jsonify({'ok': 200 <= st2 < 300, 'status': st2, 'text': text2, 'via': 'cookie',
+                            'hint': '' if 200 <= st2 < 300 else (key_hint or _publish_hint(st2))})
+        return jsonify({'ok': False, 'status': status, 'text': text, 'via': via, 'hint': key_hint})
     except Exception as e:
         traceback.print_exc()
         return jsonify({'ok': False, 'error': str(e)}), 500
