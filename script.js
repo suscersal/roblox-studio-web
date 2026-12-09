@@ -9014,7 +9014,11 @@ local PURE_METHODS = { IsA = true, isA = true, FindFirstChild = true, findFirstC
             elseif k == "CFrame" and rawget(v, "R00") ~= nil then
                 __set_cframe(ref, v:GetComponents())
                 return
-            elseif (k == "Rotation" or k == "Orientation") and not __is_gui_ref(ref) and rawget(v, "R00") == nil then
+            -- Rotation/Orientation as a Vector3 (BasePart). The same names on other classes carry other types:
+            -- ParticleEmitter.Rotation is a NumberRange (table without X) or a number — math.rad(nil) used to kill the script
+            -- (TVFogEffect: emitter.Rotation = NumberRange.new(0, 360)); those fall through to the plain property store.
+            elseif (k == "Rotation" or k == "Orientation") and not __is_gui_ref(ref) and type(v) == "table"
+                    and rawget(v, "X") ~= nil and rawget(v, "R00") == nil then
                 local x, y, z = __get_position(ref)
                 local cf = CFrame.new(x, y, z) * CFrame.fromOrientation(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
                 __set_cframe(ref, cf:GetComponents())
