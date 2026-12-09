@@ -1671,6 +1671,17 @@ function RS:IsEdit() return true end
 function RS:IsRunning() return false end
 function RS:IsRunMode() return false end
 function RS:IsStudio() return true end
+local rsBinds = {}
+-- RunService:BindToRenderStep(name, priority, fn): fn(dt) every frame (priority is ignored); Moon Animator calls it
+function RS:BindToRenderStep(name, priority, fn)
+  local old = rsBinds[name]
+  if old then old:Disconnect() end
+  rsBinds[name] = RS.RenderStepped:Connect(fn)
+end
+function RS:UnbindFromRenderStep(name)
+  local c = rsBinds[name]
+  if c then c:Disconnect() rsBinds[name] = nil end
+end
 services.RunService = RS
 function __heartbeat(dt) RS.Stepped:Fire(os.clock(), dt) RS.RenderStepped:Fire(dt) RS.Heartbeat:Fire(dt) end
 local UIS = {InputBegan = Signal(), InputChanged = Signal(), InputEnded = Signal(), WindowFocused = Signal(), WindowFocusReleased = Signal(),

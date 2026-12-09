@@ -8220,6 +8220,16 @@ InstanceMT.__index = function(t, k)
     -- defaults of properties that exist in Roblox but are absent from a script-created/cloned instance
     if k == "PrimaryPart" and cls == "Model" then return nil end   -- not set — a valid nil, not a missing member
     if k == "SoundId" and cls == "Sound" then return "" end
+    -- Weld-like Part0/Part1 that are not assigned yet are a valid nil in Roblox (no 'not a valid member' error)
+    if (k == "Part0" or k == "Part1") and ({ WeldConstraint = true, Weld = true, ManualWeld = true, Motor6D = true,
+        Motor = true, Snap = true, Glue = true })[cls] then return nil end
+    -- ValueBase.Value defaults when nothing was written to it
+    if k == "Value" then
+        if cls == "IntValue" or cls == "NumberValue" then return 0 end
+        if cls == "StringValue" then return "" end
+        if cls == "BoolValue" then return false end
+        if cls == "ObjectValue" then return nil end
+    end
     if k == "Brightness" and (cls == "PointLight" or cls == "SpotLight" or cls == "SurfaceLight") then return 1 end
     __emuWarnOnce("missing:" .. cls .. "." .. tostring(k),
         tostring(k) .. " — is neither a property nor a descendant of " .. tostring(__get_name(ref)) .. " (" .. cls ..
@@ -9071,6 +9081,10 @@ game = setmetatable({}, {
             local okE, e = pcall(function() return Enum.CreatorType.User end)
             return okE and e or "User"
         end
+        -- game:BindToClose(fn): in Roblox the callbacks run when the server shuts down. It used to fall through to
+        -- getService("BindToClose") — a TABLE, hence "attempt to call a table value (method 'BindToClose')" and the
+        -- script (PlayerStatsServer) died. The emulator keeps no shutdown phase: accept the callback, do nothing.
+        if k == "BindToClose" then return function(self, fn) end end
         -- game itself — like an ordinary Instance with child services
         -- (Workspace/Players/...), only these children don't lie in
         -- luaChildrenByRef (its parent is -1, it doesn't get there — see
