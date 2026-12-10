@@ -6586,6 +6586,46 @@
         let luaOutputLines = []; // {level, text} — for the #lua-output panel
 
         const LUA_PRELUDE = `
+-- getfenv/setfenv: Lua 5.1/Luau functions that Lua 5.3 (fengari) lacks (scripts failed with: attempt to call a nil value (global 'getfenv')).
+-- 5.3 has no per-function environments, only the _ENV upvalue, so both work through it. getfenv() / getfenv(1) is the
+-- environment of the CALLER, getfenv(0) the global one, getfenv(fn) the one of the function fn.
+function getfenv(f)
+    local fn = f
+    if f == nil then f = 1 end
+    if type(f) == "number" then
+        if f == 0 then return _G end
+        local info = debug.getinfo(f + 1, "f")
+        fn = info and info.func
+    end
+    if type(fn) == "function" then
+        local i = 1
+        while true do
+            local name, val = debug.getupvalue(fn, i)
+            if not name then break end
+            if name == "_ENV" then return val end
+            i = i + 1
+        end
+    end
+    return _G
+end
+function setfenv(f, env)
+    local fn = f
+    if type(f) == "number" then
+        local info = debug.getinfo(f + 1, "f")
+        fn = info and info.func
+    end
+    if type(fn) == "function" and type(env) == "table" then
+        local i = 1
+        while true do
+            local name = debug.getupvalue(fn, i)
+            if not name then break end
+            if name == "_ENV" then debug.upvaluejoin(fn, i, function() return env end, 1) break end
+            i = i + 1
+        end
+    end
+    return fn
+end
+
 Vector3 = {}
 Vector3.__index = Vector3
 function Vector3.new(x, y, z)
@@ -6726,6 +6766,8 @@ function Color3.fromHSV(h, s, v)
 end
 Color3.__tostring = function(c) return c.R .. ", " .. c.G .. ", " .. c.B end
 Color3.__eq = function(a, b) return a.R == b.R and a.G == b.G and a.B == b.B end
+-- c:Lerp(goal, alpha) — linear interpolation of the channels (the method was missing: TVFogEffect failed on attempt to call a nil value (method 'Lerp'))
+function Color3.Lerp(a, b, t) return Color3.new(a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t) end
 
 -- UDim/UDim2 — only constructors and arithmetic (+/-), enough for
 -- the Position/Size of any GUI script. The visual application itself — via
@@ -6750,6 +6792,11 @@ function UDim2.new(xs, xo, ys, yo)
 end
 function UDim2.fromScale(xs, ys) return UDim2.new(xs, 0, ys, 0) end
 function UDim2.fromOffset(xo, yo) return UDim2.new(0, xo, 0, yo) end
+-- u:Lerp(goal, alpha) — componentwise (Scale and Offset separately)
+function UDim2.Lerp(a, g, t)
+    return UDim2.new(a.X.Scale + (g.X.Scale - a.X.Scale) * t, a.X.Offset + (g.X.Offset - a.X.Offset) * t,
+                     a.Y.Scale + (g.Y.Scale - a.Y.Scale) * t, a.Y.Offset + (g.Y.Offset - a.Y.Offset) * t)
+end
 UDim2.__add = function(a, b) return UDim2.new(a.X.Scale + b.X.Scale, a.X.Offset + b.X.Offset, a.Y.Scale + b.Y.Scale, a.Y.Offset + b.Y.Offset) end
 UDim2.__sub = function(a, b) return UDim2.new(a.X.Scale - b.X.Scale, a.X.Offset - b.X.Offset, a.Y.Scale - b.Y.Scale, a.Y.Offset - b.Y.Offset) end
 UDim2.__tostring = function(u) return "{" .. tostring(u.X) .. "}, {" .. tostring(u.Y) .. "}" end
@@ -8222,6 +8269,11 @@ InstanceMT.__index = function(t, k)
     -- defaults of properties that exist in Roblox but are absent from a script-created/cloned instance
     if k == "PrimaryPart" and cls == "Model" then return nil end   -- not set — a valid nil, not a missing member
     if k == "SoundId" and cls == "Sound" then return "" end
+    -- Material of a part that has none stored (a UnionOperation from the file...): Roblox default instead of the 'not a valid member' warning
+    if k == "Material" and ({ Part = true, MeshPart = true, UnionOperation = true, NegateOperation = true, WedgePart = true,
+        CornerWedgePart = true, TrussPart = true, SpawnLocation = true, Seat = true, VehicleSeat = true })[cls] then
+        return Enum.Material.Plastic
+    end
     -- Weld-like Part0/Part1 that are not assigned yet are a valid nil in Roblox (no 'not a valid member' error)
     if (k == "Part0" or k == "Part1") and ({ WeldConstraint = true, Weld = true, ManualWeld = true, Motor6D = true,
         Motor = true, Snap = true, Glue = true })[cls] then return nil end

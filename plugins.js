@@ -1671,6 +1671,46 @@ function RS:IsEdit() return true end
 function RS:IsRunning() return false end
 function RS:IsRunMode() return false end
 function RS:IsStudio() return true end
+-- getfenv/setfenv: Lua 5.1/Luau functions that Lua 5.3 (fengari) lacks (scripts failed with: attempt to call a nil value (global 'getfenv')).
+-- 5.3 has no per-function environments, only the _ENV upvalue, so both work through it. getfenv() / getfenv(1) is the
+-- environment of the CALLER, getfenv(0) the global one, getfenv(fn) the one of the function fn.
+function getfenv(f)
+    local fn = f
+    if f == nil then f = 1 end
+    if type(f) == "number" then
+        if f == 0 then return _G end
+        local info = debug.getinfo(f + 1, "f")
+        fn = info and info.func
+    end
+    if type(fn) == "function" then
+        local i = 1
+        while true do
+            local name, val = debug.getupvalue(fn, i)
+            if not name then break end
+            if name == "_ENV" then return val end
+            i = i + 1
+        end
+    end
+    return _G
+end
+function setfenv(f, env)
+    local fn = f
+    if type(f) == "number" then
+        local info = debug.getinfo(f + 1, "f")
+        fn = info and info.func
+    end
+    if type(fn) == "function" and type(env) == "table" then
+        local i = 1
+        while true do
+            local name = debug.getupvalue(fn, i)
+            if not name then break end
+            if name == "_ENV" then debug.upvaluejoin(fn, i, function() return env end, 1) break end
+            i = i + 1
+        end
+    end
+    return fn
+end
+
 local rsBinds = {}
 -- RunService:BindToRenderStep(name, priority, fn): fn(dt) every frame (priority is ignored); Moon Animator calls it
 function RS:BindToRenderStep(name, priority, fn)
