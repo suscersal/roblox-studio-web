@@ -7280,6 +7280,8 @@ local __enumCache = {}
 -- Enum.RenderPriority.Camera.Value + 2 in CameraRecoiler gave 'arithmetic on a nil value (field Value)').
 -- For the other enums Value stays nil — numbers must not be invented.
 local __ENUM_VALUES = {
+    PathStatus = { Success = 0, ClosestNoPath = 1, ClosestOutOfRange = 2, FailStartNotEmpty = 3, FailFinishNotEmpty = 4, NoPath = 5 },
+    PathWaypointAction = { Walk = 0, Jump = 1, Custom = 2 },
     RenderPriority = { First = 0, Input = 100, Camera = 200, Character = 300, Last = 2000 },
     MouseBehavior = { Default = 0, LockCenter = 1, LockCurrentPosition = 2 },
     ProximityPromptInputType = { Keyboard = 1, Mouse = 2, Gamepad = 3, Touch = 4 },
@@ -9035,6 +9037,81 @@ local PURE_METHODS = { IsA = true, isA = true, FindFirstChild = true, findFirstC
     end
 end
 
+-- PathfindingService — SIMPLIFIED. The emulator has no navigation mesh, so a path is NOT searched, it is only
+-- approximated: a straight line start -> finish, checked with two raycasts (knee and head height, AgentRadius off
+-- both ends). Free line -> Success with waypoints every WaypointSpacing studs (4 by default, as in Roblox);
+-- a wall in the way -> NoPath. There are NO detours around obstacles and no jumps. Scripts that called
+-- PathfindingService:CreatePath used to die on nil; now they run, with this warning once per session.
+do
+    local function newPath(params)
+        local path = { Status = Enum.PathStatus.NoPath, __params = type(params) == "table" and params or {}, __wp = {} }
+        path.Blocked = newSignal()
+        path.Unblocked = newSignal()
+        function path.ComputeAsync(self, start, finish)
+            __emu_warn("pathfinding-simplified", "PathfindingService has no navigation mesh: the path is a straight line " ..
+                "checked by raycasts (a wall in the way gives NoPath, there are no detours around obstacles)")
+            self.__wp = {}
+            if type(start) ~= "table" or type(finish) ~= "table" or start.X == nil or finish.X == nil then
+                self.Status = Enum.PathStatus.NoPath
+                return
+            end
+            local radius = tonumber(self.__params.AgentRadius) or 2
+            local height = tonumber(self.__params.AgentHeight) or 5
+            local spacing = tonumber(self.__params.WaypointSpacing) or 4
+            if spacing <= 0 then spacing = 4 end
+            local dx, dy, dz = finish.X - start.X, finish.Y - start.Y, finish.Z - start.Z
+            local len = math.sqrt(dx * dx + dy * dy + dz * dz)
+            local blocked = false
+            if len > radius * 2 + 0.01 then
+                local ux, uy, uz = dx / len, dy / len, dz / len
+                local seg = len - radius * 2
+                for _, up in ipairs({ 1, math.max(height - 1, 1) }) do
+                    local origin = Vector3.new(start.X + ux * radius, start.Y + uy * radius + up, start.Z + uz * radius)
+                    local ok, hit = pcall(function() return workspace:Raycast(origin, Vector3.new(ux * seg, uy * seg, uz * seg)) end)
+                    if ok and hit ~= nil then blocked = true break end
+                end
+            end
+            if blocked then
+                self.Status = Enum.PathStatus.NoPath
+                return
+            end
+            local wps = { { Position = Vector3.new(start.X, start.Y, start.Z), Action = Enum.PathWaypointAction.Walk, Label = "" } }
+            if spacing < len then
+                local n = math.floor(len / spacing)
+                for i = 1, n do
+                    local d = i * spacing
+                    if len - d > 0.01 then
+                        wps[#wps + 1] = { Position = Vector3.new(start.X + dx / len * d, start.Y + dy / len * d, start.Z + dz / len * d),
+                                          Action = Enum.PathWaypointAction.Walk, Label = "" }
+                    end
+                end
+            end
+            wps[#wps + 1] = { Position = Vector3.new(finish.X, finish.Y, finish.Z), Action = Enum.PathWaypointAction.Walk, Label = "" }
+            self.__wp = wps
+            self.Status = Enum.PathStatus.Success
+        end
+        function path.GetWaypoints(self)
+            local out = {}
+            for i, w in ipairs(self.__wp) do out[i] = w end
+            return out
+        end
+        function path.CheckOcclusionAsync(self, startIndex) return -1 end
+        return path
+    end
+    -- global (not a top-level local): the prelude chunk is close to Lua's limit of 200 locals per function
+    __PathfindingServiceObj = setmetatable({}, { __index = {
+        CreatePath = function(self, params) return newPath(params) end,
+        -- legacy API: FindPathAsync(start, finish) = CreatePath() + ComputeAsync()
+        FindPathAsync = function(self, start, finish)
+            local path = newPath(nil)
+            path:ComputeAsync(start, finish)
+            return path
+        end,
+        ClassName = "PathfindingService",
+        Name = "PathfindingService",
+    } })
+end
+
 local function getService(name)
     if serviceCache[name] then return serviceCache[name] end
     if name == "DataStoreService" then
@@ -9060,6 +9137,10 @@ local function getService(name)
     if name == "TeleportService" then
         serviceCache[name] = TeleportServiceObj
         return TeleportServiceObj
+    end
+    if name == "PathfindingService" then
+        serviceCache[name] = __PathfindingServiceObj
+        return __PathfindingServiceObj
     end
     local ref = __find_service(name)
     if ref == -1 then ref = __instance_new(name) end
