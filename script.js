@@ -4628,12 +4628,68 @@
         }
 
         function _psDispose() {
+            // the emitters read from the file are rebuilt on every /api/particles reload; the ones made by scripts (d.lua) live
+            // until the game stops (psLuaReset) and are not touched here
+            const keep = [];
             for (const e of PS.list) {
+                if (e.d.lua) { keep.push(e); continue; }
                 if (scene) scene.remove(e.points);
                 e.geo.dispose();
                 e.mat.dispose();
             }
-            PS.list = [];
+            PS.list = keep;
+        }
+
+        // ---- ParticleEmitters made by scripts (props arrive from Lua as JSON in the file-emitter format) ----
+        function _psNeedN(p) {   // the same buffer-size formula as in _psBuild
+            const rate = typeof p.Rate === 'number' ? p.Rate : 20;
+            const life = p.Lifetime || { min: 5, max: 5 };
+            const ts = typeof p.TimeScale === 'number' ? p.TimeScale : 1;
+            return Math.max(8, Math.min(PS_MAX_PER, Math.ceil(rate * Math.max(life.max || 0, life.min || 0) * Math.max(ts, 0.1) * 1.25) + 8));
+        }
+        function _psRemove(e) {
+            if (scene) scene.remove(e.points);
+            e.geo.dispose();
+            e.mat.dispose();
+            PS.list = PS.list.filter(x => x !== e);
+        }
+        function psLuaDefine(ref, p) {
+            if (typeof scene === 'undefined' || !scene || typeof THREE === 'undefined') return;
+            let e = PS.list.find(x => x.d.lua && x.d.ref === ref);
+            if (e && _psNeedN(p) > e.n) { _psRemove(e); e = null; }   // Rate/Lifetime grew: the buffers must be bigger
+            if (!e) {
+                const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+                PS.list.push(_psBuild({ ref: ref, name: 'ParticleEmitter#' + ref, lua: true, part: -1, onPart: false,
+                    partSize: [1, 1, 1], att: { p: [0, 0, 0], r: I3 }, world: { p: [0, 0, 0], r: I3 }, p: p }));
+                return;
+            }
+            const prev = e.p;
+            e.p = p; e.d.p = p;
+            if (prev.Texture !== p.Texture) _psLoadTexture(e.mat.uniforms, p.Texture);
+            const blend = (typeof p.LightEmission === 'number' ? p.LightEmission : 0) >= 0.5 ? THREE.AdditiveBlending : THREE.NormalBlending;
+            if (e.mat.blending !== blend) { e.mat.blending = blend; e.mat.needsUpdate = true; }
+            e.dir = PS_AXES[p.EmissionDirection !== undefined ? p.EmissionDirection : 1] || PS_AXES[1];
+        }
+        function psLuaReset() {
+            for (const e of PS.list.filter(x => x.d.lua)) _psRemove(e);
+        }
+        // the world matrix of a script emitter: follows its parent (an Attachment = a point, a part = its volume); the
+        // part's/attachment's own transform is read every frame, so a moving TV drags its fog along
+        function _psLuaWorldMat(e) {
+            const par = luaParentByRef[e.d.ref];
+            if (par !== undefined && luaByRef[par]) {
+                if (luaByRef[par].cls === 'Attachment') {
+                    e.d.onPart = false;
+                    if (_attWorldMatrix(par, e.mat4)) return e.mat4;
+                } else if (luaIsPartRef(par)) {
+                    e.d.onPart = true;
+                    const sz = luaSizeOfRef(par);
+                    if (sz) e.d.partSize = [sz.x, sz.y, sz.z];
+                    e.mat4.copy(luaPartMatrix(par));
+                    return e.mat4;
+                }
+            }
+            return e.staticMat;
         }
 
         function _psBuild(d) {
@@ -4793,6 +4849,7 @@
         }
 
         function _psWorldMat(e) {
+            if (e.d.lua) return _psLuaWorldMat(e);
             const part = sceneObjs[e.d.part];
             if (part) {
                 e.mat4.compose(part.position, part.quaternion, new THREE.Vector3(1, 1, 1));
@@ -4842,6 +4899,7 @@
             luaBeamRefs.clear();
             for (const k of Object.keys(luaBeamColor)) delete luaBeamColor[k];
             for (const k of Object.keys(luaBeamTransp)) delete luaBeamTransp[k];
+            try { psLuaReset(); } catch (e) { /* the scene has already been torn down */ }
         }
         function updateBeams() {
             if (!luaBeamRefs.size || !scene || !camera) return;
@@ -4979,7 +5037,15 @@
             const maxDist = (qualitySettings && qualitySettings.renderDistance ? qualitySettings.renderDistance : 300) * 1.5;
             let total = 0;
             for (const e of PS.list) total += e.count;
+            const psDead = [];
+            // luaWorkspaceRef() scans all of luaByRef: only when script emitters exist, and cached (the same _beamWsRef the beams use)
+            if (_beamWsRef === -1 || !luaByRef[_beamWsRef]) { if (PS.list.some(x => x.d.lua)) _beamWsRef = luaWorkspaceRef(); }
             for (const e of PS.list) {
+                // an emitter made by a script: destroyed -> removed, outside the Workspace (parent nil / ServerStorage) -> silent
+                if (e.d.lua) {
+                    if (!luaByRef[e.d.ref]) { psDead.push(e); continue; }
+                    if (!_beamUnderWorkspace(e.d.ref)) { e.points.visible = false; e.count = 0; e.acc = 0; continue; }
+                }
                 const p = e.p;
                 const mat = _psWorldMat(e);
                 const me = mat.elements;
@@ -5055,6 +5121,7 @@
                 e.geo.attributes.aRot.needsUpdate = true;
                 e.geo.attributes.aColor.needsUpdate = true;
             }
+            for (const e of psDead) _psRemove(e);
         }
 
         async function reloadScene() {
@@ -7273,6 +7340,123 @@ ColorSequence = { new = ColorSequence_new }
 function NumberRange_new(min, max) return { Min = min or 0, Max = max or min or 0 } end
 NumberRange = { new = NumberRange_new }
 
+-- ===== ParticleEmitters created by scripts (Instance.new("ParticleEmitter")) =====
+-- Particles used to be drawn only for emitters read from the place file (/api/particles); an emitter made by a script (the TV's
+-- fog, hit sparks...) kept its properties in the Lua-side store and was never drawn. Here the property writes are collected
+-- (__pe_note, called from InstanceMT.__newindex), converted to the same shape the file emitters have (ranges {min,max},
+-- sequences [{time,value,envelope}] / [{time,r,g,b}], vectors {x,y,z}) and handed to the JS particle system once per frame
+-- (__pe_define). ParticleEmitter:Emit() flushes first. Not covered: emitters cloned from file templates (their data is in the file), Orientation.
+__PE_PROPS = { Enabled = true, Rate = true, Lifetime = true, Speed = true, SpreadAngle = true, Rotation = true, RotSpeed = true,
+    Size = true, Transparency = true, Color = true, Squash = true, Acceleration = true, Drag = true, Texture = true,
+    LightEmission = true, LightInfluence = true, Brightness = true, EmissionDirection = true, LockedToPart = true,
+    TimeScale = true, ZOffset = true, Shape = true, VelocityInheritance = true, Parent = true }
+do
+    local vals, dirty, scheduled = {}, {}, false
+    local NORMAL_ID = { Right = 0, Top = 1, Back = 2, Left = 3, Bottom = 4, Front = 5 }
+    local SHAPE = { Box = 0, Sphere = 1, Cylinder = 2, Disc = 3 }
+    local function enc(v)
+        local t = type(v)
+        if t == "number" then
+            if v ~= v or v == math.huge or v == -math.huge then return "0" end
+            return tostring(v)
+        end
+        if t == "boolean" then return tostring(v) end
+        if t == "string" then return '"' .. (string.gsub(v, '[%c"\\\\]', function(c) return string.format("\\\\u%04x", string.byte(c)) end)) .. '"' end
+        if t == "table" then
+            local out = {}
+            if v[1] ~= nil or next(v) == nil then
+                for i, x in ipairs(v) do out[i] = enc(x) end
+                return "[" .. table.concat(out, ",") .. "]"
+            end
+            for k, x in pairs(v) do out[#out + 1] = '"' .. tostring(k) .. '":' .. enc(x) end
+            return "{" .. table.concat(out, ",") .. "}"
+        end
+        return "null"
+    end
+    local function range(v)
+        if type(v) == "number" then return { min = v, max = v } end
+        if type(v) == "table" and v.Min ~= nil then return { min = v.Min, max = v.Max or v.Min } end
+        return nil
+    end
+    local function nseq(v)
+        if type(v) == "number" then return v end
+        if type(v) == "table" and type(v.Keypoints) == "table" then
+            local o = {}
+            for i, kp in ipairs(v.Keypoints) do o[i] = { time = kp.Time, value = kp.Value, envelope = kp.Envelope or 0 } end
+            return o
+        end
+        return nil
+    end
+    local function cseq(v)
+        if type(v) == "table" and type(v.Keypoints) == "table" then
+            local o = {}
+            for i, kp in ipairs(v.Keypoints) do
+                local c = kp.Value
+                o[i] = { time = kp.Time, r = c.R, g = c.G, b = c.B }
+            end
+            return o
+        end
+        if type(v) == "table" and v.R ~= nil then return { { time = 0, r = v.R, g = v.G, b = v.B }, { time = 1, r = v.R, g = v.G, b = v.B } } end
+        return nil
+    end
+    local function build(ref)
+        local v = vals[ref] or {}
+        -- Roblox defaults: Rate 20, Lifetime 5..10, Speed 5, Enabled
+        local p = { Enabled = true, Rate = 20, Lifetime = { min = 5, max = 10 }, Speed = { min = 5, max = 5 } }
+        for k, x in pairs(v) do
+            if k == "Enabled" or k == "LockedToPart" then p[k] = x and true or false
+            elseif k == "Rate" or k == "Drag" or k == "LightEmission" or k == "LightInfluence" or k == "Brightness"
+                or k == "TimeScale" or k == "ZOffset" or k == "VelocityInheritance" then
+                if type(x) == "number" then p[k] = x end
+            elseif k == "Texture" then
+                if type(x) == "string" then p[k] = x end
+            elseif k == "Lifetime" or k == "Speed" or k == "Rotation" or k == "RotSpeed" then
+                local r = range(x)
+                if r then p[k] = r end
+            elseif k == "SpreadAngle" then
+                if type(x) == "table" and x.X ~= nil then p[k] = { x = x.X, y = x.Y } end
+            elseif k == "Acceleration" then
+                if type(x) == "table" and x.X ~= nil then p[k] = { x = x.X, y = x.Y, z = x.Z } end
+            elseif k == "Size" or k == "Transparency" or k == "Squash" then
+                local sq = nseq(x)
+                if sq ~= nil then p[k] = sq end
+            elseif k == "Color" then
+                local sq = cseq(x)
+                if sq then p[k] = sq end
+            elseif k == "EmissionDirection" then
+                local n = type(x) == "table" and NORMAL_ID[x.Name]
+                if n then p[k] = n end
+            elseif k == "Shape" then
+                local n = type(x) == "table" and SHAPE[x.Name]
+                if n then p[k] = n end
+            end
+        end
+        return p
+    end
+    local function flushRef(ref)
+        if not dirty[ref] then return end
+        dirty[ref] = nil
+        local ok, js = pcall(function() return enc(build(ref)) end)
+        if ok then __pe_define(ref, js) else __emu_warn("pe-encode", "ParticleEmitter: could not pass the properties to the particle system: " .. tostring(js)) end
+    end
+    function __pe_flush(ref) flushRef(ref) end
+    function __pe_note(ref, k, v)
+        local t = vals[ref]
+        if not t then t = {}; vals[ref] = t end
+        if k ~= "Parent" then t[k] = v end
+        dirty[ref] = true
+        if not scheduled then
+            scheduled = true
+            task.delay(0, function()
+                scheduled = false
+                local refs = {}
+                for r in pairs(dirty) do refs[#refs + 1] = r end
+                for _, r in ipairs(refs) do flushRef(r) end
+            end)
+        end
+    end
+end
+
 Vector2 = {}
 -- Magnitude/Unit — properties (computed on the fly), the rest — methods from the Vector2 table.
 -- There used to be only new/+/-: v:Lerp(...) in CameraRecoiler (Blaster) failed every frame.
@@ -8656,7 +8840,7 @@ end
 __humanoid_states = {}   -- ref -> { current = state, enabled = {state=bool} } (Humanoid:SetStateEnabled/ChangeState)
 local COMPAT = {
     -- ParticleEmitter:Emit(n) — emits n particles at once (see the PARTICLES block in script.js)
-    Emit = function(t, ref) return function(self, count) __particle_emit(ref, tonumber(count) or 1) end end,
+    Emit = function(t, ref) return function(self, count) __pe_flush(ref); __particle_emit(ref, tonumber(count) or 1) end end,
     -- Debris:AddItem(item, lifetime) — destroy item after lifetime seconds (10 by default)
     AddItem = function(t, ref) return function(self, item, lifetime)
         if item == nil then return end
@@ -9017,6 +9201,7 @@ local PURE_METHODS = { IsA = true, isA = true, FindFirstChild = true, findFirstC
     local baseNew = InstanceMT.__newindex
     InstanceMT.__newindex = function(t, k, v)
         local ref = rawget(t, "__ref")
+        if __PE_PROPS[k] and __get_class(ref) == "ParticleEmitter" then __pe_note(ref, k, v) end   -- a script-made emitter: see __pe_note
         if (k == "Part0" or k == "Part1" or k == "Attachment0" or k == "Attachment1") and (v == nil or (type(v) == "table" and rawget(v, "__ref") ~= nil)) then
             local cls0 = __get_class(ref)
             if cls0 == "RigidConstraint" or cls0 == "WeldConstraint" or cls0 == "Weld" or cls0 == "ManualWeld" or cls0 == "Motor6D" or cls0 == "Motor"
@@ -11800,6 +11985,11 @@ end
                 const ref = lua.lua_tonumber(L2, 1);
                 if (lua.lua_isnumber(L2, 2)) luaNpcMoveTo(ref, lua.lua_tonumber(L2, 2), lua.lua_tonumber(L2, 3), lua.lua_tonumber(L2, 4));
                 else delete _npcMoves[ref];
+                return 0;
+            });
+            // properties of a script-created ParticleEmitter (JSON) -> the particle system (see __pe_note in the Lua prelude)
+            def('__pe_define', function (L2) {
+                try { psLuaDefine(lua.lua_tonumber(L2, 1), JSON.parse(lua.lua_tojsstring(L2, 2))); } catch (e) { console.error('__pe_define:', e); }
                 return 0;
             });
             def('__particle_emit', function (L2) {

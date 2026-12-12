@@ -1594,8 +1594,58 @@ local function resolveRequire(scr, path)
   if node and node.ClassName ~= 'ModuleScript' then node = node:FindFirstChild('init') or node end   -- a folder: its init module
   return node
 end
+-- Lua 5.3 rejects an unknown escape such as "\." or '\d' ("invalid escape sequence"); Lua 5.1 / Luau take it as the plain character.
+-- Plugins written for Roblox use it (Moon Animator: MoonAnimator:2822). Only called after a failed load: copies the source and drops the
+-- backslash of every invalid escape inside quoted strings (comments and [[long strings]] are skipped). Line numbers do not change.
+function __fix_escapes(src)
+  local out, n, i, last = {}, #src, 1, 1
+  while true do
+    local s = src:find('[%-%["\']', i)
+    if not s then break end
+    local c = src:sub(s, s)
+    if c == '-' then
+      if src:sub(s, s + 1) == '--' then
+        local eq = src:match('^%-%-%[(=*)%[', s)
+        if eq then
+          local close = ']' .. eq .. ']'
+          local e = src:find(close, s, true)
+          i = e and (e + #close) or n + 1
+        else
+          local e = src:find('\n', s, true)
+          i = e and (e + 1) or n + 1
+        end
+      else i = s + 1 end
+    elseif c == '[' then
+      local eq = src:match('^%[(=*)%[', s)
+      if eq then
+        local close = ']' .. eq .. ']'
+        local e = src:find(close, s, true)
+        i = e and (e + #close) or n + 1
+      else i = s + 1 end
+    else
+      local j = s + 1
+      while j <= n do
+        local ch = src:sub(j, j)
+        if ch == '\\' then
+          local nx = src:sub(j + 1, j + 1)
+          if nx:find('^[abfnrtv\\"\'\nxzu%d\r]') then j = j + 2
+          else
+            out[#out + 1] = src:sub(last, j - 1)
+            last = j + 1
+            j = j + 2
+          end
+        elseif ch == c or ch == '\n' then break
+        else j = j + 1 end
+      end
+      i = j + 1
+    end
+  end
+  out[#out + 1] = src:sub(last)
+  return table.concat(out)
+end
 function __loadscript(scr, src, name)       -- script/require come from the chunk's environment: no extra locals (Lua allows 200 per function)
   local fn, err = __load(src, '=' .. name)
+  if not fn and err and string.find(err, 'invalid escape sequence', 1, true) then fn, err = __load(__fix_escapes(src), '=' .. name) end
   if not fn then return nil, err end
   debug.setupvalue(fn, 1, setmetatable({script = scr, require = __mkrequire(scr)}, {__index = _G, __newindex = _G}))
   return fn
