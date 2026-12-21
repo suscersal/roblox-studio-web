@@ -138,3 +138,12 @@ For frontend changes, test in a browser: open a file, select an object, edit a p
 ## Studio reference
 
 `docs/studio-reference/` holds notes distilled from a real Roblox Studio install (class metadata, PlayerModule/CoreScripts map, ProximityPrompt behaviour from Studio's own tests). Use it as the ground truth when the emulator must match real Studio; regenerate `data/class-metadata.json` with `tools/extract_reflection_metadata.py`.
+
+
+## Lighting / script-built parts / pathfinding (emulator notes)
+- Lamps: still no real point lights. All map lamps (`/api/lighting`) are baked into one small XZ texture (`rebuildLampField`) that the
+  Lambert shader samples (`_patchLampShader`, hooked on `THREE.Material.prototype.onBeforeCompile`, initialised lazily because THREE loads late).
+  Night never goes darker than the map's own `Lighting.Ambient`.
+- `Instance.new("Part")` parts are drawn in batches (`_vbFlush`: one InstancedMesh + static cannon boxes). Later changes of such a part are not reflected.
+- Server-chunked big parts (64+ studs): the first script edit hands the part over to that batch (`_chunkEdit`).
+- PathfindingService = grid A* over colliding static boxes (`rswGridPath`, `__find_path`); no jumps/links/costs.

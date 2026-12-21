@@ -7760,6 +7760,17 @@ def api_lighting():
             cf = props[anc].get('CFrame')
             if isinstance(cf, dict):
                 pos = get_pos(cf)
+                if r2c.get(anc) == 'Attachment':
+                    # an Attachment's CFrame is LOCAL to its part: world = part pos + part rot * local
+                    par = pmap.get(anc)
+                    pcf = props.get(par, {}).get('CFrame') if par is not None else None
+                    if isinstance(pcf, dict):
+                        px, py, pz = get_pos(pcf)
+                        m = get_rot_matrix(pcf)
+                        lx, ly, lz = pos
+                        pos = (px + m[0]*lx + m[1]*ly + m[2]*lz,
+                               py + m[3]*lx + m[4]*ly + m[5]*lz,
+                               pz + m[6]*lx + m[7]*ly + m[8]*lz)
                 break
             anc = pmap.get(anc)
         if pos is None:
@@ -7767,7 +7778,7 @@ def api_lighting():
         b = num(lpr.get('Brightness'), 1.0)
         if b <= 0:
             continue
-        lights.append({'x': pos[0], 'y': pos[1], 'z': pos[2], 'b': b,
+        lights.append({'ref': r, 'x': pos[0], 'y': pos[1], 'z': pos[2], 'b': b,
                        'range': num(lpr.get('Range'), 8.0),
                        'color': _rgb01(lpr.get('Color')) or [1.0, 1.0, 1.0]})
         if len(lights) >= MAX_MAP_LIGHTS:

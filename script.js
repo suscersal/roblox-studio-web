@@ -1916,6 +1916,7 @@
 
         function buildSceneLights() {
             if (!scene) return;
+            _lampInit();
             if (hemiLight) scene.remove(hemiLight);
             if (sunLight) scene.remove(sunLight);
             hemiLight = new THREE.HemisphereLight(0xffffff, 0x8a8a8a, qualitySettings.ambientLight);
@@ -1957,6 +1958,12 @@
                 skyCol.lerp(new THREE.Color(0.22, 0.26, 0.42), (1 - day) * 0.8);   // at night — blue half-darkness
                 gndCol.lerp(new THREE.Color(0.08, 0.09, 0.15), (1 - day) * 0.8);
                 sky.lerp(new THREE.Color(0x0a1030), 1 - day);
+                // Roblox adds Lighting.Ambient everywhere, day or night: the night blend must not go darker than it
+                // (otherwise an interior with Ambient 0.35 lit only by lamps turned pitch black)
+                if (ml.ambient) {
+                    skyCol.setRGB(Math.max(skyCol.r, ml.ambient[0] * 0.9), Math.max(skyCol.g, ml.ambient[1] * 0.9), Math.max(skyCol.b, ml.ambient[2] * 0.9));
+                    gndCol.setRGB(Math.max(gndCol.r, ml.ambient[0] * 0.8), Math.max(gndCol.g, ml.ambient[1] * 0.8), Math.max(gndCol.b, ml.ambient[2] * 0.8));
+                }
                 bright = Math.max(0.4, Math.min(1.6, ml.brightness / 2));
             }
             // The map's ColorCorrectionEffect — no post-processing (it's expensive on a phone): tone and brightness
@@ -1991,6 +1998,7 @@
                 }
             }
             rebuildMapGlow();
+            rebuildLampField();
         }
 
         // Map lamps: one glow sprite per lamp. Lamps are split into three buckets by Range (spot size),
@@ -2000,7 +2008,7 @@
             for (const g of glowObjs) { scene.remove(g); g.geometry.dispose(); g.material.dispose(); }
             glowObjs = [];
             const L = mapLighting && mapLighting.lights;
-            if (!L || !L.length || currentQuality === 'low') return;
+            if (!L || !L.length) return;   // 3 draw calls at most, so it is drawn on every preset (on low the lamps used to be invisible)
             if (!_glowTex) {
                 const c = document.createElement('canvas');
                 c.width = c.height = 64;
@@ -2035,6 +2043,73 @@
                 scene.add(pts);
                 glowObjs.push(pts);
             }
+        }
+
+        // ============ LAMP LIGHT FIELD ============
+        // Real point lights are off the table (per-vertex Lambert on big boxes + shader recompiles), so before this the
+        // map's lamps lit NOTHING: a lamp-lit interior was just a flat dark box. Instead ALL the map's lamps are baked into
+        // ONE small RGBA texture over the XZ plane, and the Lambert fragment shader adds one texture fetch per pixel:
+        // warm pools of light under each lamp for the price of a single sample. Rebuilt only when the map's lights change.
+        let _lampU = null, _lampTex = null;
+        function _lampInit() {   // THREE is loaded after this file starts, so nothing here may run at the top level
+            if (_lampU) return;
+            _lampU = { lampMap: { value: null }, lampRect: { value: new THREE.Vector4(0, 0, 1, 1) }, lampK: { value: 0 } };
+            // every Lambert material (the map's parts, avatars, clones) gets the lamp field; the key is shared, so it is one extra program
+            THREE.Material.prototype.onBeforeCompile = function (shader) { if (this.isMeshLambertMaterial) _patchLampShader(shader); };
+        }
+        function _patchLampShader(shader) {
+            _lampInit();
+            shader.uniforms.lampMap = _lampU.lampMap;
+            shader.uniforms.lampRect = _lampU.lampRect;
+            shader.uniforms.lampK = _lampU.lampK;
+            shader.vertexShader = 'varying vec3 vLampWP;\n' + shader.vertexShader.replace('#include <worldpos_vertex>',
+                '#include <worldpos_vertex>\n vec4 lampWP = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\n lampWP = instanceMatrix * lampWP;\n#endif\n vLampWP = ( modelMatrix * lampWP ).xyz;');
+            shader.fragmentShader = 'uniform sampler2D lampMap;\nuniform vec4 lampRect;\nuniform float lampK;\nvarying vec3 vLampWP;\n' +
+                shader.fragmentShader.replace('reflectedLight.indirectDiffuse *= BRDF_Diffuse_Lambert( diffuseColor.rgb );',
+                    'vec2 lampUv = ( vLampWP.xz - lampRect.xy ) / lampRect.zw;\n' +
+                    ' vec3 lampLight = ( lampUv.x >= 0.0 && lampUv.x <= 1.0 && lampUv.y >= 0.0 && lampUv.y <= 1.0 ) ? texture2D( lampMap, lampUv ).rgb * lampK : vec3( 0.0 );\n' +
+                    ' reflectedLight.indirectDiffuse += lampLight * PI;\n' +
+                    ' reflectedLight.indirectDiffuse *= BRDF_Diffuse_Lambert( diffuseColor.rgb );');
+        }
+        function rebuildLampField() {
+            _lampInit();
+            const L = mapLighting && mapLighting.lights;
+            if (!L || !L.length) { _lampU.lampK.value = 0; return; }
+            let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+            for (const l of L) {
+                x0 = Math.min(x0, l.x - l.range); x1 = Math.max(x1, l.x + l.range);
+                z0 = Math.min(z0, l.z - l.range); z1 = Math.max(z1, l.z + l.range);
+            }
+            const cell = Math.max(2, Math.max(x1 - x0, z1 - z0) / 200);
+            const w = Math.ceil((x1 - x0) / cell) + 1, h = Math.ceil((z1 - z0) / cell) + 1;
+            const acc = new Float32Array(w * h * 3);
+            for (const l of L) {
+                const R = Math.max(1, l.range), vh = 0.3 * R, gain = l.b * 0.1;   // vh: a lamp hung high still reaches the floor
+                const ix0 = Math.max(0, Math.floor((l.x - R - x0) / cell)), ix1 = Math.min(w - 1, Math.ceil((l.x + R - x0) / cell));
+                const iz0 = Math.max(0, Math.floor((l.z - R - z0) / cell)), iz1 = Math.min(h - 1, Math.ceil((l.z + R - z0) / cell));
+                for (let iz = iz0; iz <= iz1; iz++) {
+                    for (let ix = ix0; ix <= ix1; ix++) {
+                        const d = Math.hypot(x0 + (ix + 0.5) * cell - l.x, z0 + (iz + 0.5) * cell - l.z);
+                        const f = 1 - Math.hypot(d, vh) / R;
+                        if (f <= 0) continue;
+                        const k = f * f * gain, o = (iz * w + ix) * 3;
+                        acc[o] += l.color[0] * k; acc[o + 1] += l.color[1] * k; acc[o + 2] += l.color[2] * k;
+                    }
+                }
+            }
+            const data = new Uint8Array(w * h * 4);
+            for (let i = 0, n = w * h; i < n; i++) {
+                for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.max(0, Math.min(255, Math.round(acc[i * 3 + c] / 2 * 255)));
+                data[i * 4 + 3] = 255;
+            }
+            if (_lampTex) _lampTex.dispose();
+            _lampTex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
+            _lampTex.magFilter = _lampTex.minFilter = THREE.LinearFilter;
+            _lampTex.wrapS = _lampTex.wrapT = THREE.ClampToEdgeWrapping;
+            _lampTex.needsUpdate = true;
+            _lampU.lampMap.value = _lampTex;
+            _lampU.lampRect.value.set(x0, z0, w * cell, h * cell);
+            _lampU.lampK.value = 2.0 * (0.6 + 0.4 * (1 - _dayFactor));   // lamps matter more at night
         }
 
         // Map skybox (Sky): a cube of six faces, loaded once when the map opens — costs nothing per frame.
@@ -3976,6 +4051,7 @@
             mat.onBeforeCompile = (shader) => {
                 shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
                     '#include <project_vertex>\n mvPosition.z += ' + DECAL_BIAS.toFixed(3) + ';\n gl_Position = projectionMatrix * mvPosition;');
+                _patchLampShader(shader);   // an instance-level onBeforeCompile hides the prototype one — chain it
             };
             return mat;
         }
@@ -5418,6 +5494,8 @@
         let playObjData = {};
         function addPhysicsBodyForObj(o) {
             playObjData[o.ref] = o;
+            _chunkNoteLoad(o);
+            if (o.source_ref !== undefined && _chunkTaken.has(o.source_ref)) return;
             if (physicsBodies[o.ref]) return; // already physically represented
             let mesh = sceneObjs[o.ref];
             if (!mesh) {
@@ -5474,6 +5552,8 @@
         // Mesh only, without a CANNON.Body — for objects that are visible but until
         function addVisualMeshForObj(o) {
             playObjData[o.ref] = o;
+            _chunkNoteLoad(o);
+            if (o.source_ref !== undefined && _chunkTaken.has(o.source_ref)) return;
             if (sceneObjs[o.ref]) {
                 loadedObjPos[o.ref] = objPosFor(o);
                 loadedObjSize[o.ref] = { x: o.sx, y: o.sy, z: o.sz };
@@ -6528,6 +6608,7 @@
             stopLuaScripts();
             resetEditBillboards();
             setTimeout(refreshEditBillboards, 0);
+            _vbReset();
             physicsWorld = null;
             physicsBodies = {};
             charBody = null;
@@ -8266,6 +8347,9 @@ InstanceMT.__index = function(t, k)
     if k == "GetFullName" or k == "getFullName" then
         return function(self) return __get_name(ref) end
     end
+    if k == "GetDebugId" then
+        return function(self, scopeLength) return "0_" .. tostring(ref) end   -- a stable unique key per instance (plugins use it as a table key)
+    end
     if k == "ClearAllChildren" then
         return function(self)
             local n = __child_count(ref)
@@ -9274,19 +9358,16 @@ local PURE_METHODS = { IsA = true, isA = true, FindFirstChild = true, findFirstC
     end
 end
 
--- PathfindingService — SIMPLIFIED. The emulator has no navigation mesh, so a path is NOT searched, it is only
--- approximated: a straight line start -> finish, checked with two raycasts (knee and head height, AgentRadius off
--- both ends). Free line -> Success with waypoints every WaypointSpacing studs (4 by default, as in Roblox);
--- a wall in the way -> NoPath. There are NO detours around obstacles and no jumps. Scripts that called
--- PathfindingService:CreatePath used to die on nil; now they run, with this warning once per session.
+-- PathfindingService. There is no navigation mesh, so the path is searched by A* on a grid built from the colliding static
+-- parts (__find_path, see rswGridPath): detours around walls work (the library maze!), the agent radius/height are respected.
+-- Not modelled: jumps/ladders (PathWaypointAction.Jump), PathfindingModifier/Link costs, WaypointSpacing = inf. An unobstructed
+-- straight line is still taken as is (a fast path, and identical to Roblox for open ground).
 do
     local function newPath(params)
         local path = { Status = Enum.PathStatus.NoPath, __params = type(params) == "table" and params or {}, __wp = {} }
         path.Blocked = newSignal()
         path.Unblocked = newSignal()
         function path.ComputeAsync(self, start, finish)
-            __emu_warn("pathfinding-simplified", "PathfindingService has no navigation mesh: the path is a straight line " ..
-                "checked by raycasts (a wall in the way gives NoPath, there are no detours around obstacles)")
             self.__wp = {}
             if type(start) ~= "table" or type(finish) ~= "table" or start.X == nil or finish.X == nil then
                 self.Status = Enum.PathStatus.NoPath
@@ -9308,22 +9389,39 @@ do
                     if ok and hit ~= nil then blocked = true break end
                 end
             end
-            if blocked then
+            -- polyline of corner points {x, z}: a straight line when free, otherwise the A* result
+            local pts
+            if not blocked then
+                pts = { start.X, start.Z, finish.X, finish.Z }
+            else
+                local ok, flat = pcall(__find_path, start.X, start.Y, start.Z, finish.X, finish.Y, finish.Z, radius, height)
+                if ok and type(flat) == "table" and #flat >= 4 then pts = flat end
+            end
+            if not pts then
                 self.Status = Enum.PathStatus.NoPath
                 return
             end
+            -- subdivide every leg by WaypointSpacing; Y is interpolated start -> finish by the distance walked
+            local total = 0
+            for i = 3, #pts, 2 do total = total + math.sqrt((pts[i] - pts[i - 2]) ^ 2 + (pts[i + 1] - pts[i - 1]) ^ 2) end
+            local function yAt(walked) return start.Y + dy * (total > 0 and walked / total or 1) end
             local wps = { { Position = Vector3.new(start.X, start.Y, start.Z), Action = Enum.PathWaypointAction.Walk, Label = "" } }
-            if spacing < len then
-                local n = math.floor(len / spacing)
-                for i = 1, n do
-                    local d = i * spacing
-                    if len - d > 0.01 then
-                        wps[#wps + 1] = { Position = Vector3.new(start.X + dx / len * d, start.Y + dy / len * d, start.Z + dz / len * d),
+            local walked = 0
+            for i = 3, #pts, 2 do
+                local ax, az, bx, bz = pts[i - 2], pts[i - 1], pts[i], pts[i + 1]
+                local leg = math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
+                local n = math.floor(leg / spacing)
+                for k = 1, n do
+                    local d = k * spacing
+                    if leg - d > 0.01 then
+                        wps[#wps + 1] = { Position = Vector3.new(ax + (bx - ax) * d / leg, yAt(walked + d), az + (bz - az) * d / leg),
                                           Action = Enum.PathWaypointAction.Walk, Label = "" }
                     end
                 end
+                walked = walked + leg
+                local last = (i + 1 >= #pts)
+                wps[#wps + 1] = { Position = Vector3.new(bx, last and finish.Y or yAt(walked), bz), Action = Enum.PathWaypointAction.Walk, Label = "" }
             end
-            wps[#wps + 1] = { Position = Vector3.new(finish.X, finish.Y, finish.Z), Action = Enum.PathWaypointAction.Walk, Label = "" }
             self.__wp = wps
             self.Status = Enum.PathStatus.Success
         end
@@ -9639,6 +9737,7 @@ end
         // part.Size = Vector3.new(x,y,z): in Roblox the mesh/part is stretched by Size / (the previous size).
         // Previously the value just accumulated in the properties «junk drawer» and nothing changed visually, and z was lost.
         function luaSetPartSize(ref, nx, ny, nz) {
+            _chunkEdit(ref);
             nx = Math.max(0.001, Number(nx) || 0); ny = Math.max(0.001, Number(ny) || 0); nz = Math.max(0.001, Number(nz) || 0);
             const old = luaSizeOfRef(ref);
             const known = old && old.x > 0 && old.y > 0 && old.z > 0;
@@ -9700,6 +9799,7 @@ end
             return { x: 0, y: 0, z: 0 };
         }
         function luaSetPositionOfRef(ref, x, y, z) {
+            if (_vbIsSynthetic(ref)) { const t0 = luaPartXform[ref]; luaPartXform[ref] = { p: [x, y, z], q: t0 ? t0.q : [0, 0, 0, 1] }; }   // Part.Position of an Instance.new part
             const body = physicsBodies[ref];
             if (body) body.position.set(x, y, z);
             if (loadedObjPos[ref]) loadedObjPos[ref] = { x, y, z };
@@ -9919,7 +10019,8 @@ end
             const d = playObjData[ref];
             if (d) return d;
             const o = luaCloneOrigin[ref];
-            return o !== undefined ? (playObjData[o] || null) : null;
+            if (o !== undefined) return playObjData[o] || null;
+            return _vbIsSynthetic(ref) ? _vbOrigin() : null;   // Instance.new("Part"): a default block until it is drawn
         }
         function luaIsPendingClonePart(ref) { return !!luaDormantData(ref); }
         function luaIsPartRef(ref) { return !!(sceneObjs[ref] || physicsBodies[ref] || luaIsPendingClonePart(ref)); }
@@ -10095,6 +10196,7 @@ end
         }
 
         function luaApplyPartMatrix(ref, M) {
+            _chunkEdit(ref);
             const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
             M.decompose(pos, q, sc);
             const body = physicsBodies[ref];
@@ -11419,6 +11521,257 @@ end
             }
             return -1;
         }
+        // ============ PathfindingService: grid A* ============
+        // There is no navmesh, so a path is searched on a 2D grid rasterised from the COLLIDING static boxes whose vertical extent
+        // intersects the agent's body band [floor + 0.8, floor + height]. Boxes are inflated by the agent radius, 8-neighbour A*
+        // with no corner cutting, then the result is string-pulled into a few corner points. boxes: [{x,y,z,hx,hy,hz,qx,qy,qz,qw}]
+        // Returns a flat [x,z, x,z, ...] list of corner points (first = start, last = finish) or null (no path).
+        function rswGridPath(boxes, sx, sz, fx, fz, floorY, height, radius, opts) {
+            // a maze needs detours far outside the start-finish rectangle: search narrow first (cheap), then wider
+            for (const pad of [30, 120, 300]) {
+                const p = rswGridPathIn(boxes, sx, sz, fx, fz, floorY, height, radius, Object.assign({}, opts, { pad }));
+                if (p) return p;
+            }
+            return null;
+        }
+        function rswGridPathIn(boxes, sx, sz, fx, fz, floorY, height, radius, opts) {
+            opts = opts || {};
+            const r = Math.max(0.3, Math.min(radius, opts.maxRadius || 1.6));
+            const pad = opts.pad || 30, maxCells = opts.maxCells || 90000, maxNodes = opts.maxNodes || 120000;
+            const x0 = Math.min(sx, fx) - pad, z0 = Math.min(sz, fz) - pad;
+            const x1 = Math.max(sx, fx) + pad, z1 = Math.max(sz, fz) + pad;
+            let cell = Math.max(1.0, opts.cell || 1.5);
+            while (Math.ceil((x1 - x0) / cell) * Math.ceil((z1 - z0) / cell) > maxCells) cell *= 1.15;   // huge region -> coarser grid
+            let W = Math.ceil((x1 - x0) / cell), H = Math.ceil((z1 - z0) / cell);
+            const blocked = new Uint8Array(W * H);
+            const yLo = floorY + 1.2, yHi = floorY + height, yMid = (yLo + yHi) / 2, yHalf = (yHi - yLo) / 2;
+            for (const b of boxes) {
+                const ext = Math.abs(b.hx) + Math.abs(b.hy) + Math.abs(b.hz);   // loose world AABB radius
+                if (b.y - ext > yHi || b.y + ext < yLo) continue;
+                if (b.x + ext < x0 || b.x - ext > x1 || b.z + ext < z0 || b.z - ext > z1) continue;
+                const qx = b.qx, qy = b.qy, qz = b.qz, qw = b.qw;
+                // rotation matrix of the INVERSE quaternion (world -> local)
+                const xx = qx * qx, yy = qy * qy, zz = qz * qz, xy = qx * qy, xz = qx * qz, yz = qy * qz, wx = qw * qx, wy = qw * qy, wz = qw * qz;
+                const m00 = 1 - 2 * (yy + zz), m01 = 2 * (xy + wz), m02 = 2 * (xz - wy);
+                const m10 = 2 * (xy - wz), m11 = 1 - 2 * (xx + zz), m12 = 2 * (yz + wx);
+                const m20 = 2 * (xz + wy), m21 = 2 * (yz - wx), m22 = 1 - 2 * (xx + yy);
+                const i0 = Math.max(0, Math.floor((b.x - ext - r - x0) / cell)), i1 = Math.min(W - 1, Math.floor((b.x + ext + r - x0) / cell));
+                const j0 = Math.max(0, Math.floor((b.z - ext - r - z0) / cell)), j1 = Math.min(H - 1, Math.floor((b.z + ext + r - z0) / cell));
+                for (let j = j0; j <= j1; j++) {
+                    const wz_ = z0 + (j + 0.5) * cell - b.z;
+                    for (let i = i0; i <= i1; i++) {
+                        const wx_ = x0 + (i + 0.5) * cell - b.x, wy_ = yMid - b.y;
+                        // local = R^-1 * (cell - box center): the inverse of a rotation matrix is its transpose
+                        const lx = m00 * wx_ + m10 * wy_ + m20 * wz_;
+                        const ly = m01 * wx_ + m11 * wy_ + m21 * wz_;
+                        const lz = m02 * wx_ + m12 * wy_ + m22 * wz_;
+                        if (Math.abs(lx) <= b.hx + r && Math.abs(lz) <= b.hz + r && Math.abs(ly) <= b.hy + yHalf) blocked[j * W + i] = 1;
+                    }
+                }
+            }
+            const cellOf = (x, z) => [Math.floor((x - x0) / cell), Math.floor((z - z0) / cell)];
+            const free = (i, j) => i >= 0 && j >= 0 && i < W && j < H && !blocked[j * W + i];
+            const nearestFree = (i, j) => {
+                if (free(i, j)) return [i, j];
+                for (let rad = 1; rad <= 4; rad++) {
+                    let best = null, bd = 1e9;
+                    for (let dj = -rad; dj <= rad; dj++) for (let di = -rad; di <= rad; di++) {
+                        if (Math.max(Math.abs(di), Math.abs(dj)) !== rad || !free(i + di, j + dj)) continue;
+                        const d = di * di + dj * dj; if (d < bd) { bd = d; best = [i + di, j + dj]; }
+                    }
+                    if (best) return best;
+                }
+                return null;
+            };
+            const sc = cellOf(sx, sz), fc = cellOf(fx, fz);
+            const s = nearestFree(sc[0], sc[1]), f = nearestFree(fc[0], fc[1]);
+            if (!s || !f) return null;
+            // A* with a binary heap
+            const N = W * H, g = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+            const heap = []; const push = (id, fscore) => { heap.push([fscore, id]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
+            const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { let l = 2 * k + 1, rr = l + 1, m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (rr < heap.length && heap[rr][0] < heap[m][0]) m = rr; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+            const sid = s[1] * W + s[0], fid = f[1] * W + f[0];
+            const hfn = (i, j) => { const dx = Math.abs(i - f[0]), dz = Math.abs(j - f[1]); return (dx + dz) + (1.41421356 - 2) * Math.min(dx, dz); };
+            g[sid] = 0; push(sid, hfn(s[0], s[1]));
+            let nodes = 0, found = false;
+            const DI = [1, -1, 0, 0, 1, 1, -1, -1], DJ = [0, 0, 1, -1, 1, -1, 1, -1];
+            while (heap.length && nodes++ < maxNodes) {
+                const [, id] = pop();
+                if (closed[id]) continue;
+                closed[id] = 1;
+                if (id === fid) { found = true; break; }
+                const ci = id % W, cj = (id / W) | 0;
+                for (let k = 0; k < 8; k++) {
+                    const ni = ci + DI[k], nj = cj + DJ[k];
+                    if (!free(ni, nj)) continue;
+                    if (k >= 4 && (!free(ci + DI[k], cj) || !free(ci, cj + DJ[k]))) continue;   // no corner cutting
+                    const nid = nj * W + ni, ng = g[id] + (k >= 4 ? 1.41421356 : 1);
+                    if (ng < g[nid]) { g[nid] = ng; from[nid] = id; push(nid, ng + hfn(ni, nj)); }
+                }
+            }
+            if (!found) return null;
+            const cells = [];
+            for (let id = fid; id !== -1; id = from[id]) cells.push([id % W, (id / W) | 0]);
+            cells.reverse();
+            // string pulling: keep a cell only when the straight segment to the next kept one is not free
+            const lineFree = (a, b) => {
+                const dx = b[0] - a[0], dz = b[1] - a[1], n = Math.max(Math.abs(dx), Math.abs(dz)) * 2;
+                for (let t = 0; t <= n; t++) {
+                    const i = Math.round(a[0] + dx * t / (n || 1)), j = Math.round(a[1] + dz * t / (n || 1));
+                    if (!free(i, j)) return false;
+                    // also the neighbours across the line: avoids slipping through diagonal gaps
+                    const i2 = Math.floor(a[0] + 0.5 + dx * t / (n || 1)), j2 = Math.floor(a[1] + 0.5 + dz * t / (n || 1));
+                    if (!free(i2, j2)) return false;
+                }
+                return true;
+            };
+            const keep = [cells[0]];
+            let anchor = 0;
+            for (let k = 2; k < cells.length; k++) {
+                if (!lineFree(cells[anchor], cells[k])) { keep.push(cells[k - 1]); anchor = k - 1; }
+            }
+            keep.push(cells[cells.length - 1]);
+            const out = [sx, sz];
+            for (let k = 1; k < keep.length - 1; k++) out.push(x0 + (keep[k][0] + 0.5) * cell, z0 + (keep[k][1] + 0.5) * cell);
+            out.push(fx, fz);
+            return out;
+        }
+
+        // ============ Instance.new("Part") RENDERING ============
+        // A Part created by a script (not Clone() of a part from the file) used to get NO mesh and NO collision at all: a map that
+        // builds itself in Lua (the library maze: ~8000 parts, the entrance doorway cut into a wall) was simply invisible and
+        // walk-through-able. Such parts are static decor in practice, so they are drawn in BATCHES — one InstancedMesh for lit
+        // parts, one for Neon — and the colliding ones get a static cannon box. State is read at flush time (a script usually
+        // sets Parent first and Size/CFrame/Color afterwards), the batch is rebuilt (cheap) when parts appear or are destroyed.
+        // Known limit: later changes of such a part (moving, recolouring) do not move its drawn copy.
+        let _vbAll = new Map();        // ref -> {x,y,z,qx,qy,qz,qw,sx,sy,sz,r,g,b,neon,vis}
+        let _vbPending = new Set(), _vbBodies = {}, _vbMeshes = [], _vbTimer = null, _vbGeo = null, _vbDirty = false;
+        function _vbOrigin() {
+            let o = playObjData[-777000];
+            if (!o) o = playObjData[-777000] = { ref: -777000, class: 'Part', name: 'Part', px: 0, py: 0, pz: 0, sx: 4, sy: 1.2, sz: 2, rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], color: '#a3a2a5', material: 256, opacity: 1, cancollide: true, anchored: true, shape: 'box', nw: false, nvb: true };
+            return o;
+        }
+        function _vbIsSynthetic(ref) {
+            if (ref >= 0 || sceneObjs[ref] || physicsBodies[ref]) return false;
+            const i = luaByRef[ref];
+            return !!(i && i.cls === 'Part' && virtualInstanceProps[ref] && luaCloneOrigin[ref] === undefined);
+        }
+        function _vbAddItem(ref, it) {
+            _vbAll.set(ref, it); _vbDirty = true;
+            if (it.col && physicsWorld && !_vbBodies[ref]) {
+                const body = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(it.sx / 2, it.sy / 2, it.sz / 2)),
+                    position: new CANNON.Vec3(it.x, it.y, it.z), quaternion: new CANNON.Quaternion(it.qx, it.qy, it.qz, it.qw), allowSleep: true });
+                if (luaPartGroup[ref]) body.__rbxGroup = luaPartGroup[ref];
+                luaApplyGroup(body);
+                physicsWorld.addBody(body);
+                body.__ref = ref;
+                _vbBodies[ref] = body;
+            }
+        }
+        // The server cuts boxes of 64+ studs (walls, floors, roofs) into chunks with their own refs (see chunk_box_object in app.py)
+        // and the client never learned that a script resizing/moving/destroying the ORIGINAL part must affect those chunks — a wall
+        // cut for a doorway stayed whole. On the first such edit the chunks are dropped (mesh + collision), the part is redrawn
+        // as one box in its current state, and chunks streamed in later are skipped.
+        let _chunkSrc = {}, _chunkTaken = new Set(), _chunkNo = new Set(), _vbChunkPending = new Map();
+        function _chunkNoteLoad(o) { if (o.source_ref !== undefined) (_chunkSrc[o.source_ref] = _chunkSrc[o.source_ref] || []).push(o.ref); }
+        function _chunkEdit(ref) {
+            if (!isPlaying || ref < 0 || _chunkTaken.has(ref) || _chunkNo.has(ref)) return;
+            let chunks = _chunkSrc[ref];
+            if (!chunks) {
+                if (!sceneObjs[ref]) return;
+                const sz = luaSizeOfRef(ref);   // the size BEFORE the edit (every caller runs this first)
+                if (!sz || Math.max(sz.x, sz.y, sz.z) < 64) { _chunkNo.add(ref); return; }   // same threshold as CHUNK_MIN_DIM on the server
+                chunks = [];
+                for (const k in playObjData) { const d = playObjData[k]; if (d && d.source_ref === ref) chunks.push(d.ref); }
+                if (!chunks.length && !(sceneObjs[ref].userData && sceneObjs[ref].userData.shape === 'box')) { /* not known to be chunked — still a big plain part */ }
+            }
+            _chunkTaken.add(ref);
+            const od = chunks.length ? playObjData[chunks[0]] : null;
+            const col = new THREE.Color(od && od.color ? od.color : (sceneObjs[ref] && sceneObjs[ref].material && sceneObjs[ref].material.color ? sceneObjs[ref].material.color : 0xa3a2a5));
+            _vbChunkPending.set(ref, { r: col.r, g: col.g, b: col.b, col: !od || od.cancollide !== false, vis: !od || od.opacity === undefined || od.opacity > 0.5 });
+            for (const c of chunks) {
+                const m = sceneObjs[c];
+                if (m) { scene.remove(m); delete sceneObjs[c]; playOnlyRefs.delete(c); }
+                removePhysicsBodyForRef(c);
+            }
+            if (!_vbTimer) _vbTimer = setTimeout(_vbFlush, 60);
+        }
+        function _vbQueue(ref) {
+            _vbPending.add(ref);
+            if (!_vbTimer) _vbTimer = setTimeout(_vbFlush, 60);
+        }
+        function _vbRemove(ref) {
+            if (_vbAll.delete(ref)) _vbDirty = true;
+            _vbPending.delete(ref); _vbChunkPending.delete(ref);
+            const b = _vbBodies[ref];
+            if (b) { if (physicsWorld) physicsWorld.removeBody(b); delete _vbBodies[ref]; }
+            if (_vbDirty && !_vbTimer && isPlaying) _vbTimer = setTimeout(_vbFlush, 60);
+        }
+        function _vbReset() {
+            if (_vbTimer) { clearTimeout(_vbTimer); _vbTimer = null; }
+            for (const m of _vbMeshes) { try { if (scene) scene.remove(m); m.dispose(); } catch (e) { } }
+            _vbMeshes = []; _vbAll = new Map(); _vbPending = new Set(); _vbBodies = {}; _vbDirty = false;
+            _chunkSrc = {}; _chunkTaken = new Set(); _chunkNo = new Set(); _vbChunkPending = new Map();
+        }
+        function _vbFlush() {
+            _vbTimer = null;
+            if (!isPlaying || !scene) return;
+            for (const ref of _vbPending) {
+                if (!luaByRef[ref] || !luaIsUnderWorkspace(ref) || _vbAll.has(ref)) continue;
+                const vp = virtualInstanceProps[ref] || {};
+                const xf = luaPartXform[ref], sz = loadedObjSize[ref] || { x: 4, y: 1.2, z: 2 };
+                const c = vp.Color && typeof vp.Color.r === 'number' ? vp.Color : { r: 0.64, g: 0.635, b: 0.647 };
+                _vbAddItem(ref, {
+                    x: xf ? xf.p[0] : 0, y: xf ? xf.p[1] : 0, z: xf ? xf.p[2] : 0,
+                    qx: xf ? xf.q[0] : 0, qy: xf ? xf.q[1] : 0, qz: xf ? xf.q[2] : 0, qw: xf ? xf.q[3] : 1,
+                    sx: sz.x, sy: sz.y, sz: sz.z, r: c.r, g: c.g, b: c.b,
+                    neon: vp.Material === 'Neon', vis: !(vp.Transparency >= 0.5), col: vp.CanCollide !== false,
+                });
+            }
+            _vbPending.clear();
+            // big file parts a script resized/moved (see _chunkEdit): drawn as one box in their CURRENT state
+            for (const [ref, info] of _vbChunkPending) {
+                if (_vbAll.has(ref) || !luaByRef[ref]) continue;
+                const sz = luaSizeOfRef(ref);
+                let xf = luaPartXform[ref], x = 0, y = 0, z = 0, q = [0, 0, 0, 1];
+                if (xf) { x = xf.p[0]; y = xf.p[1]; z = xf.p[2]; q = xf.q; }
+                else if (sceneObjs[ref]) {
+                    const pv = new THREE.Vector3(), qv = new THREE.Quaternion();
+                    sceneObjs[ref].matrix.decompose(pv, qv, new THREE.Vector3());
+                    x = pv.x; y = pv.y; z = pv.z; q = [qv.x, qv.y, qv.z, qv.w];
+                }
+                if (!sz) continue;
+                _vbAddItem(ref, { x, y, z, qx: q[0], qy: q[1], qz: q[2], qw: q[3], sx: sz.x, sy: sz.y, sz: sz.z,
+                    r: info.r, g: info.g, b: info.b, neon: false, vis: info.vis, col: info.col });
+            }
+            _vbChunkPending.clear();
+            if (!_vbDirty) return;
+            _vbDirty = false;
+            for (const m of _vbMeshes) { scene.remove(m); m.dispose(); }
+            _vbMeshes = [];
+            if (!_vbGeo) _vbGeo = new THREE.BoxGeometry(1, 1, 1);
+            const lit = [], neon = [];
+            for (const [ref, it] of _vbAll) { if (it.vis) (it.neon ? neon : lit).push([ref, it]); }
+            const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3(), col = new THREE.Color();
+            for (const [list, mat] of [[lit, new THREE.MeshLambertMaterial({ color: 0xffffff })], [neon, new THREE.MeshBasicMaterial({ color: 0xffffff })]]) {
+                if (!list.length) continue;
+                const im = new THREE.InstancedMesh(_vbGeo, mat, list.length);
+                const refs = new Array(list.length);
+                for (let i = 0; i < list.length; i++) {
+                    const it = list[i][1];
+                    q.set(it.qx, it.qy, it.qz, it.qw); pv.set(it.x, it.y, it.z); sv.set(it.sx, it.sy, it.sz);
+                    im.setMatrixAt(i, m4.compose(pv, q, sv));
+                    im.setColorAt(i, col.setRGB(it.r, it.g, it.b));
+                    refs[i] = list[i][0];
+                }
+                im.instanceMatrix.needsUpdate = true;
+                if (im.instanceColor) im.instanceColor.needsUpdate = true;
+                im.frustumCulled = false;   // r128 bounds an InstancedMesh by ONE box geometry, not by its instances
+                im.userData.vbRefs = refs;
+                scene.add(im);
+                _vbMeshes.push(im);
+            }
+        }
         function luaRealizeClonedParts(root) {
             if (!isPlaying || !luaIsUnderWorkspace(root)) return;
             const stack = [root];
@@ -11429,6 +11782,7 @@ end
                 if (_isHeldToolRef(r0)) { _hideToolMeshes(r0); continue; }
                 for (const c of (luaChildrenByRef[r0] || [])) stack.push(c);
                 const origin = luaCloneOrigin[r0];
+                if (origin === undefined && _vbIsSynthetic(r0)) { _vbQueue(r0); continue; }
                 if (origin === undefined || sceneObjs[r0]) continue;
                 const o = playObjData[origin];
                 if (!o) continue;
@@ -11674,6 +12028,8 @@ end
             if (parentRef !== -1) { luaRealizeClonedParts(ref); luaStartClonedScripts(ref); }
         }
         function luaDestroyRef(ref, _inner) {
+            _chunkEdit(ref);
+            _vbRemove(ref);
             if (!_inner) {
                 fireLuaSignal(ref, 'Destroying', []);
                 luaFireAncestryChanged(ref, -1);
@@ -11786,11 +12142,13 @@ end
                     };
                     const targets = [];
                     for (const k in sceneObjs) { const m = sceneObjs[k]; if (m) targets.push(m); }
+                    for (const m of _vbMeshes) targets.push(m);   // script-built parts (batched, see _vbFlush)
                     const rc = new THREE.Raycaster(o, d, 0, len);
                     const hits = rc.intersectObjects(targets, true);
                     for (const h of hits) {
                         let obj = h.object, ref;
-                        while (obj) { if (obj.userData && obj.userData.ref !== undefined) { ref = obj.userData.ref; break; } obj = obj.parent; }
+                        if (h.instanceId !== undefined && obj.userData && obj.userData.vbRefs) ref = obj.userData.vbRefs[h.instanceId];
+                        else while (obj) { if (obj.userData && obj.userData.ref !== undefined) { ref = obj.userData.ref; break; } obj = obj.parent; }
                         if (ref === undefined || !luaIsUnderWorkspace(ref)) continue;
                         if (mode === 1 ? !inFilter(ref) : (roots.size > 0 && inFilter(ref))) continue;
                         const nrm = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() : d.clone().negate();
@@ -11801,6 +12159,47 @@ end
                         return 8;
                     }
                 } catch (e) { console.warn('Raycast:', e); }
+                lua.lua_pushnil(L2);
+                return 1;
+            });
+            // PathfindingService: A* on a grid rasterised from the colliding static bodies (see rswGridPath)
+            def('__find_path', function (L2) {
+                try {
+                    const num = (i) => lua.lua_tonumber(L2, i);
+                    const sx = num(1), sy = num(2), sz = num(3), fx = num(4), fy = num(5), fz = num(6);
+                    const radius = num(7) || 2, height = num(8) || 5;
+                    if (!physicsWorld) { lua.lua_pushnil(L2); return 1; }
+                    // the floor under the agent (Roblox searches on the navmesh, which sits on the floor)
+                    let floorY = sy - height * 0.6;
+                    const targets = [];
+                    for (const k in sceneObjs) { const m = sceneObjs[k]; if (m) targets.push(m); }
+                    for (const m of _vbMeshes) targets.push(m);
+                    const hit = new THREE.Raycaster(new THREE.Vector3(sx, sy + 0.5, sz), new THREE.Vector3(0, -1, 0), 0, height * 3 + 10).intersectObjects(targets, true)[0];
+                    if (hit) floorY = hit.point.y;
+                    const boxes = [];
+                    for (const b of physicsWorld.bodies) {
+                        if (b === charBody || b.mass !== 0 || b.__noCollide) continue;
+                        const q = b.quaternion;
+                        for (let i = 0; i < b.shapes.length; i++) {
+                            const sh = b.shapes[i];
+                            if (sh instanceof CANNON.Box) {
+                                const off = b.shapeOffsets && b.shapeOffsets[i];
+                                boxes.push({ x: b.position.x + (off ? off.x : 0), y: b.position.y + (off ? off.y : 0), z: b.position.z + (off ? off.z : 0),
+                                    hx: sh.halfExtents.x, hy: sh.halfExtents.y, hz: sh.halfExtents.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w });
+                            } else if (i === 0) {
+                                // trimesh/unions/cylinders: their world bounding box is a safe over-approximation
+                                b.computeAABB();
+                                const lo = b.aabb.lowerBound, hi = b.aabb.upperBound;
+                                boxes.push({ x: (lo.x + hi.x) / 2, y: (lo.y + hi.y) / 2, z: (lo.z + hi.z) / 2, hx: (hi.x - lo.x) / 2, hy: (hi.y - lo.y) / 2, hz: (hi.z - lo.z) / 2, qx: 0, qy: 0, qz: 0, qw: 1 });
+                            }
+                        }
+                    }
+                    const flat = rswGridPath(boxes, sx, sz, fx, fz, floorY, height, radius);
+                    if (!flat) { lua.lua_pushnil(L2); return 1; }
+                    lua.lua_createtable(L2, flat.length, 0);
+                    for (let i = 0; i < flat.length; i++) { lua.lua_pushnumber(L2, flat[i]); lua.lua_rawseti(L2, -2, i + 1); }
+                    return 1;
+                } catch (e) { console.warn('FindPath:', e); }
                 lua.lua_pushnil(L2);
                 return 1;
             });
@@ -13725,6 +14124,7 @@ end
             luaInitProps = [];
             resetBeams();
             luaPartXform = {};
+            _vbReset();
             luaAttCF = {};
             luaRefProps = {};
             luaWelds = [];
