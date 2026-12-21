@@ -105,6 +105,8 @@
     const PC = new Map();          // ref -> props from /api/instance (valid until the end of the current JS task)
     const VS = new Map();          // plugin-local objects: ref -> {cls, name, parent, kids[], props{}, P}
     let TOK = 0, tokTimer = false, vNext = -10;
+    const sceneDebugIds = new Map();
+    let nextDebugId = 0, debugPlace = null;
     const NONE = { none: true };
     const isV = r => typeof r === 'number' && r <= -10;
     const refOf = x => (x && typeof x === 'object' && x['$ref'] !== undefined) ? x['$ref'] : x;
@@ -134,6 +136,8 @@
             if (!SC.kids.has(parent)) SC.kids.set(parent, []);
             SC.kids.get(parent).push(ref);
         }
+        if (debugPlace !== r.v[0]) { sceneDebugIds.clear(); debugPlace = r.v[0]; }
+        else for (const ref of sceneDebugIds.keys()) if (!SC.cls.has(ref)) sceneDebugIds.delete(ref);
         SC.v = r.v.join(':'); SC.loaded = true;
     }
     function sceneHas(ref) { ensureScene(); return SC.cls.has(ref); }
@@ -158,6 +162,20 @@
     }
     function exists(ref) { return ref === -1 || (isV(ref) ? VS.has(ref) : sceneHas(ref)); }
     function mustExist(ref) { if (!exists(ref)) throw new Error('The object has been destroyed or does not exist'); }
+
+    function getDebugId(ref) {
+        mustExist(ref);
+        let id = 0;
+        if (isV(ref)) {
+            const o = VS.get(ref);
+            if (o.debugId === undefined) o.debugId = ++nextDebugId;
+            id = o.debugId;
+        } else if (ref !== -1) {
+            if (!sceneDebugIds.has(ref)) sceneDebugIds.set(ref, ++nextDebugId);
+            id = sceneDebugIds.get(ref);
+        }
+        return id.toString(16).toUpperCase();
+    }
 
     const IS_A = {
         BasePart: ['Part', 'MeshPart', 'WedgePart', 'CornerWedgePart', 'TrussPart', 'UnionOperation', 'NegateOperation', 'SpawnLocation', 'Seat', 'VehicleSeat'],
@@ -289,12 +307,14 @@
         if (!SC.kids.has(parent)) SC.kids.set(parent, []);
         SC.kids.get(parent).push(ref);
         PC.delete(ref);
+        sceneDebugIds.delete(ref);
         return ref;
     }
     // A plugin-local object gets a parent inside the place: it (and its local children) is created there.
     function materialize(vref, sceneParent, aliases) {
         const o = VS.get(vref);
         const ref = sceneAdd(o.cls, o.name, sceneParent);
+        if (o.debugId !== undefined) sceneDebugIds.set(ref, o.debugId);
         for (const k in o.props) writeScene(ref, k, o.props[k]);
         VS.delete(vref);
         aliases.push([vref, ref]);
@@ -367,6 +387,7 @@
             const p = SC.parent.get(r);
             if (SC.kids.has(p)) SC.kids.set(p, SC.kids.get(p).filter(k => k !== r));
             SC.cls.delete(r); SC.name.delete(r); SC.parent.delete(r); SC.kids.delete(r); PC.delete(r);
+            sceneDebugIds.delete(r);
         };
         del(ref);
         if (typeof selectedRefs !== 'undefined' && selectedRefs.has(ref)) { selectedRefs.delete(ref); if (selectedRef === ref) selectedRef = null; }
@@ -1492,6 +1513,16 @@ for _, m in ipairs({'GetChildren', 'GetDescendants', 'FindFirstChild', 'FindFirs
   IM[m] = function(self, ...) return q(self, m, ...) end
 end
 function IM.IsAncestorOf(self, other) return other:IsDescendantOf(self) end
+function IM.GetDebugId(self, scopeLength)
+  if scopeLength == nil then scopeLength = 4 end
+  if type(scopeLength) ~= 'number' or scopeLength ~= scopeLength then error('GetDebugId expects a numeric scopeLength', 2) end
+  local id = call('debugid', {ref = rawget(self, '__ref')})
+  if scopeLength <= 0 or scopeLength == math.huge then return id end
+  -- Use a synthetic scope prefix with the same shape as Studio's debug IDs.
+  local scope = ('5253570000'):sub(1, math.min(10, math.floor(scopeLength)))
+  if scope == '' then return id end
+  return scope .. '_' .. id
+end
 function IM.WaitForChild(self, name, timeout)
   local waited = 0
   while true do
@@ -2108,6 +2139,7 @@ end
             }
             case 'set': setProp(refOf(a.ref), a.p, a.v); return;
             case 'q': return query({ ref: refOf(a.ref), m: a.m, a: a.a });
+            case 'debugid': return getDebugId(refOf(a.ref));
             case 'new': {
                 const vr = newVirtual(String(a.cls), P);
                 const par = (a.parent === undefined || a.parent === null) ? null : refOf(a.parent);
