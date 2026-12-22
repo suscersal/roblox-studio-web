@@ -834,6 +834,8 @@
                 exp_title: 'My Experiences', exp_loading: 'Loading experiences…', exp_search: 'Search…', exp_empty: 'Nothing found', exp_login_needed: 'Sign in to Roblox first (Account) to see your experiences.', exp_private: 'Private', exp_public: 'Public', exp_by_id: 'By Place ID…', exp_pick_place: 'This experience has several places. Pick one:', pub_origin: 'Opened from Roblox: {name} (Place {id}). IDs are prefilled.',
                 dl_title: '⬇ Download place', dl_place: 'Place ID', dl_version: 'Version (optional)', dl_btn: 'Download', dl_discard: 'Unsaved changes in the current scene will be lost. Continue?', dl_ok: '✅ Place loaded: {n} objects', dl_loading: 'Downloading the latest version…',
                 tb_account: '👤 Account', tb_account_title: 'Roblox account and Open Cloud API key',
+                tb_grid: '📏 Grid',
+                tb_panels: '📐 Panels',
                 tb_play: '▶ Play', tb_play_title: 'Run physics simulation',
                 tb_resetcam: '🏠 Reset', tb_resetcam_title: 'Reset camera',
                 tb_topview: '⬆ Top', tb_topview_title: 'Top view',
@@ -1091,6 +1093,8 @@
                 exp_title: 'Мои Experiences', exp_loading: 'Загружаю список…', exp_search: 'Поиск…', exp_empty: 'Ничего не найдено', exp_login_needed: 'Сначала войди в Roblox (Аккаунт), чтобы увидеть свои experiences.', exp_private: 'Private', exp_public: 'Public', exp_by_id: 'По Place ID…', exp_pick_place: 'В этом experience несколько мест. Выбери:', pub_origin: 'Открыто с Roblox: {name} (Place {id}). ID подставлены.',
                 dl_title: '⬇ Скачать место', dl_place: 'Place ID', dl_version: 'Версия (необязательно)', dl_btn: 'Скачать', dl_discard: 'Несохранённые изменения в текущей сцене пропадут. Продолжить?', dl_ok: '✅ Место загружено: {n} объектов', dl_loading: 'Скачиваю свежую версию…',
                 tb_account: '👤 Аккаунт', tb_account_title: 'Аккаунт Roblox и Open Cloud API-ключ',
+                tb_grid: '📏 Сетка',
+                tb_panels: '📐 Панели',
                 tb_play: '▶ Play', tb_play_title: 'Запустить симуляцию физики',
                 tb_resetcam: '🏠 Сброс', tb_resetcam_title: 'Сбросить камеру',
                 tb_topview: '⬆ Верх', tb_topview_title: 'Вид сверху',
@@ -9626,7 +9630,7 @@ end
         // Separation of Script (server) / LocalScript (client) / ModuleScript
         const SCRIPT_BADGES = {
             Script: { icon: '🖥️', label: 'Server', color: '#f87171' },
-            LocalScript: { icon: '💻', label: 'Client', color: '#60a5fa' },
+            LocalScript: { icon: '💻', label: 'Client', color: '#0a84ff' },
             ModuleScript: { icon: '📦', label: 'Module', color: '#a3a3a3' },
         };
 
@@ -9722,7 +9726,7 @@ end
                 const sideBadge = SCRIPT_BADGES[l.sideCls];
                 const head = '<span style="color:#6b7280">' + l.time + '</span> ' +
                     (sideBadge ? '<span style="color:' + sideBadge.color + '" title="' + sideBadge.label + '">' + sideBadge.icon + '</span> ' : '') +
-                    (l.source ? '<span style="color:#60a5fa">[' + esc(l.source) + ']</span> ' : '') +
+                    (l.source ? '<span style="color:#0a84ff">[' + esc(l.source) + ']</span> ' : '') +
                     (icons[l.level] || '');
                 const trace = l.trace
                     ? '<div style="color:#9ca3af;padding-left:14px;white-space:pre-wrap;">' + esc(l.trace) + '</div>'
@@ -16367,7 +16371,7 @@ end
                 const b = document.createElement('div');
                 const on = luaParentByRef[t] === luaCharacterRef;
                 b.style.cssText = 'min-width:56px;height:56px;padding:2px 6px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;'
-                    + 'background:' + (on ? 'rgba(255,255,255,.35)' : 'rgba(25,27,29,.75)') + ';border:2px solid ' + (on ? '#fff' : 'rgba(255,255,255,.3)') + ';border-radius:6px;color:#fff;font:12px sans-serif;user-select:none;cursor:pointer;text-align:center;';
+                    + 'background:' + (on ? 'rgba(255,255,255,.35)' : 'rgba(28,28,30,.75)') + ';border:2px solid ' + (on ? '#fff' : 'rgba(255,255,255,.3)') + ';border-radius:6px;color:#fff;font:12px sans-serif;user-select:none;cursor:pointer;text-align:center;';
                 b.innerHTML = '<span style="opacity:.7;font-size:10px">' + (i + 1) + '</span><span>' + String(luaByRef[t].name).replace(/</g, '&lt;') + '</span>';
                 const act = (e) => { e.preventDefault(); e.stopPropagation(); _toggleTool(t); };
                 b.addEventListener('mousedown', act); b.addEventListener('touchstart', act, { passive: false });
@@ -17328,10 +17332,10 @@ end
             playbackSpeed = playbackSpeed || 1;
             pitchOctave = pitchOctave || 0;
             const row = document.createElement('div');
-            row.style.cssText = 'margin-bottom:4px;padding:4px;background:#111827;border-radius:4px';
+            row.style.cssText = 'margin-bottom:4px;padding:4px;background:#1d1d1f;border-radius:4px';
             const btn = document.createElement('button');
             btn.textContent = '🔊 ' + t('preview_listen');
-            btn.style.cssText = 'width:100%;padding:6px;font-size:12px;background:#2563eb;color:#fff;border:none;border-radius:4px';
+            btn.style.cssText = 'width:100%;padding:6px;font-size:12px;background:#0a84ff;color:#fff;border:none;border-radius:4px';
             const url = rbxAssetIdToProxyUrl(soundId);
             btn.onclick = () => {
                 if (!url) { notify(t('notify_error'), 'err'); return; }
@@ -17375,7 +17379,7 @@ end
             hdr.className = 'prop-header';
             if (r.icon) {
                 const img = document.createElement('img');
-                img.style.cssText = 'width:32px;height:32px;object-fit:contain;background:#374151;border-radius:4px;margin-bottom:4px;display:block';
+                img.style.cssText = 'width:32px;height:32px;object-fit:contain;background:#454547;border-radius:4px;margin-bottom:4px;display:block';
                 img.src = r.icon;
                 hdr.appendChild(img);
             }
@@ -17441,7 +17445,7 @@ end
 
         function addVector3Prop(panel, ref, propName, value) {
             const container = document.createElement('div');
-            container.style.cssText = 'margin-bottom:4px;padding:4px;background:#111827;border-radius:4px';
+            container.style.cssText = 'margin-bottom:4px;padding:4px;background:#1d1d1f;border-radius:4px';
 
             const label = document.createElement('div');
             label.style.cssText = 'font-size:calc(11px*var(--fs));color:#9ca3af;margin-bottom:4px;font-weight:bold';
@@ -17449,7 +17453,7 @@ end
             container.appendChild(label);
 
             const coords = ['x', 'y', 'z'];
-            const colors = ['#ef4444', '#22c55e', '#3b82f6'];
+            const colors = ['#ef4444', '#22c55e', '#0a84ff'];
 
             const row = document.createElement('div');
             row.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(96px*var(--fs)),1fr));gap:4px';
@@ -17869,7 +17873,7 @@ end
             const ov = document.createElement('div');
             ov.id = 'rbxm-gate';
             ov.style.cssText = 'position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:12px';
-            ov.innerHTML = '<div style="background:#1f2937;border:1px solid ' + (danger ? '#ef4444' : '#4b5563') + ';border-radius:12px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:16px;color:#f3f4f6;font-size:14px">'
+            ov.innerHTML = '<div style="background:#2c2c2e;border:1px solid ' + (danger ? '#ef4444' : '#59595b') + ';border-radius:12px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:16px;color:#f3f4f6;font-size:14px">'
                 + '<div style="font-size:17px;font-weight:700;margin-bottom:8px">' + (danger ? '⚠️ ' : '📜 ') + _gzT('Модель содержит скрипты', 'This model contains scripts') + '</div>'
                 + '<div style="margin-bottom:8px">' + _gzT('Скриптов: ', 'Scripts: ') + '<b>' + st.total + '</b>' + (counts ? ' <span style="color:#9ca3af">(' + counts + ')</span>' : '') + '</div>'
                 + (danger ? '<div style="background:#450a0a;border:1px solid #991b1b;border-radius:8px;padding:8px 10px;margin-bottom:10px"><b>'
@@ -17879,7 +17883,7 @@ end
                 + (danger ? '<div style="color:#fca5a5;font-size:12px;margin-bottom:10px">' + _gzT('Для моделей с такими командами окно показывается всегда.', 'This prompt is always shown for models with such commands.') + '</div>'
                   : '<label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="rbxm-gate-skip"> ' + _gzT('Больше не показывать (кроме моделей с опасными командами)', 'Don\'t show again (except models with dangerous commands)') + '</label>')
                 + '<div style="display:flex;gap:8px;justify-content:flex-end">'
-                + '<button data-cancel style="background:#374151;color:#fff;border:0;border-radius:6px;padding:8px 16px;cursor:pointer">' + _gzT('Отмена', 'Cancel') + '</button>'
+                + '<button data-cancel style="background:#454547;color:#fff;border:0;border-radius:6px;padding:8px 16px;cursor:pointer">' + _gzT('Отмена', 'Cancel') + '</button>'
                 + '<button data-ok style="background:' + (danger ? '#b91c1c' : '#16a34a') + ';color:#fff;border:0;border-radius:6px;padding:8px 16px;cursor:pointer">' + (danger ? _gzT('Всё равно импортировать', 'Import anyway') : _gzT('Импортировать', 'Import')) + '</button></div></div>';
             document.body.appendChild(ov);
             return await new Promise(resolve => {
@@ -18108,19 +18112,19 @@ end
                 st.id = 'file-menu-css';
                 st.textContent =
                     '#file-menu{position:fixed;z-index:150;min-width:260px;max-width:92vw;padding:6px;border-radius:12px;' +
-                    'background:rgba(40,44,56,.92);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);' +
+                    'background:rgba(49,49,51,.92);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);' +
                     'border:1px solid rgba(255,255,255,.12);box-shadow:0 14px 40px rgba(0,0,0,.5);color:#e8ebf3;' +
                     'font:14px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;animation:fmpop .12s ease-out}' +
                     '@keyframes fmpop{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}' +
                     '#file-menu .fm-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:7px;cursor:pointer;white-space:nowrap}' +
-                    '#file-menu .fm-item:hover,#file-menu .fm-item:active{background:#2f6bff;color:#fff}' +
+                    '#file-menu .fm-item:hover,#file-menu .fm-item:active{background:#0a84ff;color:#fff}' +
                     '#file-menu .fm-item.dis{opacity:.4;cursor:default}' +
                     '#file-menu .fm-item.dis:hover{background:transparent;color:inherit}' +
                     '#file-menu .fm-ico{width:20px;text-align:center}' +
                     '#file-menu .fm-lbl{flex:1}' +
                     '#file-menu .fm-hint{opacity:.55;font-size:12px;margin-left:18px}' +
                     '#file-menu .fm-sep{height:1px;margin:5px 8px;background:rgba(255,255,255,.14)}' +
-                    '#file-menu-btn.open{background:#2f6bff !important}';
+                    '#file-menu-btn.open{background:#0a84ff !important}';
                 document.head.appendChild(st);
             }
             const fromRoblox = !!window._rbxOrigin;   // Save — for files only: a place from Roblox is saved via «Save as»
@@ -18182,9 +18186,9 @@ end
                     '#add-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;max-height:44vh;overflow-y:auto;padding:2px}' +
                     '#add-grid .add-cat{grid-column:1/-1;font-size:11px;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.04em;padding:6px 2px 0}' +
                     '#add-grid .add-tile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border-radius:8px;' +
-                    'background:#374151;border:2px solid transparent;cursor:pointer;text-align:center;font-size:11px;line-height:1.15;word-break:break-word}' +
-                    '#add-grid .add-tile:hover{background:#4b5563}' +
-                    '#add-grid .add-tile.sel{border-color:#3b82f6;background:#1e3a8a}' +
+                    'background:#454547;border:2px solid transparent;cursor:pointer;text-align:center;font-size:11px;line-height:1.15;word-break:break-word}' +
+                    '#add-grid .add-tile:hover{background:#59595b}' +
+                    '#add-grid .add-tile.sel{border-color:#0a84ff;background:#565658}' +
                     '#add-grid .add-tile img{width:28px;height:28px;image-rendering:auto}' +
                     '#add-grid .add-tile .ph{width:28px;height:28px}';
                 document.head.appendChild(st);
@@ -18690,7 +18694,7 @@ end
                 const st = document.createElement('style');
                 st.id = 'rsw-loading-css';
                 st.textContent =
-                    '#rsw-loading{position:fixed;inset:0;z-index:5000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(10,14,26,.72);color:#fff;font:600 15px/1.3 sans-serif;text-align:center;padding:20px;touch-action:none}' +
+                    '#rsw-loading{position:fixed;inset:0;z-index:5000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(18,18,20,.72);color:#fff;font:600 15px/1.3 sans-serif;text-align:center;padding:20px;touch-action:none}' +
                     '#rsw-loading.show{display:flex}#rsw-loading .rsw-load-text{white-space:pre-line}' +
                     '#rsw-loading .rsw-spin{width:54px;height:54px;border-radius:50%;border:5px solid rgba(255,255,255,.25);border-top-color:#fff;animation:rswspin .8s linear infinite}' +
                     '@keyframes rswspin{to{transform:rotate(360deg)}}';
@@ -18849,20 +18853,20 @@ end
                 const st = document.createElement('style');
                 st.id = 'login-prompt-css';
                 st.textContent =
-                    '#login-prompt{position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(8,12,24,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}' +
+                    '#login-prompt{position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(16,16,18,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}' +
                     '#login-prompt.show{display:flex;animation:lpfade .25s ease}' +
                     '@keyframes lpfade{from{opacity:0}to{opacity:1}}' +
                     '@keyframes lppop{from{transform:translateY(14px) scale(.97);opacity:0}to{transform:none;opacity:1}}' +
-                    '#login-prompt .lp-card{width:100%;max-width:400px;max-height:94vh;overflow-y:auto;border-radius:12px;background:#1f2937;color:#f3f4f6;border:1px solid #374151;box-shadow:0 24px 70px rgba(0,0,0,.55);animation:lppop .3s ease}' +
-                    '#login-prompt .lp-hero{padding:26px 22px 20px;text-align:center;color:#fff;background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 100%);border-radius:12px 12px 0 0}' +
+                    '#login-prompt .lp-card{width:100%;max-width:400px;max-height:94vh;overflow-y:auto;border-radius:12px;background:#2c2c2e;color:#f3f4f6;border:1px solid #454547;box-shadow:0 24px 70px rgba(0,0,0,.55);animation:lppop .3s ease}' +
+                    '#login-prompt .lp-hero{padding:26px 22px 20px;text-align:center;color:#fff;background:linear-gradient(135deg,#565658 0%,#0a84ff 100%);border-radius:12px 12px 0 0}' +
                     '#login-prompt .lp-logo{width:64px;height:64px;margin:0 auto 12px;border-radius:18px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:34px}' +
                     '#login-prompt .lp-title{font:800 21px/1.2 sans-serif;margin:0}' +
                     '#login-prompt .lp-body{padding:18px 22px 20px}' +
                     '#login-prompt .lp-text{margin:0 0 14px;font:14px/1.45 sans-serif;color:#d1d5db}' +
                     '#login-prompt .lp-feat{display:flex;flex-direction:column;gap:8px;margin:0 0 16px;font:600 14px/1.3 sans-serif}' +
-                    '#login-prompt .lp-feat div{background:#111827;border-radius:8px;padding:9px 12px}' +
-                    '#login-prompt .lp-input{width:100%;box-sizing:border-box;padding:11px 12px;margin-bottom:10px;border:1px solid #4b5563;border-radius:6px;font:14px sans-serif;background:#374151;color:#f3f4f6}' +
-                    '#login-prompt .lp-btn{display:block;width:100%;padding:13px;border:none;border-radius:6px;font:700 15px sans-serif;cursor:pointer;background:#2563eb;color:#fff}' +
+                    '#login-prompt .lp-feat div{background:#1d1d1f;border-radius:8px;padding:9px 12px}' +
+                    '#login-prompt .lp-input{width:100%;box-sizing:border-box;padding:11px 12px;margin-bottom:10px;border:1px solid #59595b;border-radius:6px;font:14px sans-serif;background:#454547;color:#f3f4f6}' +
+                    '#login-prompt .lp-btn{display:block;width:100%;padding:13px;border:none;border-radius:6px;font:700 15px sans-serif;cursor:pointer;background:#0a84ff;color:#fff}' +
                     '#login-prompt .lp-btn.sec{margin-top:8px;background:transparent;color:#9ca3af;font-weight:600}' +
                     '#login-prompt .lp-never{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:10px;font:13px sans-serif;color:#9ca3af}' +
                     '#login-prompt .lp-note{margin-top:12px;text-align:center;font:12px sans-serif;color:#9ca3af}' +
@@ -18917,7 +18921,7 @@ end
                 '<h3>' + esc(t('upd_title')) + '</h3>' +
                 '<p style="font-size:14px; line-height:1.45;">' + esc(t('upd_text', { ver: rel.tag })) + '</p>' +
                 '<div class="modal-row">' +
-                '<button onclick="goToUpdate(' + _escAttr(JSON.stringify(rel.url)) + ')" style="background:#2563eb">' + esc(t('upd_go')) + '</button>' +
+                '<button onclick="goToUpdate(' + _escAttr(JSON.stringify(rel.url)) + ')" style="background:#0a84ff">' + esc(t('upd_go')) + '</button>' +
                 '<button onclick="closeModal()">' + esc(t('upd_later')) + '</button>' +
                 '</div>'
             );
@@ -18969,7 +18973,7 @@ end
                 '<input id="dlp" placeholder="' + t('dl_place') + '" inputmode="numeric">' +
                 '<input id="dlv" placeholder="' + t('dl_version') + '" inputmode="numeric">' +
                 '<div class="modal-row">' +
-                '<button onclick="doDownloadPlace()" style="background:#2563eb">' + t('dl_btn') + '</button>' +
+                '<button onclick="doDownloadPlace()" style="background:#0a84ff">' + t('dl_btn') + '</button>' +
                 '<button onclick="closeModal()">' + t('btn_cancel') + '</button>' +
                 '</div>'
             );
@@ -18997,7 +19001,7 @@ end
                 '<option value="Saved">' + t('pub_ver_saved') + '</option>' +
                 '</select>' +
                 '<div class="modal-row">' +
-                '<button onclick="doPub()" style="background:#2563eb">' + t('btn_publish') + '</button>' +
+                '<button onclick="doPub()" style="background:#0a84ff">' + t('btn_publish') + '</button>' +
                 '<button onclick="closeModal()">' + t('btn_cancel') + '</button>' +
                 '</div>'
             );
@@ -19015,14 +19019,14 @@ end
                 '<p style="opacity:.8; font-size:13px;">' + t('apikey_desc') + '</p>' +
                 '<p style="margin:6px 0;">' + statusLine + '</p>' +
                 (fromEnv
-                    ? ('<div class="modal-row" style="margin-top:6px;"><button onclick="validateRobloxApiKey()" style="background:#3b82f6">' + t('apikey_validate') + '</button></div>' +
+                    ? ('<div class="modal-row" style="margin-top:6px;"><button onclick="validateRobloxApiKey()" style="background:#0a84ff">' + t('apikey_validate') + '</button></div>' +
                         '<p id="rbx-apikey-validate-result" style="margin:6px 0 0; font-size:13px;"></p>')
                     :
                     '<input id="rbx-apikey-input" type="password" placeholder="' + t('apikey_placeholder') + '" style="width:100%; padding:6px; box-sizing:border-box;">' +
                     '<div class="modal-row" style="margin-top:6px;">' +
-                    '<button onclick="saveRobloxApiKey()" style="background:#2563eb">' + t('apikey_save') + '</button>' +
+                    '<button onclick="saveRobloxApiKey()" style="background:#0a84ff">' + t('apikey_save') + '</button>' +
                     (has ? '<button onclick="clearRobloxApiKey()" style="background:#b91c1c">' + t('apikey_delete') + '</button>' : '') +
-                    (has ? '<button onclick="validateRobloxApiKey()" style="background:#3b82f6">' + t('apikey_validate') + '</button>' : '') +
+                    (has ? '<button onclick="validateRobloxApiKey()" style="background:#0a84ff">' + t('apikey_validate') + '</button>' : '') +
                     '</div>' +
                     (has ? '<p id="rbx-apikey-validate-result" style="margin:6px 0 0; font-size:13px;"></p>' : ''));
         }
@@ -19202,13 +19206,13 @@ end
             // The ZIP import button is now always available, without the IS_ANDROID check
             const localImportRow = '<div class="modal-row"><button onclick="pickAvatarFileForImport()">' + t('avatar_import_file') + '</button></div>';
             const apiKeyHtml = await _apiKeySectionHtml();
-            const hr = '<hr style="border-color:#374151;border-style:solid;margin:12px 0 4px">';
+            const hr = '<hr style="border-color:#454547;border-style:solid;margin:12px 0 4px">';
             const assetHtml =
                 '<h4 style="margin:4px 0">' + t('acc_asset_title') + '</h4>' +
                 '<div style="display:flex; gap:6px; margin-bottom:8px;">' +
                 '<input id="acc-asset-id" inputmode="numeric" placeholder="' + t('acc_asset_ph') + '" style="flex:1; padding:6px;" ' +
                 'onkeydown="if(event.key===\'Enter\')downloadAssetFromAccount()">' +
-                '<button onclick="downloadAssetFromAccount()" style="background:#3b82f6; padding:4px 12px;">' + t('acc_asset_btn') + '</button>' +
+                '<button onclick="downloadAssetFromAccount()" style="background:#0a84ff; padding:4px 12px;">' + t('acc_asset_btn') + '</button>' +
                 '</div>' +
                 '<div class="modal-row" style="margin-bottom:6px"><button onclick="fillFailedMeshIds()" style="padding:4px 10px;">' + t('acc_asset_failed') + '</button></div>';
 
@@ -19220,10 +19224,10 @@ end
                     '<p style="margin-top:10px">' + t('avatar_login_needed') + '</p>' +
                     '<div class="modal-row">' +
                     (IS_ANDROID
-                        ? '<button onclick="window.AndroidBridge.loginToRoblox()" style="background:#2563eb">' + t('avatar_login_btn') + '</button>'
+                        ? '<button onclick="window.AndroidBridge.loginToRoblox()" style="background:#0a84ff">' + t('avatar_login_btn') + '</button>'
                         : '<p style="opacity:.7; font-size:13px;">' + t('cookie_help') + '</p>' +
                           '<input id="rbx-cookie-input" type="password" autocomplete="off" placeholder="' + t('cookie_ph') + '" style="width:100%; padding:6px; box-sizing:border-box;">' +
-                          '<div class="modal-row" style="margin-top:6px;"><button onclick="saveRobloxCookie()" style="background:#2563eb">' + t('cookie_btn') + '</button></div>') +
+                          '<div class="modal-row" style="margin-top:6px;"><button onclick="saveRobloxCookie()" style="background:#0a84ff">' + t('cookie_btn') + '</button></div>') +
                     '</div>' +
                     hr + assetHtml + hr + apiKeyHtml +
                     '<div class="modal-row" style="margin-top:10px">' +
@@ -19238,12 +19242,12 @@ end
         <h4 style="margin:4px 0">${t('account_section_login')}</h4>
         <div style="display:flex; gap:6px; margin-bottom:8px;">
             <input id="av-username" placeholder="${t('acc_username_ph')}" style="flex:1; padding:6px;">
-            <button onclick="fetchUserIdByUsername()" style="background:#3b82f6; padding:4px 12px;">${t('acc_get_id_btn')}</button>
+            <button onclick="fetchUserIdByUsername()" style="background:#0a84ff; padding:4px 12px;">${t('acc_get_id_btn')}</button>
         </div>
         <input id="av-uid" placeholder="${t('acc_uid_ph')}">
-        <img id="avatar-preview" style="width:80px; height:80px; border-radius:50%; display:none; margin:6px auto; background:#1f2937;">
+        <img id="avatar-preview" style="width:80px; height:80px; border-radius:50%; display:none; margin:6px auto; background:#2c2c2e;">
         <div class="modal-row">
-            <button onclick="doDownloadAvatar3d('import')" style="background:#2563eb">${t('avatar_import_scene')}</button>
+            <button onclick="doDownloadAvatar3d('import')" style="background:#0a84ff">${t('avatar_import_scene')}</button>
             <button onclick="doDownloadAvatar3d('save')">${t('avatar_download_zip')}</button>
         </div>
         ${localImportRow}
@@ -19907,3 +19911,47 @@ end
             _icFixPlaceholders();
             mo.observe(document.body, { childList: true, subtree: true, characterData: true });
         }
+
+// Phone: short captions for icon-only buttons, taken from their (already translated) title
+function labelPhoneButtons() {
+    document.querySelectorAll('#toolbar-top > button, #tf-bar button').forEach(b => {
+        const bare = b.closest('#tf-bar') || !/[A-Za-zА-Яа-я]{2}/.test(b.textContent);
+        if (bare && b.title && b.id !== 'm-menu-btn') b.dataset.l = b.title.split(/[:(]/)[0].trim();
+    });
+}
+window.addEventListener('load', () => setTimeout(labelPhoneButtons, 1500));
+document.addEventListener('click', () => setTimeout(labelPhoneButtons, 50), true);
+
+// Phone landscape menu: rows by meaning (main actions, camera, account and settings)
+function groupPhoneMenu() {
+    const seen = new Set();
+    document.querySelectorAll('#toolbar-top > button').forEach(b => {
+        const k = b.id + ' ' + (b.getAttribute('onclick') || '');
+        const g = /m-menu|file-menu|saveFile|showAddDialog|delete|reload|places|Publish|play-btn/i.test(k) ? 1
+            : /ThirdPerson|resetCamera|topView|frontView|rightView|teleport|Helpers|resetLayout/.test(k) ? 2 : 3;
+        b.dataset.g = g;
+        b.toggleAttribute('data-first', !seen.has(g));
+        seen.add(g);
+    });
+}
+document.addEventListener('click', () => setTimeout(groupPhoneMenu, 60), true);
+
+// Glass effect: on by default only on strong devices; the toolbar button overrides and remembers the choice
+(function () {
+    const strong = (navigator.deviceMemory || 0) >= 6 && (navigator.hardwareConcurrency || 0) >= 8;
+    let saved = null;
+    try { saved = localStorage.getItem('rsw_glass'); } catch (e) { }
+    let on = saved === null ? strong : saved === '1';
+    const btn = document.createElement('button');
+    const paint = () => {
+        document.body.classList.toggle('glass', on);
+        const ru = document.documentElement.lang === 'ru';
+        btn.title = ru ? 'Эффект стекла' : 'Glass effect';
+        btn.textContent = (ru ? 'Стекло: ' : 'Glass: ') + (on ? (ru ? 'вкл' : 'on') : (ru ? 'выкл' : 'off'));
+    };
+    btn.id = 'glass-btn';
+    btn.onclick = () => { on = !on; try { localStorage.setItem('rsw_glass', on ? '1' : '0'); } catch (e) { } paint(); };
+    document.getElementById('toolbar-top').appendChild(btn);
+    paint();
+    new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+})();

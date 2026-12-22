@@ -359,17 +359,17 @@
     // ---------- interface ----------
     const css = document.createElement('style');
     css.textContent = `
-#co-panel{--f:calc(13px*var(--fs,1));--b:calc(30px*var(--bs,1));position:fixed;right:12px;top:52px;width:340px;max-width:calc(100vw - 24px);max-height:calc(100vh - 70px);display:none;flex-direction:column;background:#111827;border:1px solid #374151;border-radius:8px;color:#e5e7eb;z-index:9100;box-shadow:0 8px 28px rgba(0,0,0,.55);font:var(--f)/1.45 system-ui,sans-serif;overflow:hidden}
+#co-panel{--f:calc(13px*var(--fs,1));--b:calc(30px*var(--bs,1));position:fixed;right:12px;top:52px;width:340px;max-width:calc(100vw - 24px);max-height:calc(100vh - 70px);display:none;flex-direction:column;background:#1d1d1f;border:1px solid #454547;border-radius:8px;color:#e5e7eb;z-index:9100;box-shadow:0 8px 28px rgba(0,0,0,.55);font:var(--f)/1.45 system-ui,sans-serif;overflow:hidden}
 #co-panel.open{display:flex}
 #co-panel *{box-sizing:border-box}
 #co-panel button,#co-panel input{font:inherit;color:#fff}
-#co-panel button{background:#374151;border:none;border-radius:4px;padding:0 10px;min-height:var(--b);cursor:pointer}
-#co-panel button:hover{background:#4b5563}
-#co-panel button.pri{background:#2563eb}#co-panel button.pri:hover{background:#1d4ed8}
+#co-panel button{background:#454547;border:none;border-radius:4px;padding:0 10px;min-height:var(--b);cursor:pointer}
+#co-panel button:hover{background:#59595b}
+#co-panel button.pri{background:#0a84ff}#co-panel button.pri:hover{background:#0a84ff}
 #co-panel button.dng{background:#7f1d1d}
-#co-panel input{background:#1f2937;border:1px solid #374151;border-radius:4px;padding:0 8px;min-height:var(--b);width:100%}
-#co-panel :focus-visible{outline:2px solid #3b82f6;outline-offset:1px}
-#co-head{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid #374151;font-weight:600}
+#co-panel input{background:#2c2c2e;border:1px solid #454547;border-radius:4px;padding:0 8px;min-height:var(--b);width:100%}
+#co-panel :focus-visible{outline:2px solid #0a84ff;outline-offset:1px}
+#co-head{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid #454547;font-weight:600}
 #co-head button{min-height:calc(24px*var(--bs,1));padding:0 8px}
 #co-body{padding:10px;overflow:auto;display:flex;flex-direction:column;gap:10px}
 .co-row{display:flex;gap:6px;align-items:center}
@@ -383,8 +383,8 @@
 .co-peer-i{display:flex;gap:6px;align-items:center;padding:2px 0}
 .co-dot{width:8px;height:8px;border-radius:50%;background:#34d399;flex:none}
 .co-feed{display:flex;flex-direction:column;gap:2px;max-height:38vh;overflow:auto}
-.co-op{padding:4px 6px;border-radius:4px;background:#1f2937}
-.co-op:hover{background:#273244}
+.co-op{padding:4px 6px;border-radius:4px;background:#2c2c2e}
+.co-op:hover{background:#373739}
 .co-op small{display:block;color:#9ca3af}
 .co-op .co-undo{display:none;margin-top:3px;min-height:calc(22px*var(--bs,1));font-size:.92em}
 .co-op:hover .co-undo,.co-op:focus-within .co-undo{display:inline-block}

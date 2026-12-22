@@ -1,10 +1,10 @@
 /* ==== Design tokens (single source of truth; mirrored 1:1 by the Figma variables of the "Tokens" collection) ====
    Direction: neutral cool-grey surfaces, 1px strict lines, 4/6px radii, ONE accent (blue), line icons, mono for numbers. */
 :root {
-    --bg-canvas: #0E1013; --bg-surface: #15181D; --bg-raised: #1C2026; --bg-hover: #242932; --bg-active: #2C323D; --bg-input: #101317;
-    --border-subtle: #242831; --border-default: #2F343F; --border-strong: #454B58;
-    --text-primary: #E7E9ED; --text-secondary: #A3A9B5; --text-tertiary: #6E7584; --text-disabled: #4A505C; --text-on-accent: #FFFFFF;
-    --accent: #2B7CE9; --accent-hover: #3B8DF5; --accent-text: #6AB0FF; --accent-muted: #14283F;
+    --bg-canvas: #111113; --bg-surface: #1a1a1c; --bg-raised: #222224; --bg-hover: #2c2c2e; --bg-active: #363638; --bg-input: #141416;
+    --border-subtle: #2b2b2d; --border-default: #38383a; --border-strong: #505052;
+    --text-primary: #E7E9ED; --text-secondary: #A3A9B5; --text-tertiary: #6E7584; --text-disabled: #555557; --text-on-accent: #FFFFFF;
+    --accent: #0a84ff; --accent-hover: #0a84ff; --accent-text: #6AB0FF; --accent-muted: #2a2a2c;
     --success: #3DBE7A; --danger: #E5534B; --danger-muted: #3A1D1F; --warning: #D9A441; --warning-muted: #3D3216;
     --radius-sm: 4px; --radius-md: 6px; --radius-lg: 10px;
     --font-ui: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -414,7 +414,7 @@
         }
 
         #quality-selector button {
-            background: rgba(21, 24, 29, 0.92);
+            background: rgba(26,26,28, 0.92);
             border: 1px solid var(--border-strong);
             color: #fff;
             padding: 3px 8px;
@@ -882,7 +882,7 @@
             width: var(--joy);
             height: var(--joy);
             border-radius: 50%;
-            background: rgba(21, 24, 29, 0.55);
+            background: rgba(26,26,28, 0.55);
             border: 1px solid var(--border-strong);
             position: absolute;
             left: 0;
@@ -895,7 +895,7 @@
             width: calc(var(--joy) * 0.41);
             height: calc(var(--joy) * 0.41);
             border-radius: 50%;
-            background: rgba(43, 124, 233, 0.85);
+            background: rgba(10,132,255, 0.85);
             border: 1px solid var(--accent-text);
             position: absolute;
             left: 50%;
@@ -917,7 +917,7 @@
         .pad-btn {
             width: clamp(40px, calc(var(--joy) * 0.4), 54px);
             height: clamp(40px, calc(var(--joy) * 0.4), 54px);
-            background: rgba(21, 24, 29, 0.85);
+            background: rgba(26,26,28, 0.85);
             border: 1px solid var(--border-strong);
             border-radius: var(--radius-md);
             color: #fff;
@@ -932,7 +932,7 @@
         }
 
         .pad-btn.active {
-            background: rgba(43, 124, 233, 0.7)
+            background: rgba(10,132,255, 0.7)
         }
 
 /* ============ GUI: text/button scale, dividers, sliders, input fields ============
@@ -1237,7 +1237,7 @@
     width: 56px;
     height: 56px;
     border-radius: 50%;
-    background: rgba(14, 16, 19, 0.8);
+    background: rgba(17,17,19, 0.8);
     border: 2px solid var(--text-secondary);
     display: flex;
     align-items: center;
@@ -1260,7 +1260,7 @@
     bottom: 0;
     width: 100%;
     height: 0%;
-    background: rgba(43, 124, 233, 0.45);
+    background: rgba(10,132,255, 0.45);
     transition: none;
     pointer-events: none;
 }
@@ -1271,7 +1271,7 @@
 }
 
 #proximity-prompt-text {
-    background: rgba(14, 16, 19, 0.8);
+    background: rgba(17,17,19, 0.8);
     border-radius: var(--radius-md);
     padding: 6px 12px;
     color: #fff;
@@ -1336,7 +1336,7 @@
     pointer-events: none;
     padding: 4px 10px;
     border-radius: var(--radius-md);
-    background: rgba(30, 58, 95, .95);
+    background: rgba(64,64,66, .95);
     border: 1px solid var(--accent-text);
     color: #fff;
     font-size: 13px;
@@ -1420,7 +1420,7 @@ body.tree-dragging, body.tree-dragging * { user-select: none !important; -webkit
 }
 
 #tf-bar button {
-    background: rgba(21, 24, 29, 0.92);
+    background: rgba(26,26,28, 0.92);
     border: 1px solid var(--border-strong);
     color: #fff;
     min-width: 30px;
@@ -1453,7 +1453,7 @@ body.tree-dragging, body.tree-dragging * { user-select: none !important; -webkit
     gap: 2px;
     font-size: 12px;
     color: #fff;
-    background: rgba(21, 24, 29, 0.92);
+    background: rgba(26,26,28, 0.92);
     border: 1px solid var(--border-strong);
     border-radius: 6px;
     padding: 0 4px;
@@ -1642,7 +1642,7 @@ body.m-ui.m-playing #m-out-toggle {
     padding: 0 12px;
     border-radius: 15px;
     border: 1px solid var(--border-strong);
-    background: rgba(21, 24, 29, .88);
+    background: rgba(26,26,28, .88);
     color: #fff;
     font-size: 13px
 }
@@ -1780,14 +1780,14 @@ button > .ic:not(:only-child), [data-i18n] > .ic:not(:only-child) { margin-right
 
 /* ---- viewport overlays: one segmented/floating-control look ---- */
 #tf-bar button, #tf-steps label, #quality-selector button {
-    background: rgba(21, 24, 29, .92); border: 1px solid var(--border-default); color: var(--text-primary);
+    background: rgba(26,26,28, .92); border: 1px solid var(--border-default); color: var(--text-primary);
     border-radius: var(--radius-md); backdrop-filter: none;
 }
 #tf-bar button:hover:not(:disabled), #quality-selector button:hover { background: var(--bg-hover); }
 #tf-bar button.active, #quality-selector button.active { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
 #fps-counter {
     font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary);
-    background: rgba(14, 16, 19, .82); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 3px 8px;
+    background: rgba(17,17,19, .82); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 3px 8px;
 }
 
 /* ---- dialogs ---- */
@@ -1874,11 +1874,11 @@ button > .ic + *, button > .ic + span { margin-left: .45em; }
 .resizer, .resizer-h { background: var(--border-subtle); }
 
 /* ---- viewport overlays: one segmented-control look ---- */
-#tf-bar button, #tf-steps label, #quality-selector button { background: rgba(21, 24, 29, .92); border: 1px solid var(--border-default);
+#tf-bar button, #tf-steps label, #quality-selector button { background: rgba(26,26,28, .92); border: 1px solid var(--border-default);
     color: var(--text-secondary); border-radius: var(--radius-md); }
 #tf-bar button:hover:not(:disabled), #quality-selector button:hover { color: var(--text-primary); border-color: var(--border-strong); }
 #tf-bar button.active, #quality-selector button.active { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
-#fps-counter { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); background: rgba(14, 16, 19, .82);
+#fps-counter { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); background: rgba(17,17,19, .82);
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 3px 8px; }
 
 /* ---- dialogs ---- */
@@ -1903,7 +1903,7 @@ body.m-ui #m-nav, body.m-ui.m-panels #m-subtabs { background: var(--bg-surface);
 #m-nav button, #m-subtabs button { color: var(--text-tertiary); font-weight: 500; letter-spacing: .01em; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 #m-nav button.active { color: var(--text-primary); background: transparent; border-top-color: var(--accent); }
 #m-subtabs button.active { color: var(--text-primary); border-bottom-color: var(--accent); }
-body.m-ui #tf-bar { gap: 0; background: rgba(21, 24, 29, .92); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 2px; width: max-content; }
+body.m-ui #tf-bar { gap: 0; background: rgba(26,26,28, .92); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 2px; width: max-content; }
 body.m-ui #tf-bar button { background: transparent; border-color: transparent; border-radius: var(--radius-sm); }
 body.m-ui #tf-bar button.active { background: var(--accent); }
 #search-box { padding-left: 30px; background-image: var(--ic-search); background-repeat: no-repeat; background-position: 9px center; background-size: 14px; }
@@ -1914,10 +1914,112 @@ body.m-ui #tf-bar button.active { background: var(--accent); }
 .notif .ic { vertical-align: -0.22em; margin-right: .35em; }
 
 /* Play: the stop button is a neutral control with a red glyph (a destructive action is shown by colour of the icon, not a red disc) */
-#play-stop-fab { background: rgba(21, 24, 29, .92); border: 1px solid var(--border-default); color: var(--danger); border-radius: var(--radius-md); box-shadow: none; }
+#play-stop-fab { background: rgba(26,26,28, .92); border: 1px solid var(--border-default); color: var(--danger); border-radius: var(--radius-md); box-shadow: none; }
 #play-stop-fab:hover { background: var(--bg-hover); }
 #play-stop-fab .ic { width: 1.3em; height: 1.3em; }
 /* the transform tools are one segmented control on desktop too */
-#tf-bar { gap: 0; background: rgba(21, 24, 29, .92); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 2px; width: max-content; }
+#tf-bar { gap: 0; background: rgba(26,26,28, .92); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 2px; width: max-content; }
 #tf-bar button { background: transparent; border-color: transparent; border-radius: var(--radius-sm); }
 #tf-bar button.active { background: var(--accent); }
+
+/* ==== macOS look: system font, graphite surfaces, soft radii, labelled toolbar ==== */
+:root {
+    --bg-canvas: #161617; --bg-surface: #232325; --bg-raised: #303033; --bg-hover: #3a3a3e; --bg-active: #48484d; --bg-input: #1b1b1d;
+    --border-subtle: #333336; --border-default: #3d3d41; --border-strong: #56565b;
+    --text-primary: #f5f5f7; --text-secondary: #c7c7cc; --text-tertiary: #98989d;
+    --accent: #0a84ff; --accent-hover: #0a84ff; --accent-text: #64b5ff; --accent-muted: #3a3a3c;
+    --success: #30d158; --danger: #ff453a; --danger-muted: #4a2220;
+    --radius-sm: 6px; --radius-md: 8px; --radius-lg: 14px;
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", Roboto, "Segoe UI", sans-serif;
+}
+button:focus-visible, select:focus-visible { outline: 3px solid rgba(10,132,255, .6); outline-offset: 1px; }
+#explorer-title, #output-header > span:first-child { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text-primary); }
+.tree-node { border-radius: 6px; margin: 0 6px; }
+.tree-node.selected { background: var(--accent); color: #fff; box-shadow: none; }
+#search-box { border-radius: 8px; }
+#search-box:focus, .prop-val:focus { box-shadow: 0 0 0 3px rgba(10,132,255, .4); }
+#tabs { gap: 2px; padding: 4px; }
+#tabs .tab { border: 0; border-radius: 6px; }
+#tabs .tab.active { background: var(--bg-active); }
+#modal-content, #file-menu { border-radius: 12px; box-shadow: 0 18px 50px rgba(0, 0, 0, .55); }
+
+/* desktop toolbar: icon above its name, like Finder or Pages */
+body:not(.m-ui) #toolbar-top { height: 58px; padding: 5px 10px; gap: 2px; background: #2c2c2e; border-bottom-color: #000; }
+body:not(.m-ui) #toolbar-top .sep { height: 34px; margin: 0 6px; }
+body:not(.m-ui) #toolbar-top button {
+    display: inline-flex; flex-direction: column; flex: none; align-items: center; justify-content: center; gap: 3px;
+    min-width: 54px; height: 46px; padding: 3px 7px; border-radius: 8px; font-size: 11px; line-height: 1.2;
+}
+body:not(.m-ui) #toolbar-top button > span { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+body:not(.m-ui) #toolbar-top button .ic { width: 19px; height: 19px; margin: 0; }
+body:not(.m-ui) #toolbar-top #play-btn { min-width: 68px; }
+
+/* ---- phone: labelled controls, menu as an iOS-like tile grid ---- */
+body.m-ui #fps-counter { display: none !important; }
+body.m-ui #toolbar-top > button[data-l]::after { content: attr(data-l); }
+body.m-ui #toolbar-top > button.m-keep { flex: none; border-radius: 10px; }
+body.m-ui #toolbar-top > #play-btn { margin-left: auto; min-width: 96px; justify-content: center; }
+body.m-ui.m-menu-open #toolbar-top { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+body.m-ui.m-menu-open #toolbar-top > button {
+    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; margin: 0; min-width: 0;
+    height: 66px; padding: 4px; font-size: 11px; line-height: 1.15; white-space: normal; text-align: center;
+    background: var(--bg-raised); border-radius: 14px;
+}
+body.m-ui.m-menu-open #toolbar-top > #play-btn { background: var(--accent); }
+body.m-ui.m-menu-open #toolbar-top > button span { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+body.m-ui.m-menu-open #toolbar-top > button .ic { width: 22px; height: 22px; margin: 0; }
+body.m-ui #tf-bar button[data-l] { display: inline-flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 52px; height: 48px; }
+body.m-ui #tf-bar button[data-l]::after { content: attr(data-l); font-size: 9px; line-height: 1; }
+body.m-ui #m-nav button { flex-direction: column; gap: 3px; font-size: 11px; }
+body.m-ui #m-nav button .ic { width: 22px; height: 22px; margin: 0; }
+body.m-ui #m-nav button.active { border-top-color: transparent; color: var(--accent); }
+
+/* ---- phone landscape: scene always visible, panels in a side drawer, menu in groups ---- */
+@media (orientation: landscape) and (max-height: 520px) {
+    body.m-ui { --m-bar-h: 42px; --m-nav-h: 0px; --drawer: 320px; }
+    body.m-ui #m-nav { top: 4px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); width: 230px; height: 34px; padding: 2px; z-index: 91;
+        background: var(--bg-input); border: 0; border-radius: 9px; }
+    body.m-ui #m-nav button { flex-direction: row; justify-content: center; gap: 5px; font-size: 12px; border: 0; border-radius: 7px; }
+    body.m-ui #m-nav button.active { background: var(--bg-active); color: #fff; }
+    body.m-ui #m-nav button .ic { width: 15px; height: 15px; }
+    body.m-ui.m-menu-open #m-nav, body.m-ui.m-playing #m-nav { display: none; }
+
+    body.m-ui.m-panels #viewport { visibility: visible; pointer-events: auto; right: var(--drawer); }
+    body.m-ui #explorer, body.m-ui #rightpanel { left: auto; width: var(--drawer) !important; border-left: 1px solid var(--border-default); }
+    body.m-ui.m-panels #m-subtabs { left: auto; width: var(--drawer); }
+    body.m-ui.m-panels #m-subtabs button { font-size: 11px; }
+    body.m-ui.m-panels #m-subtabs .ic { display: none; }
+    body.m-ui.m-panels.m-p-output #bottom-panel { left: auto; width: var(--drawer); }
+    body.m-ui.m-panels #quality-selector { display: none; }
+
+    body.m-ui #tf-bar { top: 6px; left: 8px; gap: 0; }
+    body.m-ui #tf-bar button[data-l] { min-width: 50px; height: 42px; }
+    body.m-ui #quality-selector { top: auto; bottom: 6px; right: 76px; }
+    body.m-ui button[style*="z-index:1000000"] { top: 52px !important; bottom: auto !important; left: 8px !important; right: auto !important; transform: scale(.7); }
+
+    body.m-ui.m-menu-open #toolbar-top { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 6px; max-height: 100dvh; }
+    body.m-ui.m-menu-open #toolbar-top > button { height: 58px; font-size: 10px; border-radius: 12px; }
+    body.m-ui.m-menu-open #toolbar-top > button .ic { width: 19px; height: 19px; }
+    body.m-ui.m-menu-open #toolbar-top > [data-g="1"] { order: 1; }
+    body.m-ui.m-menu-open #toolbar-top > [data-g="2"] { order: 2; }
+    body.m-ui.m-menu-open #toolbar-top > [data-g="3"] { order: 3; }
+    body.m-ui.m-menu-open #toolbar-top > [data-first] { grid-column-start: 1; }
+}
+
+/* ---- glass: only with body.glass (strong devices, or switched on by hand) ---- */
+body.glass #toolbar-top, body.glass #m-nav, body.glass #tf-bar, body.glass #quality-selector button,
+body.glass #explorer, body.glass #rightpanel, body.glass #m-subtabs, body.glass #modal-content, body.glass #file-menu {
+    background: rgba(40, 40, 44, .62) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+}
+body.glass #toolbar-top, body.glass #tf-bar, body.glass #modal-content, body.glass #file-menu { border-color: rgba(255, 255, 255, .18) !important; }
+body.glass #explorer-header, body.glass #output-header, body.glass .prop-header, body.glass #tabs { background: transparent; }
+/* the phone menu stays dense so its captions are readable over a bright scene */
+body.glass.m-menu-open #toolbar-top { background: rgba(32, 32, 36, .86) !important; }
+body.glass #quality-selector button.active { background: var(--accent) !important; }
+/* the scene runs under the drawer, so there is something to blur */
+@media (orientation: landscape) and (max-height: 520px) {
+    body.glass.m-ui.m-panels #viewport { right: 0; }
+    body.glass.m-ui.m-panels .pad-col { margin-right: var(--drawer); }
+    body.glass.m-ui #explorer *:not(input):not(.selected):not(.ic), body.glass.m-ui #explorer-header { background-color: transparent; }
+}

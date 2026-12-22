@@ -178,7 +178,7 @@
             '<select id="cl-cat" style="flex:0 0 auto;width:auto">' + CATS.map(c =>
                 '<option value="' + c + '"' + (c === TB.cat ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>' +
             '<input id="cl-q" placeholder="' + esc(T('tb_q')) + '" value="' + esc(TB.q) + '" style="flex:1;min-width:140px">' +
-            '<button id="cl-go" style="background:#2563eb">' + T('tb_go') + '</button></div>' +
+            '<button id="cl-go" style="background:#0a84ff">' + T('tb_go') + '</button></div>' +
             '<p id="cl-msg" style="min-height:1.2em;margin:6px 0;font-size:13px;color:#fca5a5"></p>' +
             '<div id="cl-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;max-height:50vh;overflow:auto"></div>' +
             '<div class="modal-row" style="margin-top:8px"><button id="cl-more" style="display:none">' + T('tb_more') + '</button>' +
@@ -189,8 +189,8 @@
         const i = itemInfo(it);
         if (!i.id) return '';
         const thumb = '/api/toolbox/thumb/' + encodeURIComponent(i.id);
-        return '<div class="cl-card" style="background:#1f2937;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px">' +
-            '<img src="' + thumb + '" alt="" data-nolog="1" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#111827">' +
+        return '<div class="cl-card" style="background:#2c2c2e;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px">' +
+            '<img src="' + thumb + '" alt="" data-nolog="1" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#1d1d1f">' +
             '<div class="cl-b"><div style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.name) + '">' + esc(i.name) + '</div>' +
             (TB.cat === 'Model'
                 ? '<button data-ins="' + esc(i.id) + '" style="background:#16a34a">' + T('tb_insert') + '</button>'
@@ -257,7 +257,7 @@
         const o = origin();
         return '<h3>' + T('ex_h') + '</h3>' +
             '<div class="modal-row" style="gap:6px"><input id="cx-uid" placeholder="' + esc(T('ex_uid')) + '" value="' + esc(o && o.universeId || '') + '" style="flex:1">' +
-            '<button id="cx-load" style="background:#2563eb">' + T('ex_load') + '</button></div>' +
+            '<button id="cx-load" style="background:#0a84ff">' + T('ex_load') + '</button></div>' +
             '<p id="cx-msg" style="min-height:1.2em;margin:6px 0;font-size:13px;color:#fca5a5"></p>' +
             '<div id="cx-form" style="display:none;flex-direction:column;gap:6px">' +
             '<label>' + T('ex_name') + '<input id="cx-name"></label>' +
@@ -267,7 +267,7 @@
             '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 12px">' + FLAGS.map(f =>
                 '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cx-' + f[0] + '" style="width:auto">' + T(f[1]) + '</label>').join('') + '</div>' +
             '<label>' + T('ex_ps') + '<input id="cx-ps" type="number" min="0"></label>' +
-            '<div class="modal-row"><button id="cx-apply" style="background:#2563eb">' + T('ex_apply') + '</button>' +
+            '<div class="modal-row"><button id="cx-apply" style="background:#0a84ff">' + T('ex_apply') + '</button>' +
             '<button id="cx-restart" style="background:#b45309">' + T('ex_restart') + '</button></div></div>' +
             '<div class="modal-row" style="margin-top:8px"><button id="cx-x">' + T('close') + '</button></div>' +
             '<p style="opacity:.7;font-size:12px;margin:6px 0 0">' + T('ex_hint') + '</p>';

@@ -999,12 +999,12 @@
         const s = document.createElement('style');
         s.id = 'rsw-plg-css';
         s.textContent =
-            '.rsw-plg-win{position:fixed;z-index:80;display:flex;flex-direction:column;background:var(--bg-surface,#1f2937);color:var(--text-primary,#e5e7eb);border:1px solid var(--border-strong,#4b5563);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.5);overflow:hidden}' +
-            '.rsw-plg-hd{display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:var(--bg-hover,#374151);cursor:move;touch-action:none;user-select:none;font-size:13px}' +
+            '.rsw-plg-win{position:fixed;z-index:80;display:flex;flex-direction:column;background:var(--bg-surface,#2c2c2e);color:var(--text-primary,#e5e7eb);border:1px solid var(--border-strong,#59595b);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.5);overflow:hidden}' +
+            '.rsw-plg-hd{display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:var(--bg-hover,#454547);cursor:move;touch-action:none;user-select:none;font-size:13px}' +
             '.rsw-plg-x{cursor:pointer;padding:0 4px}' +
             '.rsw-plg-body{flex:1;position:relative;overflow:hidden}' +
             '.rsw-plg-ovl{z-index:79;pointer-events:none}.rsw-plg-ovl *{pointer-events:none}.rsw-plg-ovl [data-i]{pointer-events:auto}' +
-            '#toolbar-top button.rsw-plg-btn.active{background:var(--accent-muted,#1d4ed8);color:var(--text-primary,#fff)}' +
+            '#toolbar-top button.rsw-plg-btn.active{background:var(--accent-muted,#0a84ff);color:var(--text-primary,#fff)}' +
             '#toolbar-top button.rsw-plg-btn:disabled{opacity:.4}' +
             '.rsw-plg-row{display:flex;align-items:center;gap:6px;margin:4px 0}.rsw-plg-row .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';
         document.head.appendChild(s);
@@ -2402,7 +2402,7 @@ end
         const list = r.plugins || [];
         showModal('<h3>' + T('h') + '</h3>' +
             '<div id="plg-list" style="max-height:50vh;overflow:auto">' + (list.length ? list.map(row).join('') : '<p style="opacity:.7">' + T('empty') + '</p>') + '</div>' +
-            '<div class="modal-row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><button id="plg-add" style="background:#2563eb">' + T('install') + '</button>' +
+            '<div class="modal-row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><button id="plg-add" style="background:#0a84ff">' + T('install') + '</button>' +
             '<button id="plg-ex">' + T('example') + '</button><button id="plg-x">' + T('close') + '</button></div>' +
             '<p style="opacity:.7;font-size:12px;margin:8px 0 0">' + T('hint') + '</p>');
         $('plg-x').onclick = closeModal;
