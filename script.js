@@ -3074,6 +3074,8 @@
         const _meshGeometryCache = {}; // meshId -> Promise<{geometry, size}|null>
 
         function _parseRobloxMeshV1(text) {
+            // v1.00 stores positions at twice the real size, v1.01 stores them as is
+            const scale = /^\s*version\s*1\.00/i.test(text) ? 0.5 : 1;
             // BUG that broke at least 514528468 (old
             const body = text.replace(/^\s*version[^\n]*\n?/i, '');
             const nums = body.match(/-?[\d.]+(?:[eE][-+]?\d+)?/g);
@@ -3089,7 +3091,7 @@
             let ci = 0, pi = 0, ni = 0, ui = 0;
             for (let f = 0; f < numFaces; f++) {
                 for (let v = 0; v < 3; v++) {
-                    positions[pi++] = coords[ci++]; positions[pi++] = coords[ci++]; positions[pi++] = coords[ci++];
+                    positions[pi++] = coords[ci++] * scale; positions[pi++] = coords[ci++] * scale; positions[pi++] = coords[ci++] * scale;
                     normals[ni++] = coords[ci++]; normals[ni++] = coords[ci++]; normals[ni++] = coords[ci++];
                     uvs[ui++] = coords[ci++]; uvs[ui++] = coords[ci++]; ci++; // the third number of the UV triple is unused. V is NO LONGER flipped — the flip was never confirmed on a real Roblox file (it was only checked against my own synthetic data), and on a real mesh the UV layout came out wrong precisely with it
                 }
@@ -3619,7 +3621,7 @@
                     const m = /version[ ]?([\d.]+)/i.exec(head);
                     const version = m ? m[1] : null;
                     let parsed = null;
-                    if (version === '1.00') {
+                    if (version === '1.00' || version === '1.01') {
                         parsed = _parseRobloxMeshV1(new TextDecoder('utf-8').decode(buf));
                     } else if (version === '2.00' || version === '3.00' || version === '4.00' || version === '4.01' || version === '5.00' || version === '6.00') {
                         // Text header "version X.XX\n" (or "\r\n")
