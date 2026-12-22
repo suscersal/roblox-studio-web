@@ -11526,42 +11526,67 @@ end
         // intersects the agent's body band [floor + 0.8, floor + height]. Boxes are inflated by the agent radius, 8-neighbour A*
         // with no corner cutting, then the result is string-pulled into a few corner points. boxes: [{x,y,z,hx,hy,hz,qx,qy,qz,qw}]
         // Returns a flat [x,z, x,z, ...] list of corner points (first = start, last = finish) or null (no path).
+        // Work buffers are allocated once and reused: a fresh Float32Array(90000)+arrays-of-pairs per call used to cost more in GC than the search.
+        const _gp = { cap: 0, blocked: null, g: null, from: null, seen: null, closed: null, hk: null, hv: null, stamp: 0 };
+        function _gpEnsure(n) {
+            if (_gp.cap >= n) return;
+            _gp.cap = n;
+            _gp.blocked = new Uint8Array(n); _gp.g = new Float32Array(n); _gp.from = new Int32Array(n);
+            _gp.seen = new Int32Array(n); _gp.closed = new Int32Array(n);
+            _gp.hk = new Float32Array(n * 6); _gp.hv = new Int32Array(n * 6); _gp.stamp = 0;
+        }
         function rswGridPath(boxes, sx, sz, fx, fz, floorY, height, radius, opts) {
-            // a maze needs detours far outside the start-finish rectangle: search narrow first (cheap), then wider
-            for (const pad of [30, 120, 300]) {
-                const p = rswGridPathIn(boxes, sx, sz, fx, fz, floorY, height, radius, Object.assign({}, opts, { pad }));
-                if (p) return p;
-            }
-            return null;
+            return rswGridPathIn(boxes, sx, sz, fx, fz, floorY, height, radius, opts || {});
         }
         function rswGridPathIn(boxes, sx, sz, fx, fz, floorY, height, radius, opts) {
             opts = opts || {};
-            const r = Math.max(0.3, Math.min(radius, opts.maxRadius || 1.6));
-            const pad = opts.pad || 30, maxCells = opts.maxCells || 90000, maxNodes = opts.maxNodes || 120000;
-            const x0 = Math.min(sx, fx) - pad, z0 = Math.min(sz, fz) - pad;
-            const x1 = Math.max(sx, fx) + pad, z1 = Math.max(sz, fz) + pad;
-            let cell = Math.max(1.0, opts.cell || 1.5);
+            // radius is capped: a 5.5-stud corridor minus 2*1.6 leaves ~2 cells and whether it stays open then depends on the grid alignment
+            const r = Math.max(0.3, Math.min(radius, opts.maxRadius || 1.25));
+            const maxCells = opts.maxCells || 200000, maxNodes = opts.maxNodes || 260000, reach = opts.reach || 300;
+            // The search area = start/finish padded, UNION the extent of the colliders in the agent's band around them: a maze path
+            // detours across the whole maze, far outside the start-finish rectangle (a fixed pad either missed those detours or blew up the cell count).
+            const yLo0 = floorY + 1.2, yHi0 = floorY + height;
+            let x0 = Math.min(sx, fx) - 40, z0 = Math.min(sz, fz) - 40, x1 = Math.max(sx, fx) + 40, z1 = Math.max(sz, fz) + 40;
+            const cx = (sx + fx) / 2, cz = (sz + fz) / 2, half = Math.hypot(sx - fx, sz - fz) / 2 + reach;
+            for (const b of boxes) {
+                if (b.y - b.hy > yHi0 || b.y + b.hy < yLo0) continue;
+                if (Math.abs(b.x - cx) > half || Math.abs(b.z - cz) > half) continue;
+                const e = Math.max(b.hx, b.hz) * 1.5;   // loose: also covers a rotated box
+                if (b.x - e < x0) x0 = b.x - e; if (b.x + e > x1) x1 = b.x + e;
+                if (b.z - e < z0) z0 = b.z - e; if (b.z + e > z1) z1 = b.z + e;
+            }
+            x0 -= 4; z0 -= 4; x1 += 4; z1 += 4;
+            let cell = Math.max(0.5, opts.cell || 1.0);
             while (Math.ceil((x1 - x0) / cell) * Math.ceil((z1 - z0) / cell) > maxCells) cell *= 1.15;   // huge region -> coarser grid
-            let W = Math.ceil((x1 - x0) / cell), H = Math.ceil((z1 - z0) / cell);
-            const blocked = new Uint8Array(W * H);
-            const yLo = floorY + 1.2, yHi = floorY + height, yMid = (yLo + yHi) / 2, yHalf = (yHi - yLo) / 2;
+            const W = Math.ceil((x1 - x0) / cell), H = Math.ceil((z1 - z0) / cell), N = W * H;
+            _gpEnsure(maxCells + 64);
+            const blocked = _gp.blocked; blocked.fill(0, 0, N);
+            const yLo = floorY + 1.2, yHi = floorY + height, yMid = (yLo + yHi) / 2, yHalf = (yHi - yLo) / 2;   // a step up to ~1 stud is walked over
             for (const b of boxes) {
                 const ext = Math.abs(b.hx) + Math.abs(b.hy) + Math.abs(b.hz);   // loose world AABB radius
                 if (b.y - ext > yHi || b.y + ext < yLo) continue;
                 if (b.x + ext < x0 || b.x - ext > x1 || b.z + ext < z0 || b.z - ext > z1) continue;
                 const qx = b.qx, qy = b.qy, qz = b.qz, qw = b.qw;
+                const axisAligned = Math.abs(qx) + Math.abs(qz) < 1e-6 && (Math.abs(qy) < 1e-6 || Math.abs(Math.abs(qy) - 0.70710678) < 1e-4 || Math.abs(Math.abs(qy) - 1) < 1e-6);
                 // rotation matrix of the INVERSE quaternion (world -> local)
                 const xx = qx * qx, yy = qy * qy, zz = qz * qz, xy = qx * qy, xz = qx * qz, yz = qy * qz, wx = qw * qx, wy = qw * qy, wz = qw * qz;
                 const m00 = 1 - 2 * (yy + zz), m01 = 2 * (xy + wz), m02 = 2 * (xz - wy);
                 const m10 = 2 * (xy - wz), m11 = 1 - 2 * (xx + zz), m12 = 2 * (yz + wx);
                 const m20 = 2 * (xz + wy), m21 = 2 * (yz - wx), m22 = 1 - 2 * (xx + yy);
-                const i0 = Math.max(0, Math.floor((b.x - ext - r - x0) / cell)), i1 = Math.min(W - 1, Math.floor((b.x + ext + r - x0) / cell));
-                const j0 = Math.max(0, Math.floor((b.z - ext - r - z0) / cell)), j1 = Math.min(H - 1, Math.floor((b.z + ext + r - z0) / cell));
+                // tight world extent of the box in X/Z (|R| * half extents) instead of the loose ext
+                const ex = Math.abs(m00) * b.hx + Math.abs(m10) * b.hy + Math.abs(m20) * b.hz;
+                const ez = Math.abs(m02) * b.hx + Math.abs(m12) * b.hy + Math.abs(m22) * b.hz;
+                const i0 = Math.max(0, Math.floor((b.x - ex - r - x0) / cell)), i1 = Math.min(W - 1, Math.floor((b.x + ex + r - x0) / cell));
+                const j0 = Math.max(0, Math.floor((b.z - ez - r - z0) / cell)), j1 = Math.min(H - 1, Math.floor((b.z + ez + r - z0) / cell));
+                if (axisAligned && Math.abs(m00) > 0.5) {   // the common case (shelves, walls): every cell in the extent is inside, no matrix per cell
+                    if (Math.abs(b.y - yMid) > b.hy + yHalf) continue;
+                    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) blocked[j * W + i] = 1;
+                    continue;
+                }
                 for (let j = j0; j <= j1; j++) {
                     const wz_ = z0 + (j + 0.5) * cell - b.z;
                     for (let i = i0; i <= i1; i++) {
                         const wx_ = x0 + (i + 0.5) * cell - b.x, wy_ = yMid - b.y;
-                        // local = R^-1 * (cell - box center): the inverse of a rotation matrix is its transpose
                         const lx = m00 * wx_ + m10 * wy_ + m20 * wz_;
                         const ly = m01 * wx_ + m11 * wy_ + m21 * wz_;
                         const lz = m02 * wx_ + m12 * wy_ + m22 * wz_;
@@ -11569,8 +11594,7 @@ end
                     }
                 }
             }
-            const cellOf = (x, z) => [Math.floor((x - x0) / cell), Math.floor((z - z0) / cell)];
-            const free = (i, j) => i >= 0 && j >= 0 && i < W && j < H && !blocked[j * W + i];
+            const free = (i, j) => i >= 0 && j >= 0 && i < W && j < H && blocked[j * W + i] === 0;
             const nearestFree = (i, j) => {
                 if (free(i, j)) return [i, j];
                 for (let rad = 1; rad <= 4; rad++) {
@@ -11583,30 +11607,38 @@ end
                 }
                 return null;
             };
-            const sc = cellOf(sx, sz), fc = cellOf(fx, fz);
-            const s = nearestFree(sc[0], sc[1]), f = nearestFree(fc[0], fc[1]);
+            const s = nearestFree(Math.floor((sx - x0) / cell), Math.floor((sz - z0) / cell));
+            const f = nearestFree(Math.floor((fx - x0) / cell), Math.floor((fz - z0) / cell));
             if (!s || !f) return null;
-            // A* with a binary heap
-            const N = W * H, g = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
-            const heap = []; const push = (id, fscore) => { heap.push([fscore, id]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
-            const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { let l = 2 * k + 1, rr = l + 1, m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (rr < heap.length && heap[rr][0] < heap[m][0]) m = rr; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
-            const sid = s[1] * W + s[0], fid = f[1] * W + f[0];
-            const hfn = (i, j) => { const dx = Math.abs(i - f[0]), dz = Math.abs(j - f[1]); return (dx + dz) + (1.41421356 - 2) * Math.min(dx, dz); };
-            g[sid] = 0; push(sid, hfn(s[0], s[1]));
+            // A*: typed-array binary heap, stamp-based visited marks (no clearing of big arrays)
+            const g = _gp.g, from = _gp.from, seen = _gp.seen, closed = _gp.closed, hk = _gp.hk, hv = _gp.hv;
+            const stamp = ++_gp.stamp;
+            let hn = 0;
+            const push = (id, key) => { let k = hn++; while (k > 0) { const p = (k - 1) >> 1; if (hk[p] <= key) break; hk[k] = hk[p]; hv[k] = hv[p]; k = p; } hk[k] = key; hv[k] = id; };
+            const pop = () => {
+                const top = hv[0], key = hk[--hn];
+                if (hn > 0) { const id = hv[hn]; let k = 0; for (;;) { let c = 2 * k + 1; if (c >= hn) break; if (c + 1 < hn && hk[c + 1] < hk[c]) c++; if (hk[c] >= key) break; hk[k] = hk[c]; hv[k] = hv[c]; k = c; } hk[k] = key; hv[k] = id; }
+                return top;
+            };
+            const sid = s[1] * W + s[0], fid = f[1] * W + f[0], fi0 = f[0], fj0 = f[1];
+            const hfn = (i, j) => { const dx = Math.abs(i - fi0), dz = Math.abs(j - fj0); return (dx + dz) + (1.41421356 - 2) * Math.min(dx, dz); };
+            g[sid] = 0; seen[sid] = stamp; from[sid] = -1; push(sid, hfn(s[0], s[1]));
             let nodes = 0, found = false;
             const DI = [1, -1, 0, 0, 1, 1, -1, -1], DJ = [0, 0, 1, -1, 1, -1, 1, -1];
-            while (heap.length && nodes++ < maxNodes) {
-                const [, id] = pop();
-                if (closed[id]) continue;
-                closed[id] = 1;
+            while (hn > 0 && nodes < maxNodes && hn < hk.length - 9) {
+                const id = pop();
+                if (closed[id] === stamp) continue;
+                closed[id] = stamp; nodes++;
                 if (id === fid) { found = true; break; }
-                const ci = id % W, cj = (id / W) | 0;
+                const ci = id % W, cj = (id / W) | 0, gc = g[id];
                 for (let k = 0; k < 8; k++) {
                     const ni = ci + DI[k], nj = cj + DJ[k];
-                    if (!free(ni, nj)) continue;
-                    if (k >= 4 && (!free(ci + DI[k], cj) || !free(ci, cj + DJ[k]))) continue;   // no corner cutting
-                    const nid = nj * W + ni, ng = g[id] + (k >= 4 ? 1.41421356 : 1);
-                    if (ng < g[nid]) { g[nid] = ng; from[nid] = id; push(nid, ng + hfn(ni, nj)); }
+                    if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
+                    const nid = nj * W + ni;
+                    if (blocked[nid] || closed[nid] === stamp) continue;
+                    if (k >= 4 && (blocked[cj * W + ni] || blocked[nj * W + ci])) continue;   // no corner cutting
+                    const ng = gc + (k >= 4 ? 1.41421356 : 1);
+                    if (seen[nid] !== stamp || ng < g[nid]) { seen[nid] = stamp; g[nid] = ng; from[nid] = id; push(nid, ng + hfn(ni, nj)); }
                 }
             }
             if (!found) return null;
@@ -11619,7 +11651,6 @@ end
                 for (let t = 0; t <= n; t++) {
                     const i = Math.round(a[0] + dx * t / (n || 1)), j = Math.round(a[1] + dz * t / (n || 1));
                     if (!free(i, j)) return false;
-                    // also the neighbours across the line: avoids slipping through diagonal gaps
                     const i2 = Math.floor(a[0] + 0.5 + dx * t / (n || 1)), j2 = Math.floor(a[1] + 0.5 + dz * t / (n || 1));
                     if (!free(i2, j2)) return false;
                 }

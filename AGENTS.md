@@ -137,7 +137,7 @@ For frontend changes, test in a browser: open a file, select an object, edit a p
 
 ## Studio reference
 
-`docs/studio-reference/` holds notes distilled from a real Roblox Studio install (class metadata, PlayerModule/CoreScripts map, ProximityPrompt behaviour from Studio's own tests). Use it as the ground truth when the emulator must match real Studio; regenerate `data/class-metadata.json` with `tools/extract_reflection_metadata.py`.
+`docs/studio-reference/` holds notes distilled from a real Roblox Studio install (class metadata, PlayerModule/CoreScripts map, ProximityPrompt behaviour from Studio's own tests). Use it as the ground truth when the emulator must match real Studio; regenerate `data/class-metadata.json` with `tools/extract_reflection_metadata.py`. `docs/studio-reference/publishing-api.md` documents `/api/publish` and the Roblox endpoints it calls; the full local HTTP API dump (`docs/api-dump.md` / `docs/api-dump.json`) is generated from `app.py` with `python3 tools/dump_api.py` — re-run it after adding or changing routes.
 
 
 ## Lighting / script-built parts / pathfinding (emulator notes)

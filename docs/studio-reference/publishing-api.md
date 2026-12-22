@@ -1,0 +1,273 @@
+# Publishing API — roblox-studio-web and Roblox
+
+How publishing works in this repository, which Roblox endpoints it calls, and what is known about the native
+Studio publish endpoints. Everything below was read from `app.py`, `rbxl_parser.py`, `cloud.js`, `script.js`
+and `docs/studio-reference/web-endpoints.md`.
+
+**Confidence:** the local endpoints and the Roblox calls made by this code are exact (from the source). The
+native Studio endpoints at the end are still strings from `RobloxStudioBeta.exe`; their HTTP methods, bodies
+and auth need a network capture of real Studio (Windows), which has not been done.
+
+## 1. Flow at a glance
+
+```
+Editor UI (script.js / cloud.js)
+        │  POST /api/publish  {universe_id, place_id, api_key?, version_type?}
+        ▼
+app.py: api_publish()
+        │  save_rbxl(parsed, tmp_path)       ← current scene, not the on-disk file
+        │
+        ├─ (A) API key + numeric Universe ID
+        │      POST https://apis.roblox.com/universes/v1/{universe}/places/{place}/versions?versionType=…
+        │      header x-api-key, body = raw .rbxl              → Open Cloud (official)
+        │
+        └─ (B) fallback, only Published and only with a .ROBLOSECURITY cookie
+               POST https://data.roblox.com/Data/Upload.ashx?assetid={place}
+               Cookie + X-CSRF-TOKEN, body = raw .rbxl (3 header/query variants, tried in order)
+                                                               → legacy session upload (unofficial)
+```
+
+The file written to disk by «Save» is **not** required: the current in-memory `state['parsed']` is serialized
+into a temporary `.rbxl` and deleted after the request.
+
+## 2. Local endpoint `POST /api/publish`
+
+**Request body (JSON):**
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `place_id` | string/number of digits | yes | Target place (asset) ID. Non-digits → 400. |
+| `universe_id` | string/number of digits | required with API key | Target experience (universe) ID. Needed for Open Cloud and for any `Saved` publish. May be omitted only for cookie fallback with `version_type=Published`. |
+| `api_key` | string | no | One-off Open Cloud API key. Body value wins over the saved key (`ROBLOX_API_KEY` env or `roblox_apikey.json`). Not persisted by this endpoint. |
+| `version_type` | `"Published"` or `"Saved"` | no (default `Published`) | Any other value is silently coerced to `Published`. `Saved` is API-key only. |
+
+**Validation (HTTP 400, `{"ok": false, "error": ...}`):**
+
+| Condition | Error (English UI) |
+|---|---|
+| No scene loaded | `No file loaded` |
+| `place_id` is not all digits | `Place ID must be a number` |
+| `api_key` present, `universe_id` not digits, and not (signed in + `Published`) | `Universe ID must be a number` |
+| Neither API key (body or saved) nor account cookie | `No API key and no account sign-in: enter a key in the window or set them up in «Account»` |
+| No API key and `version_type == "Saved"` | `Saved works only with an API key: publishing through a Roblox account sign-in always creates a new version` |
+
+(Server messages go through `_alang(ru, en)`, so the UI shows the Russian variant when Russian is selected.)
+
+**Responses (all upstream failures still return HTTP 200 from Flask):**
+
+| Case | Body |
+|---|---|
+| Open Cloud succeeded (`status == 200`) | `{"ok": true, "status": 200, "text": "<Roblox response text>", "via": "api-key"}` |
+| Key failed (or no key), no usable cookie fallback | `{"ok": false, "status": <upstream>, "text": "<Roblox response text>", "via": "api-key"|null, "hint": "<explanation>"}` |
+| Cookie fallback ran | `{"ok": <bool>, "status": <upstream>, "text": "<text>", "via": "cookie", "hint": "<hint or empty>"}` |
+| Exception (e.g. serialization error) | HTTP 500 `{"ok": false, "error": "..."}` |
+
+Notes on the cookie-fallback `text`: on success it is Roblox's response text. On failure it is assembled as
+`key: HTTP <n>; cookie <variant failures> | last: <last response text, 200 chars>` (the `key:` prefix is
+included only if an API-key attempt happened first).
+
+**Error hints** (`_publish_hint(status)`):
+
+| Status | Hint |
+|---|---|
+| 400 | Roblox rejected the file/request — details in the response text |
+| 401 | Key not accepted (invalid/revoked/expired); create a new one in Creator Dashboard → Open Cloud → API Keys |
+| 403 | Key lacks the `universe-places` system with `Write` for this experience, belongs to the wrong owner (group experience → group key), or IP allowlist blocks the request |
+| 404 | Wrong Universe ID / Place ID pair, or the place is not in that experience |
+| 429 | Publish limit is 10 requests/minute per key — wait a minute |
+| 5xx | Roblox-side error — retry later |
+
+**Who calls it:**
+
+- `script.js` → `doPub()`: the Publish modal (`Universe ID`, `Place ID`, API key, Published/Saved).
+- `cloud.js` → `quickSave()`: «☁💾» quick save sends `{universe_id, place_id, version_type: "Saved"}` with the
+  saved credentials; expects `via` = `api-key` | `cookie`.
+
+**Example:**
+
+```bash
+curl -s -X POST http://127.0.0.1:47182/api/publish \
+  -H 'Content-Type: application/json' \
+  -d '{"universe_id":"123456789","place_id":"987654321","version_type":"Published"}'
+```
+
+With no `api_key` the server uses the saved key (`ROBLOX_API_KEY` env or `roblox_apikey.json`) and then the
+saved `.ROBLOSECURITY` cookie if the key attempt fails and `version_type` is `Published`.
+
+## 3. Upstream: Roblox Open Cloud publish (official path)
+
+`rbxl_parser.py: publish_place()` — used when an API key is available and `universe_id` is numeric.
+
+```
+POST https://apis.roblox.com/universes/v1/{universeId}/places/{placeId}/versions?versionType={Published|Saved}
+x-api-key: <OPEN CLOUD API KEY>
+Content-Type: application/octet-stream
+
+<raw bytes of the .rbxl place file>
+```
+
+- Timeout: 300 s. Uses `requests` if installed, otherwise `urllib.request`.
+- `versionType`: `Published` (new version live for players) or `Saved` (cloud-only version, not rolled out;
+  opens in Studio, players do not see it). The clone defaults to `Published`.
+- The clone treats only `status == 200` as success and returns `(resp.status_code, resp.text)` unchanged —
+  the body is not parsed. Roblox normally answers `{"versionNumber": <n>}`, but the code only reads `text`.
+- **Key permissions:** Open Cloud API key created in Creator Dashboard → Open Cloud → API Keys, with the
+  `universe-places` API system and `Write` operation for this universe; the key must belong to the experience
+  owner (for group experiences — created for/owned by that group); respect the key's IP allowlist.
+- **Rate limit:** the hint in code says 10 publish requests per minute per key (HTTP 429 otherwise).
+- **Credential lookup:** `_roblox_api_key()` = `ROBLOX_API_KEY` env first, then `roblox_apikey.json`
+  (`{"api_key": "..."}`) in `RSW_DATA_DIR` (or next to `app.py`).
+
+Related Open Cloud endpoints used by the editor:
+
+| Purpose | Request |
+|---|---|
+| Key sanity check (`/api/roblox/api-key/validate`) | `GET https://apis.roblox.com/asset-delivery-api/v1/assetId/{assetId}` with `x-api-key`; 401/403 → invalid, anything else means the key authorized |
+| Download place/asset by key (`/api/open/place`) | `GET https://apis.roblox.com/asset-delivery-api/v1/assetId/{id}[/version/{v}]` with `x-api-key` → JSON `{location}` → plain `GET <location>` (temporary signed CDN URL) |
+| Restart servers (`/api/cloud/universe/<id>/restart`) | `POST https://apis.roblox.com/cloud/v2/universes/{id}:restartServers`, `x-api-key`, body `{}` — key only |
+| Experience settings (`/api/cloud/universe/<id>`) | `GET`/`PATCH https://apis.roblox.com/cloud/v2/universes/{id}` (PATCH with `?updateMask=field1,field2,...`); `x-api-key` |
+| Toolbox search/details | `GET https://apis.roblox.com/toolbox-service/v2/assets:search` (params `searchCategoryType`, `query`, `pageToken`, `maxPageSize`) and `GET .../toolbox-service/v2/assets/{id}` — permissions `creator-store-product:read`; download needs `legacy-asset:manage` |
+
+## 4. Upstream: legacy cookie publish (unofficial fallback)
+
+Used when `version_type == "Published"`, a `.ROBLOSECURITY` cookie is saved, and the API-key attempt did not
+return 200 (or no key/Universe ID was supplied).
+
+**Session & CSRF:**
+
+1. Cookie header: `.ROBLOSECURITY=...` from `roblox_auth.json` (`RSW_DATA_DIR` or next to `app.py`).
+2. CSRF token (`_oc_csrf_token`): `POST https://auth.roblox.com/v2/logout` with the cookie and empty body;
+   Roblox answers 403 with `x-csrf-token` in the response headers; the token is cached in memory.
+3. Every non-GET cookie request adds `X-CSRF-TOKEN`; if a write gets 403 with a new token, the helper updates
+   the cache and retries once.
+
+**Upload request:**
+
+```
+POST https://data.roblox.com/Data/Upload.ashx?assetid={placeId}[&type=Place&json=1]
+Cookie: .ROBLOSECURITY=...
+X-CSRF-TOKEN: <token>
+User-Agent: Roblox/WinInet
+Requester: Client
+Accept: application/json
+Accept-Encoding: identity
+Content-Type: <see variants>
+Content-Length: <size>
+
+<raw bytes of the .rbxl>
+```
+
+Three variants are tried in order until one returns 2xx (timeout 300 s each):
+
+| # | Query | `Content-Type` |
+|---|---|---|
+| 1 `octet` | `assetid={placeId}` | `application/octet-stream` |
+| 2 `xml` | `assetid={placeId}` | `application/xml` |
+| 3 `typed` | `assetid={placeId}&type=Place&json=1` | `application/octet-stream` |
+
+Limitations: only `Published` works (there is no `Saved`), Universe ID is not needed, and this is an
+unofficial/legacy endpoint that Roblox may change or remove (Roblox asks tools to move to Open Cloud).
+
+## 5. Credential endpoints
+
+| Endpoint | Method | Behavior |
+|---|---|---|
+| `/api/roblox/auth-status` | GET | `{"ok": true, "loggedIn": bool}` — whether `roblox_auth.json` has a cookie. |
+| `/api/roblox/cookie` | POST | Body `{cookie}`. **Localhost only** (`127.0.0.1`/`::1`). Accepts with or without `.ROBLOSECURITY=` prefix; requires length ≥ 100 and no spaces/semicolons/newlines. Writes `roblox_auth.json` (`0600`), then validates via `GET https://users.roblox.com/v1/users/authenticated`. Success: `{"ok": true, "name": ..., "userId": ...}`; failure restores the previous file and returns 400. The cookie is never returned. |
+| `/api/roblox/logout` | POST | Deletes `roblox_auth.json`, `{"ok": true}`. |
+| `/api/roblox/me` | GET | `GET https://users.roblox.com/v1/users/authenticated` with cookie; `{"ok": true, "loggedIn": true, "userId", "name", "displayName"}` or `loggedIn: false`. |
+| `/api/roblox/api-key` | GET | `{"ok": true, "hasKey": true, "source": "env"|"ui", "last4": "…"}` or `hasKey: false`. Key itself is never returned; env `ROBLOX_API_KEY` wins. |
+| `/api/roblox/api-key` | POST | Body `{api_key}` → writes `roblox_apikey.json`, `{"ok": true, "last4": "…"}` (no validation on save). |
+| `/api/roblox/api-key` | DELETE | Deletes `roblox_apikey.json`, `{"ok": true}`. |
+| `/api/roblox/api-key/validate` | POST | Body `{assetId?}` (digits extracted, default `1`) → `GET https://apis.roblox.com/asset-delivery-api/v1/assetId/{id}` with saved key. Returns `{"ok": true, "valid": true}` or `valid: false, reason: "unauthorized", status: 401|403`; non-auth HTTP errors (e.g. 404) still count as valid. |
+
+Storage files (in `RSW_DATA_DIR` or the `app.py` folder):
+
+- `roblox_auth.json` — `{"cookie": ".ROBLOSECURITY=..."}`
+- `roblox_apikey.json` — `{"api_key": "..."}` (overridden by env `ROBLOX_API_KEY`)
+
+## 6. Related place/experience endpoints
+
+| Local endpoint | Upstream Roblox request |
+|---|---|
+| `POST /api/open/place` `{place_id, version?, universe_id?, name?}` | 1) cookie: `GET https://assetdelivery.roblox.com/v1/asset/?id={placeId}[&version={v}]` (follows redirect to CDN); 2) fallback: `GET https://apis.roblox.com/asset-delivery-api/v1/assetId/{id}[/version/{v}]` with `x-api-key` → `{location}` → `GET <location>`. Universe ID fallback: `GET https://apis.roblox.com/universes/v1/places/{placeId}/universe` → `{"universeId": ...}`. |
+| `GET /api/roblox/experiences?archived=1` | Cookie only: `GET https://develop.roblox.com/v1/user/universes?isArchived=false&limit=50&sortOrder=Desc[&cursor=]` (up to 3 pages) plus groups: `GET https://groups.roblox.com/v2/users/{userId}/groups/roles`, then `GET https://develop.roblox.com/v1/groups/{groupId}/universes?isArchived=false&limit=50&sortOrder=Desc[&cursor=]` (up to 3 pages per group, up to 30 groups); icons via `GET https://thumbnails.roblox.com/v1/games/icons?universeIds=…&returnPolicy=PlaceHolder&size=256x256&format=Png&isCircular=false`. |
+| `GET /api/roblox/experience/places?universeId=&rootPlaceId=` | `GET https://develop.roblox.com/v1/universes/{universeId}/places?limit=100&sortOrder=Asc`. |
+| `GET /api/studio/games` | Local Studio config (`_studio_config`) or auto mode: group games of the signed-in account via `groups.roblox.com` + `develop.roblox.com/v1/groups/{id}/universes`; configured `groupId` uses `GET https://games.roblox.com/v2/groups/{groupId}/games?accessFilter=2&limit=50&sortOrder=Desc[&cursor=]`; icons via `thumbnails.roblox.com/v1/games/icons`. |
+| `GET/PATCH /api/cloud/universe/{universeId}` | Key: `GET/PATCH https://apis.roblox.com/cloud/v2/universes/{id}`; PATCH body fields from `_OC_UNIVERSE_FIELDS` (`displayName`, `description`, `visibility`, `voiceChatEnabled`, `desktopEnabled`, `mobileEnabled`, `tabletEnabled`, `consoleEnabled`, `vrEnabled`, `privateServerPriceRobux`) with `?updateMask=...`. Cookie fallback: `GET/PATCH https://develop.roblox.com/v1/universes/{id}/configuration` (`name`, `description`, `playableDevices`: `Computer`/`Phone`/`Tablet`/`Console`), `POST https://develop.roblox.com/v1/universes/{id}/activate` (PUBLIC) or `/deactivate` (PRIVATE); unsupported fields are returned in `data.skipped`. |
+| `POST /api/cloud/universe/{universeId}/restart` | `POST https://apis.roblox.com/cloud/v2/universes/{id}:restartServers` with `{}` (API key only). |
+| `GET /api/roblox/thumb?u=…` | Image proxy for `*.rbxcdn.com` URLs (SSRF-restricted to that host). |
+
+## 7. Native Studio publish endpoints (unverified — from exe strings)
+
+These were extracted from `RobloxStudioBeta.exe` strings and listed in
+[`web-endpoints.md`](web-endpoints.md). They prove an endpoint exists in that build; HTTP methods, payloads,
+auth headers and hosts (usually `apis.roblox.com` / `develop.roblox.com` / `data.roblox.com`) are **not**
+confirmed. Treat as leads for a future capture.
+
+**Publish / save check and universe metadata**
+
+- `universes/v1/universes/create`, `universes/v1/places/{id}/create`, `universes/v1/places/{id}/universe`
+- `universes/v1/places/{placeId}/publish-status` — response has `hasPublishedVersion` (Studio shows
+  «Publish latest version» when true; on failure treats the place as not published)
+- `v2/universes/canUserPublish` — response JSON `data` → `UniverseId`, `CanPublish`
+- `universes/v1/user/universes/{universeId}/places`,
+  `universes/v1/universes/{universeId}/places/{placeId}/remove-place`
+- `/universes/configure`, `v1/universes/%s/configuration`, `v2/universes/%s/configuration`,
+  `v1/universes/%s/activate`, `v1/universes/%s/deactivate`,
+  `v1/universes/{universeId}/activation-eligibility`, `v1/universes/{universeId}/permissions`
+- `/creator-queue-api/queue/v1/universes/{universeId}/publish`
+- `/places/%s/update`, `places/%s/settings`, `/v1/places/%s`
+- Legacy upload: `https://data.%1/Data/Upload.ashx?assetid=%2`, `/Data/NewAsset.ashx`
+- Internal names: `PublishMediator::savePlace`, `PublishToRobloxWithNotesAction`,
+  `SaveToRobloxWithNotesAction::saveVersionNotes`, `StudioPublishService`
+- Nearby fragments (association to a specific endpoint unverified): query templates
+  `universeId=%s&placeId=%s`, `placeId=%s`, `universeId={}&name={}`, `groupId={}`,
+  `AssetTypeId=21&TargetPlaceId=%s[&groupId=%s]`;
+  also `/studio-open-place/v1/openplace`, `/universes/removeplace`,
+  `/engine-api/v1/proxy/assets[/{}]`,
+  `/large-file-upload-service/get-upload-permission|complete-part-upload|complete-upload|abort-upload`,
+  `/build/upload`
+
+**Asset upload / versions**
+
+- `/ide/publish/UploadExistingAsset`, `uploadnewasset`, `UploadNewImage`, `UploadNewMesh`,
+  `UploadNewMeshPart`, `uploadnewanimation`, `UploadFromCloudEdit`
+- `/assets/user-auth/v1/assets:batchPublish`, `auth/v1/assets`, `auth/v1/assets:batchPublish`,
+  `auth/v1/assets/{assetId}/versions`, `.../versions/{versionId}:changeState`,
+  `auth/v1/assets:multipartUpload`, `...:multipartUploadChunkComplete`, `...:multipartUploadComplete`
+- `v1/assets/%lld/saved-versions`, `v1/assets/%lld/published-versions`,
+  `v1/assets/%lld/latest-saved-version`, `v1/assets/latest-versions`, `v2/assets/{}/versions`
+- `/publish/v1/Scripts`, `/publish/v1/Scripts/%lld`, `/data/upload/json`
+- `asset-permissions-api/v1/assets/...` (`check-permissions`, `check-actions`,
+  `permissions:batchRequestAccess`, `universes/{id}/permissions:copyInto`), `asset-quality-api/v1/...`
+
+**Team Create / version history**
+
+- `v1/universes/%lld/teamcreate`, `v1/universes/%lld/teamcreate/memberships`,
+  `v1/places/%s/teamcreate/active_session/members`, `v1/universes/multiget/teamcreate?{}`,
+  `v1/team-create`, `v1/teamtest/places/{:d}/runninggames`, `v2/teamtest/{:d}`, `v1/join-team-test`,
+  `cloud/v1/team-create-execution-internal/{gameId}/queued|{executionId}|{executionId}/ack`
+- `/universe-history/places/%lld/instances/%s/commits`,
+  `/universe-history/places/%lld/asset-mappings`
+
+**Other Studio endpoints in the exe strings**
+
+- `content-aliases-api/v1/universes/create-alias|update-alias|delete-alias|{}/aliases`
+- `cloud/v2/universes/{}/reviewable-content` (+ `:requestReview`, events `:lease`)
+- `/studio-user-settings/v1/user/studiodata/%s`, `/studio-user-data-api/plugin-metadata/batch`
+- `v2/client-version/{}`, `v2/client-version/{}/channel/{}`, `v2/ota-version/`
+- `cloud/v2/universes/{}:generateText`,
+  `cloud/v2/universes/{}/avatar-creation-tokens:batchGet`
+
+## 8. Gaps and how to close them
+
+- **Native Studio**: no HTTP verbs, request bodies, auth headers or Team Create protocol are known here.
+  Capturing one real publish from Windows Studio (mitmproxy/Fiddler + trusted MITM certificate, then
+  corrupting the capture to remove cookies/tokens) would settle the `Upload.ashx` vs newer
+  `developer-product`/publish endpoints, `publish-status`, `canUserPublish` and the `large-file-upload-service`
+  flow.
+- **Open Cloud responses**: the clone only reads the HTTP status and passes `text` through; parsing
+  `versionNumber` (or the operation/error body) could give the UI a real published version number.
+- **Client callers in the API dump**: [`docs/api-dump.md`](../api-dump.md) is generated by
+  `python3 tools/dump_api.py`; it lists all 101 route decorators and detected request fields.
