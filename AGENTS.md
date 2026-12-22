@@ -101,7 +101,7 @@ Do not hardcode writable data paths via `Path(__file__).parent`: on Android `__f
 7. **Icons.** `icons.txt` is executed via `exec` with empty `__builtins__`; keep it a plain Python dict, `CLASS_ICONS = {...}`, with no code.
 8. **Do not touch `content/` or `asset_cache/`** without a clear reason: they are resources and cache, not source code.
 9. **Do not commit junk:** `*.rej`, `*.patch`, `*.log`, `*.pyc`, keystore files (see `.gitignore`). The file `android/README-ANDROID.md.rej` in the repository is an accidental artifact and can be deleted.
-10. **License:** GPL-3.0. Do not paste in code with an incompatible license.
+10. **License:** AGPL-3.0. Do not paste in code with an incompatible license.
 
 ## Verifying changes
 

@@ -134,3 +134,10 @@ With file: `python3 app.py place.rbxl`
 
 
 Part of the code and the README were written by Claude Sonnet 4.6 (I’m not familiar with binary files, and I don’t have the time to write the README myself right now).
+
+## License / Лицензия
+
+Copyright (C) 2026 suscersal. [AGPL-3.0-only](LICENSE).
+Versions released earlier remain under GPL-3.0. Third-party files (`vendor/`, Roblox resources in `content/`, `asset_cache/`) are not covered and keep their owners’ terms.
+
+Ранее выпущенные версии остаются под GPL-3.0. Сторонние файлы (`vendor/`, ресурсы Roblox в `content/` и `asset_cache/`) под эту лицензию не попадают.
