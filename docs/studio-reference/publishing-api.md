@@ -65,12 +65,20 @@ into a temporary `.rbxl` and deleted after the request.
 | Exception (e.g. serialization error) | HTTP 500 `{"ok": false, "error": "..."}` |
 
 Notes on the cookie-fallback `text`: on success it is the final operation's asset JSON
-(`isPublished:true` for Published, `isPublished:false` for Saved). On failure it is assembled as
+(`isPublished:true` for Published, `isPublished:false` for Saved, or `isPublished:true` on the unchanged
+published revision for a byte-identical Saved). On failure it is assembled as
 `[key: HTTP <n>; ]cookie: HTTP <n>: <response text, 500 chars>` (the `key:` prefix is included only if an
 API-key attempt happened first). The cookie path treats success as the upload `PATCH` returning an
 operation ID **and** polling that operation to `done: true` with a `response` whose `assetId` matches the
-requested place **and** whose publication state matches the request (`isPublished` must not be `false` for
-Published, and must not be `true` for Saved); a redirect/HTTP 200 error body is never counted as success.
+requested place **and** whose publication state matches the request:
+
+- Published: `isPublished` must not be `false`.
+- Saved: `isPublished` must not be `true` **unless** the operation returned the same already-published
+  revision that `GET assets/user-auth/v1/assets/{placeId}` showed immediately before the upload. Roblox
+  treats a byte-identical Save as a no-op and returns the current published revision instead of creating a
+  new saved one.
+
+A redirect/HTTP 200 error body is never counted as success.
 
 **Error hints** (`_publish_hint(status)`):
 
@@ -179,6 +187,10 @@ Content-Type: application/octet-stream
 - The JSON part is compact and has no trailing newline beyond the multipart CRLF separator.
 - The `published` flag in the `request` part is `true` for `version_type == "Published"` and `false` for
   `Saved`; the rest of the multipart request is identical (Studio Ctrl+S sent `"published":false`).
+- Before a `Saved` upload the app sends `GET https://apis.roblox.com/assets/user-auth/v1/assets/{placeId}`
+  with the same cookie/headers to remember the current `revisionId` and `isPublished`. This distinguishes a
+  byte-identical Save that returns the already-published revision from an unwanted publication of new
+  content.
 - Timeout: 300 s for the upload, 30 s for each poll. The `Content-Type` header is computed from the boundary;
   urllib adds `Content-Length`.
 - Studio did not send an `Authorization` header on the `PATCH`; its captured `Cookie` + `X-CSRF-TOKEN`
@@ -219,7 +231,8 @@ Final response observed for Publish (for Saved, see below):
 ```
 
 - The app returns success only after `done: true` and a `response` with matching `assetId` and the requested
-  publication state (`isPublished != false` for Published, `isPublished != true` for Saved); missing
+  publication state: `isPublished != false` for Published; for Saved, `isPublished != true` unless it is the
+  same published `revisionId` that was current before the request (byte-identical no-op). Missing
   `operationId`, a non-JSON/error body, or an operation `error` is a failure. A publish with byte-identical
   content may return the current revision ID without adding a history entry (observed: revision stayed 4;
   a changed scene created revision 5).
@@ -229,6 +242,13 @@ Final response observed for Publish (for Saved, see below):
   (`isPublished:false`, `publishStatus:0`), while `history?isPublished=true` still had version 5 as the latest
   published version. Replaying `version_type:"Saved"` through `/api/publish` without a key or `universe_id`
   created revision 7 with `isPublished:false`, `via:"cookie"`; the published version remained 5.
+- Publishing that same content afterwards promoted revision 7 in place to `isPublished:true` (no new
+  revision). Calling `Saved` with the same bytes immediately after returned revision 7 with
+  `isPublished:true` again — no new version. The app now accepts this only when the pre-request `GET` showed
+  the same published revision. The same shape was observed on a group-owned place after a Publish: Save of
+  identical content returned the same published revision (`isPublished:true`), which the first strict check
+  wrongly reported as HTTP 502. A Saved operation that returns `isPublished:true` on a *different* revision
+  is still rejected with HTTP 502.
 - Studio's extra preflight/cleanup calls around Publish (`GET .../place-version-history-api/v1/{place}/history`,
   `GET .../publish-status`, `GET .../canUserPublish`, `PUT .../packages-api/v1/places/{place}/packages` with
   `{"assetIds":[]}`) are not needed by the app: the direct `PATCH` + poll succeeded against the test place.

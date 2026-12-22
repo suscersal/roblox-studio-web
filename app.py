@@ -5457,6 +5457,9 @@ def _cookie_publish_place(place_id, universe_id, rbxl, published=True):
     (request JSON + fileContent), then polls the returned operation until it is done.
     `published=False` is Studio's «Save» (request flag `published:false`, response `isPublished:false`);
     `published=True` is «Publish» (`published:true`, response `isPublished:true`).
+    Roblox answers a byte-identical Save with the existing published revision (`isPublished:true`) instead
+    of creating a new saved version, so Saved accepts `isPublished:true` only when the revision is the same
+    published revision the place had before this request (a no-op).
     Returns (ok, status, text). Success requires the final operation result to contain the place asset
     with the publication state matching the request."""
     url = f'https://apis.roblox.com/assets/user-auth/v1/assets/{place_id}'
@@ -5486,6 +5489,16 @@ def _cookie_publish_place(place_id, universe_id, rbxl, published=True):
     def as_text(d):
         return d if isinstance(d, str) else json.dumps(d, ensure_ascii=False)
 
+    poll_headers = {k: v for k, v in headers.items() if k != 'Content-Type'}
+    pre_revision, pre_published = '', False
+    if not published:
+        # Needed to tell a byte-identical Save (returns the already-published revision) from an unwanted
+        # publication of new content (isPublished:true on a different revision).
+        st0, pre = _oc_cookie_call('GET', url, headers=poll_headers, timeout=30)
+        if 200 <= st0 < 300 and isinstance(pre, dict):
+            pre_revision = str(pre.get('revisionId') or '')
+            pre_published = pre.get('isPublished') is True
+
     st, data = _oc_cookie_call('PATCH', url, raw=body, headers=headers, timeout=300)
     if not (200 <= st < 300):
         return False, st, as_text(data)
@@ -5494,7 +5507,6 @@ def _cookie_publish_place(place_id, universe_id, rbxl, published=True):
     op_id = str(data.get('operationId') or '').strip()
     if not op_id:
         return False, 502, 'Roblox did not return a publish operation: ' + as_text(data)
-    poll_headers = {k: v for k, v in headers.items() if k != 'Content-Type'}
     poll_url = f'https://apis.roblox.com/assets/user-auth/v1/operations/{op_id}'
     deadline = time.monotonic() + 180
     while True:
@@ -5512,7 +5524,10 @@ def _cookie_publish_place(place_id, universe_id, rbxl, published=True):
             if published and asset.get('isPublished') is False:
                 return False, 502, as_text(asset)
             if not published and asset.get('isPublished') is True:
-                return False, 502, as_text(asset)
+                same_published_rev = (pre_published and bool(pre_revision) and
+                                      str(asset.get('revisionId') or '') == pre_revision)
+                if not same_published_rev:
+                    return False, 502, as_text(asset)
             return True, 200, as_text(asset)
         if time.monotonic() >= deadline:
             return False, 504, f'Publish operation {op_id} did not finish in time: ' + as_text(data)
