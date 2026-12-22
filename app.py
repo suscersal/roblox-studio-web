@@ -5451,11 +5451,14 @@ def _resolve_place_universe(place_id):
         return ''
 
 
-def _cookie_publish_place(place_id, universe_id, rbxl):
-    """Publishes a place through the same session endpoint as Roblox Studio:
+def _cookie_publish_place(place_id, universe_id, rbxl, published=True):
+    """Publishes or saves a place through the same session endpoint as Roblox Studio:
     PATCH apis.roblox.com/assets/user-auth/v1/assets/{placeId} with multipart form data
     (request JSON + fileContent), then polls the returned operation until it is done.
-    Returns (ok, status, text). Success requires the final operation result to contain the place asset."""
+    `published=False` is Studio's «Save» (request flag `published:false`, response `isPublished:false`);
+    `published=True` is «Publish» (`published:true`, response `isPublished:true`).
+    Returns (ok, status, text). Success requires the final operation result to contain the place asset
+    with the publication state matching the request."""
     url = f'https://apis.roblox.com/assets/user-auth/v1/assets/{place_id}'
     headers = {
         'User-Agent': 'RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; RobloxDirectDownload)',
@@ -5469,7 +5472,7 @@ def _cookie_publish_place(place_id, universe_id, rbxl):
     if universe_id and universe_id.isdigit():
         headers['Roblox-Universe-Id'] = str(universe_id)
     req_json = json.dumps({'assetType': 'Place', 'assetId': int(place_id),
-                           'published': True, 'creationContext': {}}, separators=(',', ':'))
+                           'published': bool(published), 'creationContext': {}}, separators=(',', ':'))
     bd = _COOKIE_PUBLISH_BOUNDARY.encode('ascii')
     body = (b'--' + bd + b'\r\n'
             b'Content-Disposition: form-data; name="request"\r\n\r\n' +
@@ -5506,7 +5509,9 @@ def _cookie_publish_place(place_id, universe_id, rbxl):
             asset = data.get('response')
             if not isinstance(asset, dict) or str(asset.get('assetId')) != str(place_id):
                 return False, 502, 'Publish operation finished without the published place: ' + as_text(data)
-            if asset.get('isPublished') is False:
+            if published and asset.get('isPublished') is False:
+                return False, 502, as_text(asset)
+            if not published and asset.get('isPublished') is True:
                 return False, 502, as_text(asset)
             return True, 200, as_text(asset)
         if time.monotonic() >= deadline:
@@ -5519,11 +5524,12 @@ def api_publish():
     """Publishing to Roblox. Open Cloud first (POST universes/{id}/places/{id}/versions, an API key is needed),
     then the fallback through the account session (the same PATCH assets/user-auth/v1/assets/{placeId}
     multipart upload + operation polling that Roblox Studio uses). The cookie path is unofficial
-    (Roblox asks to move to Open Cloud), only for Published: it has no «Saved» (a version not rolled out
-    to players) and no Universe ID is needed (it is resolved for headers when omitted).
+    (Roblox asks to move to Open Cloud) and works for both Published (`published:true`) and Saved
+    (`published:false`, not rolled out to players); a Universe ID is not required from the caller
+    (it is resolved for headers when omitted).
     Previously the file lying on DISK (state['file_path']) was sent: edits not saved with the «Save» button
     didn't get into the publication, and for a new project without a file publishing didn't work at all. Now
-    the CURRENT scene is published: it is serialized into a temporary .rbxl (the local file is not touched)."""
+    the CURRENT scene is sent: it is serialized into a temporary .rbxl (the local file is not touched)."""
     parsed = state['parsed']
     if not parsed:
         return jsonify({'ok': False, 'error': _alang('Файл не загружен', 'No file loaded')}), 400
@@ -5537,12 +5543,10 @@ def api_publish():
     has_cookie = _roblox_cookie() is not None
     if not place_id.isdigit():
         return jsonify({'ok': False, 'error': _alang('Place ID должен быть числом', 'Place ID must be a number')}), 400
-    if api_key and not universe_id.isdigit() and not (has_cookie and version_type == 'Published'):
+    if api_key and not universe_id.isdigit() and not has_cookie:
         return jsonify({'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}), 400
     if not api_key and not has_cookie:
         return jsonify({'ok': False, 'error': _alang('Нет API-ключа и входа в аккаунт: введите ключ в окне или настройте их в «Аккаунт»', 'No API key and no account sign-in: enter a key in the window or set them up in «Account»')}), 400
-    if not api_key and version_type == 'Saved':
-        return jsonify({'ok': False, 'error': _alang('Saved работает только с API-ключом: через вход в аккаунт Roblox всегда публикует', 'Saved works only with an API key: publishing through a Roblox account sign-in always creates a new version')}), 400
     import tempfile
     fd, tmp_path = tempfile.mkstemp(suffix='.rbxl')
     os.close(fd)
@@ -5557,12 +5561,13 @@ def api_publish():
             key_note = f'key: HTTP {status}'
             key_hint = _publish_hint(status, text)
             print(f'[publish] key failed: HTTP {status}: {str(text)[:300]}')
-        # fallback path: no key or it wasn't accepted (any non-200) — Published only
-        if has_cookie and version_type == 'Published' and status != 200:
+        # fallback path: no key or it wasn't accepted (any non-200) — Published and Saved
+        if has_cookie and status != 200:
             with open(tmp_path, 'rb') as f:
                 raw = f.read()
             cookie_uid = universe_id if universe_id.isdigit() else _resolve_place_universe(place_id)
-            ok2, st2, text2 = _cookie_publish_place(place_id, cookie_uid, raw)
+            ok2, st2, text2 = _cookie_publish_place(place_id, cookie_uid, raw,
+                                                    published=(version_type == 'Published'))
             if not ok2:
                 parts = ([key_note] if key_note else []) + [f'cookie: HTTP {st2}']
                 text2 = '; '.join(parts) + ': ' + text2[:500]

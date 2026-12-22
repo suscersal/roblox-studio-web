@@ -22,9 +22,10 @@ app.py: api_publish()
         │      POST https://apis.roblox.com/universes/v1/{universe}/places/{place}/versions?versionType=…
         │      header x-api-key, body = raw .rbxl              → Open Cloud (official)
         │
-        └─ (B) fallback, only Published and only with a .ROBLOSECURITY cookie
+        └─ (B) fallback, with a .ROBLOSECURITY cookie (Published and Saved)
                PATCH https://apis.roblox.com/assets/user-auth/v1/assets/{place}
                Cookie + X-CSRF-TOKEN, multipart: request JSON + raw .rbxl
+               (`published:true` for Published, `false` for Saved)
                → {"operationId": ...} → poll GET .../operations/{id} until done
                                                                → Studio session asset service (unofficial)
 ```
@@ -39,9 +40,9 @@ into a temporary `.rbxl` and deleted after the request.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `place_id` | string/number of digits | yes | Target place (asset) ID. Non-digits → 400. |
-| `universe_id` | string/number of digits | required with API key | Target experience (universe) ID. Needed for Open Cloud and for any `Saved` publish. May be omitted only for cookie fallback with `version_type=Published`. |
+| `universe_id` | string/number of digits | required with API key | Target experience (universe) ID. Needed for Open Cloud. May be omitted for the cookie fallback with either `Published` or `Saved` (resolved automatically via `places/{placeId}/universe`). |
 | `api_key` | string | no | One-off Open Cloud API key. Body value wins over the saved key (`ROBLOX_API_KEY` env or `roblox_apikey.json`). Not persisted by this endpoint. |
-| `version_type` | `"Published"` or `"Saved"` | no (default `Published`) | Any other value is silently coerced to `Published`. `Saved` is API-key only. |
+| `version_type` | `"Published"` or `"Saved"` | no (default `Published`) | Any other value is silently coerced to `Published`. Both work with Open Cloud and with the cookie fallback (`Saved` creates a version not rolled out to players). |
 
 **Validation (HTTP 400, `{"ok": false, "error": ...}`):**
 
@@ -49,9 +50,8 @@ into a temporary `.rbxl` and deleted after the request.
 |---|---|
 | No scene loaded | `No file loaded` |
 | `place_id` is not all digits | `Place ID must be a number` |
-| `api_key` present, `universe_id` not digits, and not (signed in + `Published`) | `Universe ID must be a number` |
+| `api_key` present, `universe_id` not digits, and no saved cookie | `Universe ID must be a number` |
 | Neither API key (body or saved) nor account cookie | `No API key and no account sign-in: enter a key in the window or set them up in «Account»` |
-| No API key and `version_type == "Saved"` | `Saved works only with an API key: publishing through a Roblox account sign-in always creates a new version` |
 
 (Server messages go through `_alang(ru, en)`, so the UI shows the Russian variant when Russian is selected.)
 
@@ -64,11 +64,13 @@ into a temporary `.rbxl` and deleted after the request.
 | Cookie fallback ran | `{"ok": <bool>, "status": <upstream>, "text": "<text>", "via": "cookie", "hint": "<hint or empty>"}` |
 | Exception (e.g. serialization error) | HTTP 500 `{"ok": false, "error": "..."}` |
 
-Notes on the cookie-fallback `text`: on success it is the final operation's published-asset JSON. On
-failure it is assembled as `[key: HTTP <n>; ]cookie: HTTP <n>: <response text, 500 chars>` (the `key:`
-prefix is included only if an API-key attempt happened first). The cookie path treats success as the upload
-`PATCH` returning an operation ID **and** polling that operation to `done: true` with a `response` whose
-`assetId` matches the requested place; a redirect/HTTP 200 error body is never counted as success.
+Notes on the cookie-fallback `text`: on success it is the final operation's asset JSON
+(`isPublished:true` for Published, `isPublished:false` for Saved). On failure it is assembled as
+`[key: HTTP <n>; ]cookie: HTTP <n>: <response text, 500 chars>` (the `key:` prefix is included only if an
+API-key attempt happened first). The cookie path treats success as the upload `PATCH` returning an
+operation ID **and** polling that operation to `done: true` with a `response` whose `assetId` matches the
+requested place **and** whose publication state matches the request (`isPublished` must not be `false` for
+Published, and must not be `true` for Saved); a redirect/HTTP 200 error body is never counted as success.
 
 **Error hints** (`_publish_hint(status)`):
 
@@ -96,7 +98,8 @@ curl -s -X POST http://127.0.0.1:47182/api/publish \
 ```
 
 With no `api_key` the server uses the saved key (`ROBLOX_API_KEY` env or `roblox_apikey.json`) and then the
-saved `.ROBLOSECURITY` cookie if the key attempt fails and `version_type` is `Published`.
+saved `.ROBLOSECURITY` cookie if the key attempt fails (the cookie path supports both `Published` and
+`Saved`).
 
 ## 3. Upstream: Roblox Open Cloud publish (official path)
 
@@ -132,11 +135,11 @@ Related Open Cloud endpoints used by the editor:
 | Experience settings (`/api/cloud/universe/<id>`) | `GET`/`PATCH https://apis.roblox.com/cloud/v2/universes/{id}` (PATCH with `?updateMask=field1,field2,...`); `x-api-key` |
 | Toolbox search/details | `GET https://apis.roblox.com/toolbox-service/v2/assets:search` (params `searchCategoryType`, `query`, `pageToken`, `maxPageSize`) and `GET .../toolbox-service/v2/assets/{id}` — permissions `creator-store-product:read`; download needs `legacy-asset:manage` |
 
-## 4. Upstream: cookie publish (Studio session fallback, unofficial)
+## 4. Upstream: cookie publish/save (Studio session fallback, unofficial)
 
-Used when `version_type == "Published"`, a `.ROBLOSECURITY` cookie is saved, and the API-key attempt did
+Used for both `Published` and `Saved` when a `.ROBLOSECURITY` cookie is saved and the API-key attempt did
 not return 200 (or no key/Universe ID was supplied). This is the same session endpoint real Studio uses,
-captured from Studio `0.751.0.7511598` on 2026-12-22.
+captured from Studio `0.751.0.7511598` on 2026-12-22 (both Publish and Ctrl+S Save).
 
 **Session & CSRF:**
 
@@ -174,6 +177,8 @@ Content-Type: application/octet-stream
 ```
 
 - The JSON part is compact and has no trailing newline beyond the multipart CRLF separator.
+- The `published` flag in the `request` part is `true` for `version_type == "Published"` and `false` for
+  `Saved`; the rest of the multipart request is identical (Studio Ctrl+S sent `"published":false`).
 - Timeout: 300 s for the upload, 30 s for each poll. The `Content-Type` header is computed from the boundary;
   urllib adds `Content-Length`.
 - Studio did not send an `Authorization` header on the `PATCH`; its captured `Cookie` + `X-CSRF-TOKEN`
@@ -201,7 +206,7 @@ User-Agent: RobloxStudio/WinInet ...
 ```
 
 While running: `{"path": ..., "operationId": ..., "done": false}` (sometimes with `metadata.childOperations`).
-Final response observed:
+Final response observed for Publish (for Saved, see below):
 
 ```json
 {"path":"operations/<uuid>","operationId":"<uuid>",
@@ -213,10 +218,17 @@ Final response observed:
              "moderationResult":{"moderationState":"Approved"},"state":"Active","isPublished":true}}
 ```
 
-- The app returns success only after `done: true` and a `response` with matching `assetId` and
-  `isPublished != false`; missing `operationId`, a non-JSON/error body, or an operation `error` is a failure.
-  A publish with byte-identical content may return the current revision ID without adding a history entry
-  (observed: revision stayed 4; a changed scene created revision 5).
+- The app returns success only after `done: true` and a `response` with matching `assetId` and the requested
+  publication state (`isPublished != false` for Published, `isPublished != true` for Saved); missing
+  `operationId`, a non-JSON/error body, or an operation `error` is a failure. A publish with byte-identical
+  content may return the current revision ID without adding a history entry (observed: revision stayed 4;
+  a changed scene created revision 5).
+- Save capture (`Ctrl+S` in real Studio, 2026-12-22): the same `PATCH` with `"published":false` returned
+  `{"operationId":"...","done":false}`, and the following operation `GET` was already `done:true` with
+  `response.revisionId:"6"` and `response.isPublished:false`. Unfiltered `history` showed version 6
+  (`isPublished:false`, `publishStatus:0`), while `history?isPublished=true` still had version 5 as the latest
+  published version. Replaying `version_type:"Saved"` through `/api/publish` without a key or `universe_id`
+  created revision 7 with `isPublished:false`, `via:"cookie"`; the published version remained 5.
 - Studio's extra preflight/cleanup calls around Publish (`GET .../place-version-history-api/v1/{place}/history`,
   `GET .../publish-status`, `GET .../canUserPublish`, `PUT .../packages-api/v1/places/{place}/packages` with
   `{"assetIds":[]}`) are not needed by the app: the direct `PATCH` + poll succeeded against the test place.
@@ -224,7 +236,7 @@ Final response observed:
   `307 Temporary Redirect` to `https://www.roblox.com/request-error?code=404`, whose final HTTP 200 body
   `{"isValid":false,"data":null,"error":""}` used to fool the old fallback into reporting success. It is no
   longer used.
-- Limitations: only `Published` (no `Saved`), unofficial session API (Roblox asks tools to move to Open Cloud).
+- Supports `Published` and `Saved`. Version notes are not sent; it remains an unofficial session API (Roblox asks tools to move to Open Cloud).
 
 ## 5. Credential endpoints
 
@@ -292,7 +304,7 @@ were also seen in the same capture.
 
 - `/ide/publish/UploadExistingAsset`, `uploadnewasset`, `UploadNewImage`, `UploadNewMesh`,
   `UploadNewMeshPart`, `uploadnewanimation`, `UploadFromCloudEdit`
-- **`PATCH assets/user-auth/v1/assets/{assetId}`** (multipart publish; verified, section 4) and its
+- **`PATCH assets/user-auth/v1/assets/{assetId}`** (multipart publish/save; verified, section 4) and its
   `GET assets/user-auth/v1/operations/{operationId}` poll
 - `/assets/user-auth/v1/assets:batchPublish`, `auth/v1/assets`, `auth/v1/assets:batchPublish`,
   `auth/v1/assets/{assetId}/versions`, `.../versions/{versionId}:changeState`,
@@ -323,9 +335,10 @@ were also seen in the same capture.
 
 ## 8. Gaps and how to close them
 
-- **Native Studio**: the ordinary place publish and audience update are verified (sections 4 and 9).
-  Still uncaptured: Team Create protocol, new-experience creation, package sync semantics, error response
-  shapes, and the `large-file-upload-service` flow for large uploads.
+- **Native Studio**: the ordinary place publish, save (`Ctrl+S`), and audience update are verified
+  (sections 4 and 9). Still uncaptured: Team Create protocol, new-experience creation, publish-with-notes
+  flow, package sync semantics, error response shapes, and the `large-file-upload-service` flow for large
+  uploads.
 - **Open Cloud responses**: the clone only reads the HTTP status and passes `text` through; parsing
   `versionNumber` (or the operation/error body) could give the UI a real published version number.
 - **Client callers in the API dump**: [`docs/api-dump.md`](../api-dump.md) is generated by
@@ -356,6 +369,17 @@ and `PUT /packages-api/v1/places/114235216310700/packages` with `{"assetIds":[]}
 `PATCH` + operation poll through `_cookie_publish_place` from `/api/publish` created revision 5 on the test
 place (`publish-status` still `hasPublishedVersion:true`), and `GET /v1/universes/10792693791/configuration`
 still showed `privacyType:"Public"`, `isFriendsOnly:true`, `audiences:[1,3]`.
+
+**Captured save traffic.** Pressing Ctrl+S in the same real Studio session sent
+`PUT https://apis.roblox.com/packages-api/v1/places/114235216310700/packages` (`{"assetIds":[]}`) and then
+the same `PATCH https://apis.roblox.com/assets/user-auth/v1/assets/114235216310700` multipart request with
+`"published":false` instead of `true`. The `PATCH` returned an operation ID (`done:false`); the next
+`GET .../operations/{id}` returned `done:true` directly with `response.revisionId:"6"` and
+`response.isPublished:false`. `GET .../history?pageSize=2&isPublished=true` still listed version 5 as the
+latest published version, while unfiltered `history` listed version 6 with `isPublished:false`. Replaying
+`POST /api/publish {"place_id":"114235216310700","version_type":"Saved"}` with only the saved cookie (no
+API key, no `universe_id`) returned `ok:true`, `via:"cookie"`, `status:200`, `revisionId:"7"`,
+`isPublished:false`; the published history was unchanged (latest version 5).
 
 Studio's embedded WebView2 fails to start in this Wine setup (`CreateCoreWebView2EnvironmentWithOptions`),
 so audience changes were done in Creator Hub (`/dashboard/creations/experiences/{universeId}/manage-audience`).
