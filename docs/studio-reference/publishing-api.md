@@ -5,8 +5,9 @@ Studio publish endpoints. Everything below was read from `app.py`, `rbxl_parser.
 and `docs/studio-reference/web-endpoints.md`.
 
 **Confidence:** the local endpoints and the Roblox calls made by this code are exact (from the source). The
-native Studio endpoints at the end are still strings from `RobloxStudioBeta.exe`; their HTTP methods, bodies
-and auth need a network capture of real Studio (Windows), which has not been done.
+publish transaction used by native Studio (`0.751.0.7511598`) and the cookie flow in this app was captured
+from real Studio traffic through mitmproxy (2026-12-22); sections 4 and 9 give the exact HTTP structure.
+Other native Studio endpoints at the end are still only strings from `RobloxStudioBeta.exe` unless noted.
 
 ## 1. Flow at a glance
 
@@ -22,9 +23,10 @@ app.py: api_publish()
         │      header x-api-key, body = raw .rbxl              → Open Cloud (official)
         │
         └─ (B) fallback, only Published and only with a .ROBLOSECURITY cookie
-               POST https://data.roblox.com/Data/Upload.ashx?assetid={place}
-               Cookie + X-CSRF-TOKEN, body = raw .rbxl (3 header/query variants, tried in order)
-                                                               → legacy session upload (unofficial)
+               PATCH https://apis.roblox.com/assets/user-auth/v1/assets/{place}
+               Cookie + X-CSRF-TOKEN, multipart: request JSON + raw .rbxl
+               → {"operationId": ...} → poll GET .../operations/{id} until done
+                                                               → Studio session asset service (unofficial)
 ```
 
 The file written to disk by «Save» is **not** required: the current in-memory `state['parsed']` is serialized
@@ -62,9 +64,11 @@ into a temporary `.rbxl` and deleted after the request.
 | Cookie fallback ran | `{"ok": <bool>, "status": <upstream>, "text": "<text>", "via": "cookie", "hint": "<hint or empty>"}` |
 | Exception (e.g. serialization error) | HTTP 500 `{"ok": false, "error": "..."}` |
 
-Notes on the cookie-fallback `text`: on success it is Roblox's response text. On failure it is assembled as
-`key: HTTP <n>; cookie <variant failures> | last: <last response text, 200 chars>` (the `key:` prefix is
-included only if an API-key attempt happened first).
+Notes on the cookie-fallback `text`: on success it is the final operation's published-asset JSON. On
+failure it is assembled as `[key: HTTP <n>; ]cookie: HTTP <n>: <response text, 500 chars>` (the `key:`
+prefix is included only if an API-key attempt happened first). The cookie path treats success as the upload
+`PATCH` returning an operation ID **and** polling that operation to `done: true` with a `response` whose
+`assetId` matches the requested place; a redirect/HTTP 200 error body is never counted as success.
 
 **Error hints** (`_publish_hint(status)`):
 
@@ -128,10 +132,11 @@ Related Open Cloud endpoints used by the editor:
 | Experience settings (`/api/cloud/universe/<id>`) | `GET`/`PATCH https://apis.roblox.com/cloud/v2/universes/{id}` (PATCH with `?updateMask=field1,field2,...`); `x-api-key` |
 | Toolbox search/details | `GET https://apis.roblox.com/toolbox-service/v2/assets:search` (params `searchCategoryType`, `query`, `pageToken`, `maxPageSize`) and `GET .../toolbox-service/v2/assets/{id}` — permissions `creator-store-product:read`; download needs `legacy-asset:manage` |
 
-## 4. Upstream: legacy cookie publish (unofficial fallback)
+## 4. Upstream: cookie publish (Studio session fallback, unofficial)
 
-Used when `version_type == "Published"`, a `.ROBLOSECURITY` cookie is saved, and the API-key attempt did not
-return 200 (or no key/Universe ID was supplied).
+Used when `version_type == "Published"`, a `.ROBLOSECURITY` cookie is saved, and the API-key attempt did
+not return 200 (or no key/Universe ID was supplied). This is the same session endpoint real Studio uses,
+captured from Studio `0.751.0.7511598` on 2026-12-22.
 
 **Session & CSRF:**
 
@@ -141,32 +146,85 @@ return 200 (or no key/Universe ID was supplied).
 3. Every non-GET cookie request adds `X-CSRF-TOKEN`; if a write gets 403 with a new token, the helper updates
    the cache and retries once.
 
-**Upload request:**
+**Upload request (`_cookie_publish_place`):**
 
 ```
-POST https://data.roblox.com/Data/Upload.ashx?assetid={placeId}[&type=Place&json=1]
+PATCH https://apis.roblox.com/assets/user-auth/v1/assets/{placeId}
 Cookie: .ROBLOSECURITY=...
 X-CSRF-TOKEN: <token>
-User-Agent: Roblox/WinInet
+User-Agent: RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; RobloxDirectDownload)
+Accept: */*
+Cache-Control: no-cache
 Requester: Client
-Accept: application/json
-Accept-Encoding: identity
-Content-Type: <see variants>
-Content-Length: <size>
+PlayerCount: 0
+Roblox-Place-Id: {placeId}
+Roblox-Universe-Id: {universeId}          (resolved via apis.../places/{placeId}/universe if omitted)
+Content-Type: multipart/form-data; boundary=-------PublishServiceCreateAsset
 
-<raw bytes of the .rbxl>
+-------PublishServiceCreateAsset
+Content-Disposition: form-data; name="request"
+
+{"assetType":"Place","assetId":114235216310700,"published":true,"creationContext":{}}
+-------PublishServiceCreateAsset
+Content-Disposition: form-data; name="fileContent"; filename="contentToUpload"
+Content-Type: application/octet-stream
+
+<raw .rbxl bytes>
+-------PublishServiceCreateAsset--
 ```
 
-Three variants are tried in order until one returns 2xx (timeout 300 s each):
+- The JSON part is compact and has no trailing newline beyond the multipart CRLF separator.
+- Timeout: 300 s for the upload, 30 s for each poll. The `Content-Type` header is computed from the boundary;
+  urllib adds `Content-Length`.
+- Studio did not send an `Authorization` header on the `PATCH`; its captured `Cookie` + `X-CSRF-TOKEN`
+  were sufficient. (The operation polling `GET` in Studio had an extra `Authorization` header, but direct
+  replay with the cookie alone also succeeds.)
 
-| # | Query | `Content-Type` |
-|---|---|---|
-| 1 `octet` | `assetid={placeId}` | `application/octet-stream` |
-| 2 `xml` | `assetid={placeId}` | `application/xml` |
-| 3 `typed` | `assetid={placeId}&type=Place&json=1` | `application/octet-stream` |
+**Response and operation poll:**
 
-Limitations: only `Published` works (there is no `Saved`), Universe ID is not needed, and this is an
-unofficial/legacy endpoint that Roblox may change or remove (Roblox asks tools to move to Open Cloud).
+```
+HTTP 200
+{"path":"operations/<uuid>","operationId":"<uuid>","done":false}
+```
+
+Then poll (2 s interval, up to 180 s in the app):
+
+```
+GET https://apis.roblox.com/assets/user-auth/v1/operations/{operationId}
+Cookie: .ROBLOSECURITY=...
+Roblox-Place-Id: {placeId}
+Roblox-Universe-Id: {universeId}
+Requester: Client
+PlayerCount: 0
+Cache-Control: no-cache
+User-Agent: RobloxStudio/WinInet ...
+```
+
+While running: `{"path": ..., "operationId": ..., "done": false}` (sometimes with `metadata.childOperations`).
+Final response observed:
+
+```json
+{"path":"operations/<uuid>","operationId":"<uuid>",
+ "metadata":{"progress":1.0,"childOperations":["operations/<child-uuid>"],"nonBlockingErrors":[]},
+ "done":true,
+ "response":{"path":"assets/114235216310700","revisionId":"3",
+             "revisionCreateTime":"2026-12-22T12:07:29.360Z","assetId":"114235216310700",
+             "displayName":"...","assetType":"Place","creationContext":{"creator":{"userId":"..."}},
+             "moderationResult":{"moderationState":"Approved"},"state":"Active","isPublished":true}}
+```
+
+- The app returns success only after `done: true` and a `response` with matching `assetId` and
+  `isPublished != false`; missing `operationId`, a non-JSON/error body, or an operation `error` is a failure.
+  A publish with byte-identical content may return the current revision ID without adding a history entry
+  (observed: revision stayed 4; a changed scene created revision 5).
+- Studio's extra preflight/cleanup calls around Publish (`GET .../place-version-history-api/v1/{place}/history`,
+  `GET .../publish-status`, `GET .../canUserPublish`, `PUT .../packages-api/v1/places/{place}/packages` with
+  `{"assetIds":[]}`) are not needed by the app: the direct `PATCH` + poll succeeded against the test place.
+- **Old endpoint is dead:** `POST https://data.roblox.com/Data/Upload.ashx?assetid=...` returned
+  `307 Temporary Redirect` to `https://www.roblox.com/request-error?code=404`, whose final HTTP 200 body
+  `{"isValid":false,"data":null,"error":""}` used to fool the old fallback into reporting success. It is no
+  longer used.
+- Limitations: only `Published` (no `Saved`), unofficial session API (Roblox asks tools to move to Open Cloud).
 
 ## 5. Credential endpoints
 
@@ -198,12 +256,13 @@ Storage files (in `RSW_DATA_DIR` or the `app.py` folder):
 | `POST /api/cloud/universe/{universeId}/restart` | `POST https://apis.roblox.com/cloud/v2/universes/{id}:restartServers` with `{}` (API key only). |
 | `GET /api/roblox/thumb?u=…` | Image proxy for `*.rbxcdn.com` URLs (SSRF-restricted to that host). |
 
-## 7. Native Studio publish endpoints (unverified — from exe strings)
+## 7. Native Studio publish endpoints (captured + exe strings)
 
 These were extracted from `RobloxStudioBeta.exe` strings and listed in
-[`web-endpoints.md`](web-endpoints.md). They prove an endpoint exists in that build; HTTP methods, payloads,
-auth headers and hosts (usually `apis.roblox.com` / `develop.roblox.com` / `data.roblox.com`) are **not**
-confirmed. Treat as leads for a future capture.
+[`web-endpoints.md`](web-endpoints.md). They prove an endpoint exists in that build; most still have no
+captured method/body. The actual place publish (`PATCH assets/user-auth/v1/assets/{placeId}` + operation
+poll) is verified in section 4; `publish-status`, `canUserPublish`, the history GET and the packages PUT
+were also seen in the same capture.
 
 **Publish / save check and universe metadata**
 
@@ -233,6 +292,8 @@ confirmed. Treat as leads for a future capture.
 
 - `/ide/publish/UploadExistingAsset`, `uploadnewasset`, `UploadNewImage`, `UploadNewMesh`,
   `UploadNewMeshPart`, `uploadnewanimation`, `UploadFromCloudEdit`
+- **`PATCH assets/user-auth/v1/assets/{assetId}`** (multipart publish; verified, section 4) and its
+  `GET assets/user-auth/v1/operations/{operationId}` poll
 - `/assets/user-auth/v1/assets:batchPublish`, `auth/v1/assets`, `auth/v1/assets:batchPublish`,
   `auth/v1/assets/{assetId}/versions`, `.../versions/{versionId}:changeState`,
   `auth/v1/assets:multipartUpload`, `...:multipartUploadChunkComplete`, `...:multipartUploadComplete`
@@ -262,12 +323,57 @@ confirmed. Treat as leads for a future capture.
 
 ## 8. Gaps and how to close them
 
-- **Native Studio**: no HTTP verbs, request bodies, auth headers or Team Create protocol are known here.
-  Capturing one real publish from Windows Studio (mitmproxy/Fiddler + trusted MITM certificate, then
-  corrupting the capture to remove cookies/tokens) would settle the `Upload.ashx` vs newer
-  `developer-product`/publish endpoints, `publish-status`, `canUserPublish` and the `large-file-upload-service`
-  flow.
+- **Native Studio**: the ordinary place publish and audience update are verified (sections 4 and 9).
+  Still uncaptured: Team Create protocol, new-experience creation, package sync semantics, error response
+  shapes, and the `large-file-upload-service` flow for large uploads.
 - **Open Cloud responses**: the clone only reads the HTTP status and passes `text` through; parsing
   `versionNumber` (or the operation/error body) could give the UI a real published version number.
 - **Client callers in the API dump**: [`docs/api-dump.md`](../api-dump.md) is generated by
   `python3 tools/dump_api.py`; it lists all 101 route decorators and detected request fields.
+
+## 9. Real Studio publish and Creator Hub audience settings (verified 2026-12-22)
+
+Real Studio (`0.751.0.7511598`, Windows build under Wine) published a new test experience through
+File → Publish As → Create new experience (Team Create off, Data Sharing off). Studio created place
+`114235216310700` and universe `10792693791`, logged `Publish succeeded for placeId 0`, and
+`GET https://apis.roblox.com/universes/v1/places/114235216310700/publish-status` returned
+`{"hasPublishedVersion":true}`. The new universe started with `privacyType:"Private"`, `audiences:[1]`.
+
+**Captured publish traffic.** The `PATCH https://apis.roblox.com/assets/user-auth/v1/assets/114235216310700`
+multipart request (boundary `-------PublishServiceCreateAsset`; `request` part
+`{"assetType":"Place","assetId":114235216310700,"published":true,"creationContext":{}}`, `fileContent` part
+`filename="contentToUpload"` with `Content-Type: application/octet-stream`; headers `Roblox-Place-Id`,
+`Roblox-Universe-Id`, `Requester: Client`, `PlayerCount: 0`, `Cache-Control: no-cache`,
+`User-Agent: RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; RobloxDirectDownload)`) returned
+`{"path":"operations/70736601-7370-418a-8168-90b23d17971a","operationId":"70736601-7370-418a-8168-90b23d17971a","done":false}`.
+Two `GET https://apis.roblox.com/assets/user-auth/v1/operations/{id}` polls (~1.2 s apart) returned
+`done:false`, then `done:true` with `metadata.childOperations` and `response.revisionId:"3"`,
+`response.isPublished:true`. The exact body/headers and replay notes are in section 4. Surrounding Studio
+calls were `GET /v2/universes/canUserPublish?universeIds=10792693791`,
+`GET /place-version-history-api/v1/114235216310700/history?pageSize=1&isPublished=true`,
+`GET /v1/universes/10792693791/configuration`, `GET /v1/universes/10792693791/activation-eligibility`,
+and `PUT /packages-api/v1/places/114235216310700/packages` with `{"assetIds":[]}`. Replaying only the
+`PATCH` + operation poll through `_cookie_publish_place` from `/api/publish` created revision 5 on the test
+place (`publish-status` still `hasPublishedVersion:true`), and `GET /v1/universes/10792693791/configuration`
+still showed `privacyType:"Public"`, `isFriendsOnly:true`, `audiences:[1,3]`.
+
+Studio's embedded WebView2 fails to start in this Wine setup (`CreateCoreWebView2EnvironmentWithOptions`),
+so audience changes were done in Creator Hub (`/dashboard/creations/experiences/{universeId}/manage-audience`).
+Creator Hub's Manage access dialog maps its choices to the `audiences` field of the universe configuration
+(`GET https://develop.roblox.com/v1/universes/{universeId}/configuration`; Creator Hub sends
+`PATCH https://develop.roblox.com/v2/universes/{universeId}/configuration` with the browser session and CSRF
+token, then `POST https://develop.roblox.com/v1/universes/{universeId}/activate` unless the audience is
+Playtest-only):
+
+| Dialog selection | `audiences` | Observed config |
+|---|---|---|
+| Playtest, unrestricted off | `[1]` (Editors) | `privacyType:"Private"` |
+| Playtest, unrestricted on | `[1,2]` (Editors, PlayTesters) | — |
+| Public + "Limit to: Playtesters and friends" | `[1,3]` (Editors, Friends) | `isFriendsOnly:true`, `audience-reach:"Ages16PlusAndTrustedFriends"` |
+| Public, no limit | `[1,4]` (Editors, Public) | — |
+
+Audience enum: `Editors=1`, `PlayTesters=2`, `Friends=3`, `Public=4`. While the new experience was both
+private and unrated, Creator Hub hid Manage access and direct configuration PATCH/activate attempts returned
+403. Filling Game details and completing the Content rating questionnaires (`/content-rating`, Minimal rating)
+made `contentMaturity.isUnrated:false`, exposed Manage access, and the Public + friends restriction above
+saved successfully. Direct Python replays of the PATCH were not verified after that point; the UI flow was.

@@ -5438,12 +5438,89 @@ def _publish_hint(status, text=''):
     return ''
 
 
+_COOKIE_PUBLISH_BOUNDARY = '-------PublishServiceCreateAsset'
+
+
+def _resolve_place_universe(place_id):
+    """Place ID -> Universe ID (public endpoint, used for Roblox-* headers when the caller left it blank)."""
+    try:
+        d = _rbx_get_json(f'https://apis.roblox.com/universes/v1/places/{place_id}/universe')
+        uid = str(d.get('universeId') or '') if isinstance(d, dict) else ''
+        return uid if uid.isdigit() else ''
+    except Exception:
+        return ''
+
+
+def _cookie_publish_place(place_id, universe_id, rbxl):
+    """Publishes a place through the same session endpoint as Roblox Studio:
+    PATCH apis.roblox.com/assets/user-auth/v1/assets/{placeId} with multipart form data
+    (request JSON + fileContent), then polls the returned operation until it is done.
+    Returns (ok, status, text). Success requires the final operation result to contain the place asset."""
+    url = f'https://apis.roblox.com/assets/user-auth/v1/assets/{place_id}'
+    headers = {
+        'User-Agent': 'RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; RobloxDirectDownload)',
+        'Accept': '*/*',
+        'Cache-Control': 'no-cache',
+        'Requester': 'Client',
+        'PlayerCount': '0',
+        'Content-Type': f'multipart/form-data; boundary={_COOKIE_PUBLISH_BOUNDARY}',
+        'Roblox-Place-Id': str(place_id),
+    }
+    if universe_id and universe_id.isdigit():
+        headers['Roblox-Universe-Id'] = str(universe_id)
+    req_json = json.dumps({'assetType': 'Place', 'assetId': int(place_id),
+                           'published': True, 'creationContext': {}}, separators=(',', ':'))
+    bd = _COOKIE_PUBLISH_BOUNDARY.encode('ascii')
+    body = (b'--' + bd + b'\r\n'
+            b'Content-Disposition: form-data; name="request"\r\n\r\n' +
+            req_json.encode('utf-8') + b'\r\n'
+            b'--' + bd + b'\r\n'
+            b'Content-Disposition: form-data; name="fileContent"; filename="contentToUpload"\r\n'
+            b'Content-Type: application/octet-stream\r\n\r\n' +
+            rbxl + b'\r\n'
+            b'--' + bd + b'--\r\n')
+
+    def as_text(d):
+        return d if isinstance(d, str) else json.dumps(d, ensure_ascii=False)
+
+    st, data = _oc_cookie_call('PATCH', url, raw=body, headers=headers, timeout=300)
+    if not (200 <= st < 300):
+        return False, st, as_text(data)
+    if not isinstance(data, dict):
+        return False, st, as_text(data)
+    op_id = str(data.get('operationId') or '').strip()
+    if not op_id:
+        return False, 502, 'Roblox did not return a publish operation: ' + as_text(data)
+    poll_headers = {k: v for k, v in headers.items() if k != 'Content-Type'}
+    poll_url = f'https://apis.roblox.com/assets/user-auth/v1/operations/{op_id}'
+    deadline = time.monotonic() + 180
+    while True:
+        st, data = _oc_cookie_call('GET', poll_url, headers=poll_headers, timeout=30)
+        if not (200 <= st < 300):
+            return False, st, as_text(data)
+        if not isinstance(data, dict):
+            return False, 502, as_text(data)
+        if data.get('done'):
+            if data.get('error'):
+                return False, 400, as_text(data['error'])
+            asset = data.get('response')
+            if not isinstance(asset, dict) or str(asset.get('assetId')) != str(place_id):
+                return False, 502, 'Publish operation finished without the published place: ' + as_text(data)
+            if asset.get('isPublished') is False:
+                return False, 502, as_text(asset)
+            return True, 200, as_text(asset)
+        if time.monotonic() >= deadline:
+            return False, 504, f'Publish operation {op_id} did not finish in time: ' + as_text(data)
+        time.sleep(2)
+
+
 @flask_app.route('/api/publish', methods=['POST'])
 def api_publish():
     """Publishing to Roblox. Open Cloud first (POST universes/{id}/places/{id}/versions, an API key is needed),
-    then the fallback through the account session (POST data.roblox.com/Data/Upload.ashx?assetid=<Place ID>,
-    as Rojo and others do). The cookie path is unofficial (Roblox asks to move to Open Cloud), only
-    for Published: it has no «Saved» (a version not rolled out to players) and no Universe ID is needed.
+    then the fallback through the account session (the same PATCH assets/user-auth/v1/assets/{placeId}
+    multipart upload + operation polling that Roblox Studio uses). The cookie path is unofficial
+    (Roblox asks to move to Open Cloud), only for Published: it has no «Saved» (a version not rolled out
+    to players) and no Universe ID is needed (it is resolved for headers when omitted).
     Previously the file lying on DISK (state['file_path']) was sent: edits not saved with the «Save» button
     didn't get into the publication, and for a new project without a file publishing didn't work at all. Now
     the CURRENT scene is published: it is serialized into a temporary .rbxl (the local file is not touched)."""
@@ -5484,28 +5561,14 @@ def api_publish():
         if has_cookie and version_type == 'Published' and status != 200:
             with open(tmp_path, 'rb') as f:
                 raw = f.read()
-            # The legacy upload endpoint is picky: try a few known header/query variants and report each result
-            base_h = {'User-Agent': 'Roblox/WinInet', 'Requester': 'Client', 'Accept': 'application/json'}
-            variants = [
-                ('octet', {'assetid': place_id}, 'application/octet-stream'),
-                ('xml', {'assetid': place_id}, 'application/xml'),
-                ('typed', {'assetid': place_id, 'type': 'Place', 'json': '1'}, 'application/octet-stream'),
-            ]
-            tried, st2, text2 = [], None, ''
-            for vname, vquery, vctype in variants:
-                st2, d2 = _oc_cookie_call('POST', 'https://data.roblox.com/Data/Upload.ashx',
-                                          query=vquery, raw=raw, timeout=300,
-                                          headers=dict(base_h, **{'Content-Type': vctype}))
-                text2 = d2 if isinstance(d2, str) else json.dumps(d2, ensure_ascii=False)
-                if 200 <= st2 < 300:
-                    break
-                tried.append(f'{vname}: HTTP {st2}')
-                print(f'[publish] cookie variant {vname} failed: HTTP {st2}: {text2[:300]}')
-            if not (200 <= st2 < 300):
-                parts = ([key_note] if key_note else []) + ['cookie ' + ', '.join(tried)]
-                text2 = '; '.join(parts) + ' | last: ' + text2[:200]
-            return jsonify({'ok': 200 <= st2 < 300, 'status': st2, 'text': text2, 'via': 'cookie',
-                            'hint': '' if 200 <= st2 < 300 else (key_hint or _publish_hint(st2))})
+            cookie_uid = universe_id if universe_id.isdigit() else _resolve_place_universe(place_id)
+            ok2, st2, text2 = _cookie_publish_place(place_id, cookie_uid, raw)
+            if not ok2:
+                parts = ([key_note] if key_note else []) + [f'cookie: HTTP {st2}']
+                text2 = '; '.join(parts) + ': ' + text2[:500]
+                print(f'[publish] cookie upload failed: HTTP {st2}: {text2[:300]}')
+            return jsonify({'ok': ok2, 'status': st2, 'text': text2, 'via': 'cookie',
+                            'hint': '' if ok2 else (key_hint or _publish_hint(st2))})
         return jsonify({'ok': False, 'status': status, 'text': text, 'via': via, 'hint': key_hint})
     except Exception as e:
         traceback.print_exc()

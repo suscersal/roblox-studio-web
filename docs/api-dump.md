@@ -32,17 +32,17 @@
 
 ### `POST /api/publish`
 
-- Handler: `api_publish` (`app.py:5442`)
+- Handler: `api_publish` (`app.py:5518`)
 - Frontend callers: `cloud.js`, `script.js`
 - JSON body: `api_key`, `place_id`, `universe_id`, `version_type`
 - Detected `jsonify` keys: `error`, `hint`, `ok`, `status`, `text`, `via`
 - Detected status codes: 400, 500
-- Literal upstream URLs: `https://data.roblox.com/Data/Upload.ashx`
 
 Publishing to Roblox. Open Cloud first (POST universes/{id}/places/{id}/versions, an API key is needed),
-then the fallback through the account session (POST data.roblox.com/Data/Upload.ashx?assetid=<Place ID>,
-as Rojo and others do). The cookie path is unofficial (Roblox asks to move to Open Cloud), only
-for Published: it has no «Saved» (a version not rolled out to players) and no Universe ID is needed.
+then the fallback through the account session (the same PATCH assets/user-auth/v1/assets/{placeId}
+multipart upload + operation polling that Roblox Studio uses). The cookie path is unofficial
+(Roblox asks to move to Open Cloud), only for Published: it has no «Saved» (a version not rolled out
+to players) and no Universe ID is needed (it is resolved for headers when omitted).
 Previously the file lying on DISK (state['file_path']) was sent: edits not saved with the «Save» button
 didn't get into the publication, and for a new project without a file publishing didn't work at all. Now
 the CURRENT scene is published: it is serialized into a temporary .rbxl (the local file is not touched).
@@ -68,7 +68,7 @@ the CURRENT scene is published: it is serialized into a temporary .rbxl (the loc
 
 ### `GET /api/browse`
 
-- Handler: `api_browse` (`app.py:5732`)
+- Handler: `api_browse` (`app.py:5795`)
 - Frontend callers: `script.js`
 - Query: `path`
 - Detected `jsonify` keys: `entries`, `error`, `ok`, `path`
@@ -76,7 +76,7 @@ the CURRENT scene is published: it is serialized into a temporary .rbxl (the loc
 
 ### `GET, POST /api/export/rbxm`
 
-- Handler: `api_export_rbxm` (`app.py:5571`)
+- Handler: `api_export_rbxm` (`app.py:5634`)
 - Frontend callers: `script.js`
 - JSON body: `refs`
 - Query: `name`, `refs`
@@ -92,7 +92,7 @@ Android puts the file into the private folder before exporting via SAF.
 
 ### `POST /api/import/rbxm`
 
-- Handler: `api_import_rbxm` (`app.py:5693`); decorators: `_collab_track('import')`
+- Handler: `api_import_rbxm` (`app.py:5756`); decorators: `_collab_track('import')`
 - Frontend callers: `script.js`
 - JSON body: `parent`, `path`
 - Detected `jsonify` keys: `error`, `ok`
@@ -103,13 +103,13 @@ the file chosen via SAF into the app's private folder).
 
 ### `POST /api/import/rbxm/cancel`
 
-- Handler: `api_import_rbxm_cancel` (`app.py:5686`)
+- Handler: `api_import_rbxm_cancel` (`app.py:5749`)
 - Frontend callers: `script.js`
 - Detected `jsonify` keys: `ok`
 
 ### `POST /api/import/rbxm/confirm`
 
-- Handler: `api_import_rbxm_confirm` (`app.py:5673`); decorators: `_collab_track('import')`
+- Handler: `api_import_rbxm_confirm` (`app.py:5736`); decorators: `_collab_track('import')`
 - Frontend callers: `script.js`
 - Detected `jsonify` keys: `error`, `ok`
 - Detected status codes: 404
@@ -118,7 +118,7 @@ Confirmation of importing a model with scripts: {token}. The file is already in 
 
 ### `POST /api/import/rbxm/upload`
 
-- Handler: `api_import_rbxm_upload` (`app.py:5706`); decorators: `_collab_track('import')`
+- Handler: `api_import_rbxm_upload` (`app.py:5769`); decorators: `_collab_track('import')`
 - Frontend callers: `script.js`
 - Multipart files: `file`
 - Form: `parent`
@@ -218,7 +218,7 @@ except the internal copy of a download in recent_files/.
 
 ### `GET /api/save/download`
 
-- Handler: `api_save_download` (`app.py:5521`)
+- Handler: `api_save_download` (`app.py:5584`)
 - Frontend callers: `script.js`
 - Query: `name`
 - Detected `jsonify` keys: `error`, `ok`
@@ -251,7 +251,7 @@ attachment, deleting the temporary file immediately.
 
 ### `GET, POST, DELETE /api/roblox/api-key`
 
-- Handler: `api_roblox_api_key` (`app.py:5976`)
+- Handler: `api_roblox_api_key` (`app.py:6039`)
 - Frontend callers: `script.js`
 - JSON body: `api_key`
 - Detected `jsonify` keys: `error`, `hasKey`, `last4`, `ok`, `source`
@@ -266,7 +266,7 @@ last 4 characters for recognition — the key itself is not returned.
 
 ### `POST /api/roblox/api-key/validate`
 
-- Handler: `api_roblox_api_key_validate` (`app.py:6015`)
+- Handler: `api_roblox_api_key_validate` (`app.py:6078`)
 - Frontend callers: `script.js`
 - JSON body: `assetId`
 - Detected `jsonify` keys: `error`, `note`, `ok`, `reason`, `status`, `valid`
@@ -286,13 +286,13 @@ specific asset).
 
 ### `GET /api/roblox/auth-status`
 
-- Handler: `api_roblox_auth_status` (`app.py:5808`)
+- Handler: `api_roblox_auth_status` (`app.py:5871`)
 - Frontend callers: `script.js`
 - Detected `jsonify` keys: `loggedIn`, `ok`
 
 ### `POST /api/roblox/cookie`
 
-- Handler: `api_roblox_cookie_save` (`app.py:5813`)
+- Handler: `api_roblox_cookie_save` (`app.py:5876`)
 - Frontend callers: `script.js`
 - JSON body: `cookie`
 - Detected `jsonify` keys: `error`, `name`, `ok`, `userId`
@@ -333,14 +333,14 @@ thumbnails.roblox.com. We return up to 150, newest changes first.
 
 ### `POST /api/roblox/logout`
 
-- Handler: `api_roblox_logout` (`app.py:5853`)
+- Handler: `api_roblox_logout` (`app.py:5916`)
 - Frontend callers: `script.js`
 - Detected `jsonify` keys: `error`, `ok`
 - Detected status codes: 500
 
 ### `GET /api/roblox/me`
 
-- Handler: `api_roblox_me` (`app.py:7972`)
+- Handler: `api_roblox_me` (`app.py:8035`)
 - Frontend callers: `script.js`
 - Detected `jsonify` keys: `displayName`, `error`, `loggedIn`, `name`, `ok`, `userId`
 - Literal upstream URLs: `https://users.roblox.com/v1/users/authenticated`
@@ -393,7 +393,7 @@ Requires .ROBLOSECURITY (authorization).
 
 ### `GET /api/cloud/toolbox/asset/<asset_id>`
 
-- Handler: `api_cloud_toolbox_asset` (`app.py:6243`)
+- Handler: `api_cloud_toolbox_asset` (`app.py:6306`)
 - Detected `jsonify` keys: `error`, `ok`
 - Detected status codes: 400, 502
 
@@ -401,7 +401,7 @@ Creator Store asset details: GET toolbox-service/v2/assets/{id}.
 
 ### `POST /api/cloud/toolbox/insert`
 
-- Handler: `api_cloud_toolbox_insert` (`app.py:6258`); decorators: `_collab_track('import')`
+- Handler: `api_cloud_toolbox_insert` (`app.py:6321`); decorators: `_collab_track('import')`
 - Frontend callers: `cloud.js`
 - JSON body: `assetId`, `parent`
 - Detected `jsonify` keys: `error`, `ok`
@@ -413,7 +413,7 @@ Body: {assetId, parent}.
 
 ### `GET /api/cloud/toolbox/search`
 
-- Handler: `api_cloud_toolbox_search` (`app.py:6225`)
+- Handler: `api_cloud_toolbox_search` (`app.py:6288`)
 - Frontend callers: `cloud.js`
 - Query: `category`, `maxPageSize`, `pageToken`, `q`
 - Detected `jsonify` keys: `error`, `ok`
@@ -423,7 +423,7 @@ Creator Store search: GET toolbox-service/v2/assets:search (searchCategoryType i
 
 ### `GET, PATCH /api/cloud/universe/<universe_id>`
 
-- Handler: `api_cloud_universe` (`app.py:6355`)
+- Handler: `api_cloud_universe` (`app.py:6418`)
 - JSON body: `visibility`
 - Detected `jsonify` keys: `error`, `ok`
 - Detected status codes: 400, 502
@@ -434,7 +434,7 @@ updateMask is assembled from the fields sent.
 
 ### `POST /api/cloud/universe/<universe_id>/restart`
 
-- Handler: `api_cloud_universe_restart` (`app.py:6393`)
+- Handler: `api_cloud_universe_restart` (`app.py:6456`)
 - Detected `jsonify` keys: `error`, `ok`
 - Detected status codes: 400, 502
 
@@ -514,7 +514,7 @@ The response is always 200: if fetching failed — we return an SVG placeholder 
 
 ### `GET /api/lighting`
 
-- Handler: `api_lighting` (`app.py:7708`)
+- Handler: `api_lighting` (`app.py:7771`)
 - Frontend callers: `script.js`
 - Detected `jsonify` keys: `atmosphere`, `colorCorrection`, `found`, `lighting`, `lights`, `ok`, `sky`
 
@@ -622,7 +622,7 @@ For the gizmo: the pivot, dimensions and (for a part) the size/pose of the selec
 
 ### `POST /api/asset-export`
 
-- Handler: `api_asset_export` (`app.py:7051`)
+- Handler: `api_asset_export` (`app.py:7114`)
 - Frontend callers: `script.js`
 - JSON body: `id`, `ids`, `inline`
 - Detected `jsonify` keys: `error`, `name`, `ok`, `path`, `size`
@@ -634,7 +634,7 @@ Takes the bytes the same way as /api/asset-proxy (memory -> disk -> network).
 
 ### `GET /api/asset-proxy`
 
-- Handler: `api_asset_proxy` (`app.py:7352`)
+- Handler: `api_asset_proxy` (`app.py:7415`)
 - Frontend callers: `plugins.js`, `script.js`
 - Query: `id`, `thumb`
 - Literal upstream URLs: `https://assetdelivery.roblox.com/v1/asset/?id={asset_id}`, `https://assetdelivery.roblox.com/v1/asset/?id={inner_id}`, `https://thumbnails.roblox.com/v1/assets?assetIds=`
@@ -659,7 +659,7 @@ BOTH errors so it is immediately visible what exactly didn't work.
 
 ### `GET /api/asset-rbxm-mesh`
 
-- Handler: `api_asset_rbxm_mesh` (`app.py:7324`)
+- Handler: `api_asset_rbxm_mesh` (`app.py:7387`)
 - Frontend callers: `script.js`
 - Query: `id`
 - Detected `jsonify` keys: `error`, `ok`
@@ -670,19 +670,19 @@ Some mesh ids (union assets) are not a "version X.XX" mesh but an rbxm container
 
 ### `POST /api/cache/compact`
 
-- Handler: `api_cache_compact` (`app.py:6989`)
+- Handler: `api_cache_compact` (`app.py:7052`)
 - Detected `jsonify` keys: `ok`, `stats`
 
 Compress old cache files now (synchronously) and return the result + the new statistics.
 
 ### `GET /api/cache/stats`
 
-- Handler: `api_cache_stats` (`app.py:6984`)
+- Handler: `api_cache_stats` (`app.py:7047`)
 - Detected `jsonify` keys: `ok`
 
 ### `GET /api/union_mesh`
 
-- Handler: `api_union_mesh` (`app.py:6995`)
+- Handler: `api_union_mesh` (`app.py:7058`)
 - Frontend callers: `script.js`
 - Query: `ref`
 - Detected `jsonify` keys: `error`, `ok`
@@ -705,7 +705,7 @@ format isn't supported (the client keeps the box).
 
 ### `GET /api/outfit_item/<int:ref>`
 
-- Handler: `api_outfit_item` (`app.py:7825`)
+- Handler: `api_outfit_item` (`app.py:7888`)
 - Detected `jsonify` keys: `attachment`, `cls`, `color`, `colors`, `error`, `mesh`, `name`, `ok`, `size`, `weld`
 
 Accessory / BodyColors data FROM THE FILE for drawing on the character: the map's script
@@ -713,7 +713,7 @@ clones them into the Character (an outfit morph), and the client draws by the or
 
 ### `GET /api/roblox/avatar3d/fetch`
 
-- Handler: `api_roblox_avatar3d_fetch` (`app.py:7570`)
+- Handler: `api_roblox_avatar3d_fetch` (`app.py:7633`)
 - Frontend callers: `script.js`
 - Query: `bundleUrl`, `includeAssets`, `savePath`, `userId`
 - Detected `jsonify` keys: `error`, `message`, `ok`
@@ -737,7 +737,7 @@ the user didn't understand where the files went.
 
 ### `POST /api/roblox/avatar3d/import-local-upload`
 
-- Handler: `api_roblox_avatar3d_import_local_upload` (`app.py:5864`)
+- Handler: `api_roblox_avatar3d_import_local_upload` (`app.py:5927`)
 - Frontend callers: `script.js`
 - Multipart files: `file`
 - Detected `jsonify` keys: `error`, `mtl_text`, `obj_text`, `ok`, `textures`
@@ -745,7 +745,7 @@ the user didn't understand where the files went.
 
 ### `GET /api/roblox/avatar3d/status`
 
-- Handler: `api_roblox_avatar3d_status` (`app.py:7518`)
+- Handler: `api_roblox_avatar3d_status` (`app.py:7581`)
 - Frontend callers: `script.js`
 - Query: `userId`
 - Detected `jsonify` keys: `bundleUrl`, `error`, `message`, `ok`, `ready`, `state`
@@ -761,7 +761,7 @@ slow generation, the request was cut off with an unclear error.
 
 ### `GET /api/roblox/play-avatar`
 
-- Handler: `api_roblox_play_avatar` (`app.py:7999`)
+- Handler: `api_roblox_play_avatar` (`app.py:8062`)
 - Frontend callers: `script.js`
 - Query: `allowStale`, `bundleUrl`, `userId`
 - Detected `jsonify` keys: `cached`, `error`, `message`, `ok`
@@ -775,7 +775,7 @@ comes here again with a bundleUrl);
 
 ### `GET /api/tool_item/<int:ref>`
 
-- Handler: `api_tool_item` (`app.py:7893`)
+- Handler: `api_tool_item` (`app.py:7956`)
 - Detected `jsonify` keys: `cls`, `error`, `grip`, `joints`, `name`, `ok`, `parts`
 
 A Tool's appearance FROM THE FILE for drawing in the character's hand: all visible parts of the Tool (Handle and the rest)
@@ -906,26 +906,26 @@ an operation (it can be rolled back too).
 
 ### `GET /api/plugins`
 
-- Handler: `api_plugins_list` (`app.py:6549`)
+- Handler: `api_plugins_list` (`app.py:6612`)
 - Frontend callers: `plugins.js`
 - Detected `jsonify` keys: `ok`, `plugins`
 
 ### `DELETE /api/plugins/<path:pid>`
 
-- Handler: `api_plugins_delete` (`app.py:6696`)
+- Handler: `api_plugins_delete` (`app.py:6759`)
 - Frontend callers: `plugins.js`
 - Detected `jsonify` keys: `error`, `ok`
 - Detected status codes: 404
 
 ### `POST /api/plugins/<path:pid>/enabled`
 
-- Handler: `api_plugins_enabled` (`app.py:6661`)
+- Handler: `api_plugins_enabled` (`app.py:6724`)
 - Detected `jsonify` keys: `error`, `ok`, `plugin`
 - Detected status codes: 404
 
 ### `POST /api/plugins/<path:pid>/export`
 
-- Handler: `api_plugins_export` (`app.py:6684`)
+- Handler: `api_plugins_export` (`app.py:6747`)
 - Detected `jsonify` keys: `b64`, `error`, `name`, `ok`, `path`
 - Detected status codes: 404
 
@@ -934,13 +934,13 @@ file in the app folder, for the native «Save as» window of the Android app (it
 
 ### `GET /api/plugins/<path:pid>/source`
 
-- Handler: `api_plugins_source` (`app.py:6672`)
+- Handler: `api_plugins_source` (`app.py:6735`)
 - Detected `jsonify` keys: `error`, `id`, `items`, `main`, `mains`, `name`, `ok`, `truncated`
 - Detected status codes: 400, 404
 
 ### `POST /api/plugins/import_path`
 
-- Handler: `api_plugins_import_path` (`app.py:6610`)
+- Handler: `api_plugins_import_path` (`app.py:6673`)
 - Frontend callers: `plugins.js`
 - JSON body: `name`, `path`
 - Detected `jsonify` keys: `error`, `ok`
@@ -951,7 +951,7 @@ lost, the real name comes separately). Body: {path, name}. Only those picker cop
 
 ### `POST /api/plugins/install_asset`
 
-- Handler: `api_plugins_install_asset` (`app.py:6630`)
+- Handler: `api_plugins_install_asset` (`app.py:6693`)
 - Frontend callers: `plugins.js`
 - JSON body: `assetId`, `name`
 - Detected `jsonify` keys: `error`, `ok`
@@ -962,7 +962,7 @@ The download is the same as for Toolbox models (Open Cloud key first, then the a
 
 ### `POST /api/plugins/upload`
 
-- Handler: `api_plugins_upload` (`app.py:6599`)
+- Handler: `api_plugins_upload` (`app.py:6662`)
 - Frontend callers: `plugins.js`
 - JSON body: `data`, `name`
 - Detected `jsonify` keys: `error`, `ok`
@@ -972,7 +972,7 @@ Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an up
 
 ### `GET /api/plugins_scene`
 
-- Handler: `api_plugins_scene` (`app.py:6708`)
+- Handler: `api_plugins_scene` (`app.py:6771`)
 - Frontend callers: `plugins.js`
 - Detected `jsonify` keys: `error`, `items`, `ok`, `v`
 - Detected status codes: 400
@@ -982,7 +982,7 @@ Every change to the scene bumps the version, so a plugin re-reads the snapshot o
 
 ### `GET /api/plugins_scene_version`
 
-- Handler: `api_plugins_scene_version` (`app.py:6721`)
+- Handler: `api_plugins_scene_version` (`app.py:6784`)
 - Frontend callers: `plugins.js`
 - Detected `jsonify` keys: `ok`, `v`
 
@@ -997,7 +997,7 @@ Every change to the scene bumps the version, so a plugin re-reads the snapshot o
 
 ### `POST /api/assistant/chat`
 
-- Handler: `assistant_chat` (`app.py:8669`)
+- Handler: `assistant_chat` (`app.py:8732`)
 - Frontend callers: `assistant.js`
 - JSON body: `image`
 - Detected `jsonify` keys: `error`, `ok`
@@ -1005,7 +1005,7 @@ Every change to the scene bumps the version, so a plugin re-reads the snapshot o
 
 ### `GET, POST /api/assistant/config`
 
-- Handler: `assistant_config` (`app.py:8592`)
+- Handler: `assistant_config` (`app.py:8655`)
 - Frontend callers: `assistant.js`
 - JSON body: `api_key`, `base_url`, `clear_key`, `model`
 - Detected `jsonify` keys: `base_url`, `error`, `has_key`, `model`, `ok`
@@ -1013,14 +1013,14 @@ Every change to the scene bumps the version, so a plugin re-reads the snapshot o
 
 ### `GET /api/assistant/models`
 
-- Handler: `assistant_models` (`app.py:8616`)
+- Handler: `assistant_models` (`app.py:8679`)
 - Frontend callers: `assistant.js`
 - Detected `jsonify` keys: `contexts`, `error`, `models`, `ok`
 - Detected status codes: 502
 
 ### `POST /api/assistant/usage`
 
-- Handler: `assistant_usage` (`app.py:8639`)
+- Handler: `assistant_usage` (`app.py:8702`)
 - Frontend callers: `assistant.js`
 - JSON body: `draft`, `has_image`, `messages`
 - Detected `jsonify` keys: `assumed`, `dropped`, `ok`, `parts`, `percent`, `truncated`, `used`, `window`
@@ -1061,7 +1061,7 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `POST /api/log`
 
-- Handler: `api_log` (`app.py:8094`)
+- Handler: `api_log` (`app.py:8157`)
 - Frontend callers: `script.js`
 - JSON body: `level`, `session`, `source`, `text`, `time`
 - Detected `jsonify` keys: `error`, `ok`
@@ -1069,19 +1069,19 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /api/log/<path:name>`
 
-- Handler: `api_log_get` (`app.py:8129`)
+- Handler: `api_log_get` (`app.py:8192`)
 - Detected `jsonify` keys: `error`, `ok`
 - Detected status codes: 400, 404
 
 ### `GET /api/log/list`
 
-- Handler: `api_log_list` (`app.py:8119`)
+- Handler: `api_log_list` (`app.py:8182`)
 - Detected `jsonify` keys: `error`, `files`, `ok`
 - Detected status codes: 500
 
 ### `GET /api/status`
 
-- Handler: `api_status` (`app.py:8067`)
+- Handler: `api_status` (`app.py:8130`)
 - Frontend callers: `script.js`
 - Detected `jsonify` keys: `build`, `count`, `file`, `loaded`, `ok`
 
@@ -1101,15 +1101,15 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /`
 
-- Handler: `index` (`app.py:8176`)
+- Handler: `index` (`app.py:8239`)
 
 ### `GET /assistant.js`
 
-- Handler: `assistant_js` (`app.py:8587`)
+- Handler: `assistant_js` (`app.py:8650`)
 
 ### `GET /cloud.js`
 
-- Handler: `cloud_js` (`app.py:6408`)
+- Handler: `cloud_js` (`app.py:6471`)
 
 ### `GET /collab.js`
 
@@ -1122,15 +1122,15 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /plugins.js`
 
-- Handler: `plugins_js` (`app.py:6539`)
+- Handler: `plugins_js` (`app.py:6602`)
 
 ### `GET /script.js`
 
-- Handler: `script_js` (`app.py:8191`)
+- Handler: `script_js` (`app.py:8254`)
 
 ### `GET /style.css`
 
-- Handler: `style_css` (`app.py:8186`)
+- Handler: `style_css` (`app.py:8249`)
 
 ### `GET /vendor/<path:fn>`
 

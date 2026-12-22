@@ -84,7 +84,10 @@ how it is called: no HTTP verb, body, auth or host (some are relative to a servi
 Legacy or dead code paths may be included. Treat as leads to verify with a network capture.
 
 **Publish / save a place**
-- `https://data.%1/Data/Upload.ashx?assetid=%2`, `/Data/NewAsset.ashx` (legacy place/asset upload)
+- `https://data.%1/Data/Upload.ashx?assetid=%2`, `/Data/NewAsset.ashx` (legacy place/asset upload; network
+  capture on 2026-12-22 showed `Upload.ashx` now 307-redirects to `www.roblox.com/request-error?code=404`)
+- `PATCH assets/user-auth/v1/assets/{assetId}` + `GET assets/user-auth/v1/operations/{id}` (verified
+  Studio session publish; see [publishing-api.md](publishing-api.md) section 4)
 - `universes/v1/universes/create`, `universes/v1/places/{id}/create`, `universes/v1/places/{id}/universe`,
   `universes/v1/places/{placeId}/publish-status`, `universes/v1/user/universes/{universeId}/places`,
   `universes/v1/universes/{universeId}/places/{placeId}/remove-place`

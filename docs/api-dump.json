@@ -18,9 +18,9 @@
             "POST"
           ],
           "handler": "api_publish",
-          "line": 5442,
+          "line": 5518,
           "summary": "Publishing to Roblox. Open Cloud first (POST universes/{id}/places/{id}/versions, an API key is needed),",
-          "doc": "Publishing to Roblox. Open Cloud first (POST universes/{id}/places/{id}/versions, an API key is needed),\nthen the fallback through the account session (POST data.roblox.com/Data/Upload.ashx?assetid=<Place ID>,\nas Rojo and others do). The cookie path is unofficial (Roblox asks to move to Open Cloud), only\nfor Published: it has no «Saved» (a version not rolled out to players) and no Universe ID is needed.\nPreviously the file lying on DISK (state['file_path']) was sent: edits not saved with the «Save» button\ndidn't get into the publication, and for a new project without a file publishing didn't work at all. Now\nthe CURRENT scene is published: it is serialized into a temporary .rbxl (the local file is not touched).",
+          "doc": "Publishing to Roblox. Open Cloud first (POST universes/{id}/places/{id}/versions, an API key is needed),\nthen the fallback through the account session (the same PATCH assets/user-auth/v1/assets/{placeId}\nmultipart upload + operation polling that Roblox Studio uses). The cookie path is unofficial\n(Roblox asks to move to Open Cloud), only for Published: it has no «Saved» (a version not rolled out\nto players) and no Universe ID is needed (it is resolved for headers when omitted).\nPreviously the file lying on DISK (state['file_path']) was sent: edits not saved with the «Save» button\ndidn't get into the publication, and for a new project without a file publishing didn't work at all. Now\nthe CURRENT scene is published: it is serialized into a temporary .rbxl (the local file is not touched).",
           "decorators": [],
           "inputs": {
             "json": [
@@ -33,9 +33,7 @@
             "files": [],
             "form": []
           },
-          "upstream_urls": [
-            "https://data.roblox.com/Data/Upload.ashx"
-          ],
+          "upstream_urls": [],
           "response_keys": [
             "error",
             "hint",
@@ -64,7 +62,7 @@
             "GET"
           ],
           "handler": "api_browse",
-          "line": 5732,
+          "line": 5795,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -97,7 +95,7 @@
             "POST"
           ],
           "handler": "api_export_rbxm",
-          "line": 5571,
+          "line": 5634,
           "summary": "Export of selected objects (with all descendants) to a binary .rbxm.",
           "doc": "Export of selected objects (with all descendants) to a binary .rbxm.\n\nGET  ?refs=1,2,3&name=model.rbxm — an ordinary browser download (like\n/api/save/download: blob URLs don't work in Android WebView).\nPOST {refs: [...], path: \"...\"} — writes the file to the server's disk; this is how\nAndroid puts the file into the private folder before exporting via SAF.",
           "decorators": [],
@@ -134,7 +132,7 @@
             "POST"
           ],
           "handler": "api_import_rbxm",
-          "line": 5693,
+          "line": 5756,
           "summary": "Import of an .rbxm by a path on the server's disk (Android: Kotlin has already copied",
           "doc": "Import of an .rbxm by a path on the server's disk (Android: Kotlin has already copied\nthe file chosen via SAF into the app's private folder).",
           "decorators": [
@@ -167,7 +165,7 @@
             "POST"
           ],
           "handler": "api_import_rbxm_cancel",
-          "line": 5686,
+          "line": 5749,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -192,7 +190,7 @@
             "POST"
           ],
           "handler": "api_import_rbxm_confirm",
-          "line": 5673,
+          "line": 5736,
           "summary": "Confirmation of importing a model with scripts: {token}. The file is already in _PENDING_IMPORTS.",
           "doc": "Confirmation of importing a model with scripts: {token}. The file is already in _PENDING_IMPORTS.",
           "decorators": [
@@ -222,7 +220,7 @@
             "POST"
           ],
           "handler": "api_import_rbxm_upload",
-          "line": 5706,
+          "line": 5769,
           "summary": "Import of an .rbxm chosen with an ordinary <input type=file> (see /api/open/upload).",
           "doc": "Import of an .rbxm chosen with an ordinary <input type=file> (see /api/open/upload).",
           "decorators": [
@@ -491,7 +489,7 @@
             "GET"
           ],
           "handler": "api_save_download",
-          "line": 5521,
+          "line": 5584,
           "summary": "Saving \"as\" through an ordinary browser download (the native",
           "doc": "Saving \"as\" through an ordinary browser download (the native\ndownload manager of the OS/browser) instead of a home-grown explorer over the\nSERVER's file system (see /api/browse below) — that path made no sense at all\nwhenever the server and the browser tab are physically not\none machine (primarily the mobile case). We write to a\ntemporary file on the server's disk (as the Android branch of\nsaving via SAF already does), read the bytes into memory and return them as an\nattachment, deleting the temporary file immediately.",
           "decorators": [],
@@ -529,7 +527,7 @@
             "DELETE"
           ],
           "handler": "api_roblox_api_key",
-          "line": 5976,
+          "line": 6039,
           "summary": "Managing the Open Cloud API key from the UI — the user enters it",
           "doc": "Managing the Open Cloud API key from the UI — the user enters it\nthemselves (see showRobloxApiKeyDialog in index.html), the key is saved to\ndisk locally (the same folder as roblox_auth.json) and never\ngoes anywhere except direct requests to apis.roblox.com in\n_rbx_get_bytes_opencloud. GET returns only the fact that a key exists and its\nlast 4 characters for recognition — the key itself is not returned.",
           "decorators": [],
@@ -563,7 +561,7 @@
             "POST"
           ],
           "handler": "api_roblox_api_key_validate",
-          "line": 6015,
+          "line": 6078,
           "summary": "A real check of the saved key — previously the only way to",
           "doc": "A real check of the saved key — previously the only way to\nfind out that a key is broken/lacks the needed scope was to wait until\nsomething in the game stopped loading, and read 502 from\n/api/asset-proxy after the fact. We fire the same Open Cloud metadata request\n(without downloading the CDN file itself — no point moving bytes just for\na check), with the test ID from the request body if there is one (we usually take\nthe first real asset found in the scene on the frontend — so the\ncheck covers what will really be needed in the game), otherwise just\nthe number 1 (the main thing is to tell a 401/403 about the KEY apart from an error about a\nspecific asset).",
           "decorators": [],
@@ -599,7 +597,7 @@
             "GET"
           ],
           "handler": "api_roblox_auth_status",
-          "line": 5808,
+          "line": 5871,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -625,7 +623,7 @@
             "POST"
           ],
           "handler": "api_roblox_cookie_save",
-          "line": 5813,
+          "line": 5876,
           "summary": "Sign-in on desktop (on Android the WebView signs in, see RobloxLoginActivity).",
           "doc": "Sign-in on desktop (on Android the WebView signs in, see RobloxLoginActivity).\nBody: {cookie}: the .ROBLOSECURITY value (with or without the prefix). The cookie is\nverified with a request to Roblox and saved to roblox_auth.json (0600);\nit is NOT returned in the response. Only from the local machine: the cookie gives\nfull access to the account, and the server listens on 0.0.0.0.",
           "decorators": [],
@@ -731,7 +729,7 @@
             "POST"
           ],
           "handler": "api_roblox_logout",
-          "line": 5853,
+          "line": 5916,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -759,7 +757,7 @@
             "GET"
           ],
           "handler": "api_roblox_me",
-          "line": 7972,
+          "line": 8035,
           "summary": "The nickname/ID of the account that is signed in (the .ROBLOSECURITY cookie).",
           "doc": "The nickname/ID of the account that is signed in (the .ROBLOSECURITY cookie).\nNo cookie or it has gone stale — loggedIn=False (the client then draws\nthe standard Roblox «noob» instead of the player's avatar).",
           "decorators": [],
@@ -896,7 +894,7 @@
             "GET"
           ],
           "handler": "api_cloud_toolbox_asset",
-          "line": 6243,
+          "line": 6306,
           "summary": "Creator Store asset details: GET toolbox-service/v2/assets/{id}.",
           "doc": "Creator Store asset details: GET toolbox-service/v2/assets/{id}.",
           "decorators": [],
@@ -923,7 +921,7 @@
             "POST"
           ],
           "handler": "api_cloud_toolbox_insert",
-          "line": 6258,
+          "line": 6321,
           "summary": "Inserting a model from the Creator Store into the scene: download (Open Cloud Asset Delivery by key first,",
           "doc": "Inserting a model from the Creator Store into the scene: download (Open Cloud Asset Delivery by key first,\nthen AssetDelivery with the account session) -> a binary .rbxm -> import_rbxm (like «Import .rbxm»).\nBody: {assetId, parent}.",
           "decorators": [
@@ -957,7 +955,7 @@
             "GET"
           ],
           "handler": "api_cloud_toolbox_search",
-          "line": 6225,
+          "line": 6288,
           "summary": "Creator Store search: GET toolbox-service/v2/assets:search (searchCategoryType is required).",
           "doc": "Creator Store search: GET toolbox-service/v2/assets:search (searchCategoryType is required).",
           "decorators": [],
@@ -992,7 +990,7 @@
             "PATCH"
           ],
           "handler": "api_cloud_universe",
-          "line": 6355,
+          "line": 6418,
           "summary": "Experience settings. Open Cloud cloud/v2/universes/{id} first (key), then develop.roblox.com v1",
           "doc": "Experience settings. Open Cloud cloud/v2/universes/{id} first (key), then develop.roblox.com v1\n(cookie; it can't do all fields — the rest go to 'skipped'). PATCH accepts only fields from _OC_UNIVERSE_FIELDS;\nupdateMask is assembled from the fields sent.",
           "decorators": [],
@@ -1021,7 +1019,7 @@
             "POST"
           ],
           "handler": "api_cloud_universe_restart",
-          "line": 6393,
+          "line": 6456,
           "summary": "Restarting servers after publishing: POST cloud/v2/universes/{id}:restartServers (key only —",
           "doc": "Restarting servers after publishing: POST cloud/v2/universes/{id}:restartServers (key only —\nthis method has no cookie analog).",
           "decorators": [],
@@ -1265,7 +1263,7 @@
             "GET"
           ],
           "handler": "api_lighting",
-          "line": 7708,
+          "line": 7771,
           "summary": "The map's Lighting/Atmosphere settings and a list of PointLight/SpotLight with",
           "doc": "The map's Lighting/Atmosphere settings and a list of PointLight/SpotLight with\npositions — the client builds light and a cheap glow from them (in a single Points).",
           "decorators": [],
@@ -1579,7 +1577,7 @@
             "POST"
           ],
           "handler": "api_asset_export",
-          "line": 7051,
+          "line": 7114,
           "summary": "Puts an asset (mesh/texture/sound) into a temporary file in the app's data folder — for the Android bridge",
           "doc": "Puts an asset (mesh/texture/sound) into a temporary file in the app's data folder — for the Android bridge\nAndroidBridge.exportRbxlFile (the system «Save as» dialog, the user picks the folder themselves).\nTakes the bytes the same way as /api/asset-proxy (memory -> disk -> network).",
           "decorators": [],
@@ -1615,7 +1613,7 @@
             "GET"
           ],
           "handler": "api_asset_proxy",
-          "line": 7352,
+          "line": 7415,
           "summary": "Proxy download of a Roblox asset by id — turns rbxassetid://N",
           "doc": "Proxy download of a Roblox asset by id — turns rbxassetid://N\n(what really lies in Image/SoundId of an ImageLabel/Sound in the file) into a\nreal downloadable URL for the browser. A proxy is needed, not a\ndirect fetch from the client to assetdelivery.roblox.com/apis.roblox.com,\nbecause of CORS — those domains don't send headers that allow the browser to\nread the response from an arbitrary origin.\n\nOrder of attempts (both branches are really tried, not \"either/or\"):\n1) Open Cloud (x-api-key, see _rbx_get_bytes_opencloud) — the official\npath, if ROBLOX_API_KEY is configured.\n2) Cookie/anonymous GET on /v1/asset/?id= (_roblox_headers itself decides\nwhether to send the cookie or not — see _roblox_cookie) — tried if step 1\nis not configured OR is configured but really failed (network, invalid key,\nan asset outside the key's permissions, etc.). Since April 2, 2025 Roblox requires\nauthorization on ANY request to AssetDelivery, so without a key AND\nwithout a cookie this step will usually return 401 too — then we return\nBOTH errors so it is immediately visible what exactly didn't work.",
           "decorators": [],
@@ -1646,7 +1644,7 @@
             "GET"
           ],
           "handler": "api_asset_rbxm_mesh",
-          "line": 7324,
+          "line": 7387,
           "summary": "Some mesh ids (union assets) are not a \"version X.XX\" mesh but an rbxm container. 404 — no geometry in it",
           "doc": "Some mesh ids (union assets) are not a \"version X.XX\" mesh but an rbxm container. 404 — no geometry in it\n(the error text says what the container holds).",
           "decorators": [],
@@ -1677,7 +1675,7 @@
             "POST"
           ],
           "handler": "api_cache_compact",
-          "line": 6989,
+          "line": 7052,
           "summary": "Compress old cache files now (synchronously) and return the result + the new statistics.",
           "doc": "Compress old cache files now (synchronously) and return the result + the new statistics.",
           "decorators": [],
@@ -1701,7 +1699,7 @@
             "GET"
           ],
           "handler": "api_cache_stats",
-          "line": 6984,
+          "line": 7047,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -1724,7 +1722,7 @@
             "GET"
           ],
           "handler": "api_union_mesh",
-          "line": 6995,
+          "line": 7058,
           "summary": "UnionOperation geometry: {'position': [...], 'normal': [...], 'triangles': N}.",
           "doc": "UnionOperation geometry: {'position': [...], 'normal': [...], 'triangles': N}.\nCoordinates are local (relative to the union's CFrame). 404 — no mesh or the\nformat isn't supported (the client keeps the box).",
           "decorators": [],
@@ -1759,7 +1757,7 @@
             "GET"
           ],
           "handler": "api_outfit_item",
-          "line": 7825,
+          "line": 7888,
           "summary": "Accessory / BodyColors data FROM THE FILE for drawing on the character: the map's script",
           "doc": "Accessory / BodyColors data FROM THE FILE for drawing on the character: the map's script\nclones them into the Character (an outfit morph), and the client draws by the original's ref.",
           "decorators": [],
@@ -1791,7 +1789,7 @@
             "GET"
           ],
           "handler": "api_roblox_avatar3d_fetch",
-          "line": 7570,
+          "line": 7633,
           "summary": "Called by the client ONLY after /status returned",
           "doc": "Called by the client ONLY after /status returned\nready=true — immediately downloads obj/mtl/textures from the already ready\nbundleUrl (without waiting again) and packs them into ONE .zip\nwritten to disk (not base64 in JSON — see below).\n\nuserId is needed for the file name, savePath is the folder to put the zip in\n(on Android the client passes window.AndroidBridge.getDataDir(),\nbecause the server can't write directly to a place chosen by the user —\nit has no access to the SAF Uri; see androidSaveConfirm() in\nindex.html, the same pattern already used for .rbxl).\n\nPreviously the files were returned as base64 inside JSON, and on the client\nan <a download> with a blob: URL was created — inside Android WebView this is\nNOT a real download, the link was just \"clicked into nowhere\" and\nthe user didn't understand where the files went.",
           "decorators": [],
@@ -1827,7 +1825,7 @@
             "POST"
           ],
           "handler": "api_roblox_avatar3d_import_local_upload",
-          "line": 5864,
+          "line": 5927,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -1861,7 +1859,7 @@
             "GET"
           ],
           "handler": "api_roblox_avatar3d_status",
-          "line": 7518,
+          "line": 7581,
           "summary": "A single quick non-blocking poll of the generation state at Roblox —",
           "doc": "A single quick non-blocking poll of the generation state at Roblox —\ncalled by the client periodically (see doDownloadAvatar3d in index.html),\nrather than waited for in one long request. Roblox generates the 3D model\nasynchronously and it can take from a few seconds to ~a minute — previously we\nwaited for it in one request with a fixed timeout, because of which, with\nslow generation, the request was cut off with an unclear error.",
           "decorators": [],
@@ -1899,7 +1897,7 @@
             "GET"
           ],
           "handler": "api_roblox_play_avatar",
-          "line": 7999,
+          "line": 8062,
           "summary": "A 3D avatar for the character in Play (OBJ+MTL+textures as one JSON, without a zip).",
           "doc": "A 3D avatar for the character in Play (OBJ+MTL+textures as one JSON, without a zip).\n1) userId without bundleUrl — returns the disk cache if it is fresh (or with allowStale=1 — any), otherwise\n{ok, cached: false} (the client then polls /avatar3d/status and\ncomes here again with a bundleUrl);\n2) userId + bundleUrl — downloads, puts it into the cache and returns it.",
           "decorators": [],
@@ -1935,7 +1933,7 @@
             "GET"
           ],
           "handler": "api_tool_item",
-          "line": 7893,
+          "line": 7956,
           "summary": "A Tool's appearance FROM THE FILE for drawing in the character's hand: all visible parts of the Tool (Handle and the rest)",
           "doc": "A Tool's appearance FROM THE FILE for drawing in the character's hand: all visible parts of the Tool (Handle and the rest)\nwith a CFrame relative to Handle + Tool.Grip. The client builds the model by the original's ref and attaches it to the right arm.",
           "decorators": [],
@@ -2324,7 +2322,7 @@
             "GET"
           ],
           "handler": "api_plugins_list",
-          "line": 6549,
+          "line": 6612,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2350,7 +2348,7 @@
             "DELETE"
           ],
           "handler": "api_plugins_delete",
-          "line": 6696,
+          "line": 6759,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2378,7 +2376,7 @@
             "POST"
           ],
           "handler": "api_plugins_enabled",
-          "line": 6661,
+          "line": 6724,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2405,7 +2403,7 @@
             "POST"
           ],
           "handler": "api_plugins_export",
-          "line": 6684,
+          "line": 6747,
           "summary": "Export a plugin file. {inline: true} -> the bytes as base64 (the browser saves/shares them); otherwise the path of the",
           "doc": "Export a plugin file. {inline: true} -> the bytes as base64 (the browser saves/shares them); otherwise the path of the\nfile in the app folder, for the native «Save as» window of the Android app (it only copies the file).",
           "decorators": [],
@@ -2434,7 +2432,7 @@
             "GET"
           ],
           "handler": "api_plugins_source",
-          "line": 6672,
+          "line": 6735,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2467,7 +2465,7 @@
             "POST"
           ],
           "handler": "api_plugins_import_path",
-          "line": 6610,
+          "line": 6673,
           "summary": "Android: the native picker copies the chosen file into the app folder as imported_<ts>.rbxl (the extension is",
           "doc": "Android: the native picker copies the chosen file into the app folder as imported_<ts>.rbxl (the extension is\nlost, the real name comes separately). Body: {path, name}. Only those picker copies may be read here.",
           "decorators": [],
@@ -2498,7 +2496,7 @@
             "POST"
           ],
           "handler": "api_plugins_install_asset",
-          "line": 6630,
+          "line": 6693,
           "summary": "Installs a plugin from the Creator Store (Toolbox, category Plugin). Body: {assetId, name}.",
           "doc": "Installs a plugin from the Creator Store (Toolbox, category Plugin). Body: {assetId, name}.\nThe download is the same as for Toolbox models (Open Cloud key first, then the account session).",
           "decorators": [],
@@ -2530,7 +2528,7 @@
             "POST"
           ],
           "handler": "api_plugins_upload",
-          "line": 6599,
+          "line": 6662,
           "summary": "Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an update).",
           "doc": "Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an update).",
           "decorators": [],
@@ -2561,7 +2559,7 @@
             "GET"
           ],
           "handler": "api_plugins_scene",
-          "line": 6708,
+          "line": 6771,
           "summary": "A light snapshot of the hierarchy for plugins: [[ref, class, name, parent], ...] + the scene version.",
           "doc": "A light snapshot of the hierarchy for plugins: [[ref, class, name, parent], ...] + the scene version.\nEvery change to the scene bumps the version, so a plugin re-reads the snapshot only when it is stale.",
           "decorators": [],
@@ -2591,7 +2589,7 @@
             "GET"
           ],
           "handler": "api_plugins_scene_version",
-          "line": 6721,
+          "line": 6784,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2622,7 +2620,7 @@
             "POST"
           ],
           "handler": "assistant_chat",
-          "line": 8669,
+          "line": 8732,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2654,7 +2652,7 @@
             "POST"
           ],
           "handler": "assistant_config",
-          "line": 8592,
+          "line": 8655,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2690,7 +2688,7 @@
             "GET"
           ],
           "handler": "assistant_models",
-          "line": 8616,
+          "line": 8679,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2720,7 +2718,7 @@
             "POST"
           ],
           "handler": "assistant_usage",
-          "line": 8639,
+          "line": 8702,
           "summary": "How much of the model's window the next request will take (an estimate): system + editor context + history + input.",
           "doc": "How much of the model's window the next request will take (an estimate): system + editor context + history + input.",
           "decorators": [],
@@ -2815,7 +2813,7 @@
             "POST"
           ],
           "handler": "api_log",
-          "line": 8094,
+          "line": 8157,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2849,7 +2847,7 @@
             "GET"
           ],
           "handler": "api_log_get",
-          "line": 8129,
+          "line": 8192,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2876,7 +2874,7 @@
             "GET"
           ],
           "handler": "api_log_list",
-          "line": 8119,
+          "line": 8182,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2903,7 +2901,7 @@
             "GET"
           ],
           "handler": "api_status",
-          "line": 8067,
+          "line": 8130,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2937,7 +2935,7 @@
             "GET"
           ],
           "handler": "index",
-          "line": 8176,
+          "line": 8239,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2958,7 +2956,7 @@
             "GET"
           ],
           "handler": "assistant_js",
-          "line": 8587,
+          "line": 8650,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2979,7 +2977,7 @@
             "GET"
           ],
           "handler": "cloud_js",
-          "line": 6408,
+          "line": 6471,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -3044,7 +3042,7 @@
             "GET"
           ],
           "handler": "plugins_js",
-          "line": 6539,
+          "line": 6602,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -3065,7 +3063,7 @@
             "GET"
           ],
           "handler": "script_js",
-          "line": 8191,
+          "line": 8254,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -3086,7 +3084,7 @@
             "GET"
           ],
           "handler": "style_css",
-          "line": 8186,
+          "line": 8249,
           "summary": "",
           "doc": "",
           "decorators": [],
