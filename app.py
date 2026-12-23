@@ -8591,6 +8591,7 @@ def _rbx_ai_events(ws, request_id):
             if ev.get('type') in ('message_stop', 'error', 'stream_error',
                                   'input_token_limit_error', 'client_error'):
                 return
+    raise OSError('SignalR: timed out waiting for AssistantPlugin notifications')
 
 
 def _rbx_ai_chat(system, msgs, image=None, thread_id=None):
