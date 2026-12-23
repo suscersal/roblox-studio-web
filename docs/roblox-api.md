@@ -5,7 +5,7 @@
 
 - Catalogue groups: **8**, external endpoints: **59**
 - Application base URL in local docs: `http://127.0.0.1:47182`
-- Scope: HTTP calls made by this repository at runtime, in frontend JS, standalone helper scripts, Android sources, maintenance scripts and CI. Native Roblox Studio executable strings are kept in a separate section at the end and are not counted as repository calls.
+- Scope: HTTP calls made by this repository at runtime, in frontend JS, standalone helper scripts, Android sources, maintenance scripts and CI. Native Roblox Studio executable strings and uncalled reference APIs (Material Generator, internal Studio Assistant) are kept in separate sections at the end and are not counted as repository calls.
 - URLs are templates: `{...}` marks path/query placeholders, `[&...]` optional parameters. Credentials are sent only to the stated host; responses are JSON unless Content-Type says otherwise.
 
 ## Credentials
@@ -1847,3 +1847,80 @@ Generative AI material-generation endpoints observed in the Roblox Open Cloud Op
 
 - Not implemented in roblox-studio-web; not part of the 59 repository endpoints / 8 groups.
 - Roblox Studio (native) may call these; the repo only documents them as reference because the Open Cloud spec lists them under Generative AI.
+
+## Studio Assistant API (internal Studio reference only — not implemented; not repository calls)
+
+> **Internal Studio-only API, not called by roblox-studio-web.** Captured from a real Studio session for reference; it uses the `.ROBLOSECURITY` session cookie, is undocumented and may change without notice. Not counted in the endpoint/group totals.
+
+- Service: Roblox Studio Assistant (built-in Studio plugin)
+- Captured from: Roblox Studio 0.751.0.7511598, Assistant plugin OTA 25302 (AssistantVersion d22a128), mitmproxy capture 2026-12-23
+- Base URL: `https://apis.roblox.com/studio-assistant`
+- Auth: cookie (`.ROBLOSECURITY`), headers: `X-CSRF-TOKEN`, `Roblox-Place-Id`, `Roblox-Universe-Id`, `PlayerCount`, `Requester`
+- Full notes: `docs/studio-reference/assistant-api.md`
+
+Endpoints used by Studio's built-in Assistant panel: it posts a conversation turn to an empty-200 ACK HTTP endpoint, receives streamed model/tool events as AssistantPlugin notifications over the shared realtime-signalr.roblox.com/userhub SignalR WebSocket, and saves threads separately. roblox-studio-web does not implement or call any of this; listed only as captured reference and not counted in group/endpoint totals.
+
+| Endpoint | Method | URL | Evidence |
+|---|---|---|---|
+| `assistant-skills-assets-list` | `GET` | `https://apis.roblox.com/studio-assistant/v1/skills/assets?limit=100` | captured |
+| `assistant-conversation` | `POST` | `https://apis.roblox.com//studio-assistant/v1/conversation` | captured |
+| `assistant-threads-upsert` | `POST` | `https://apis.roblox.com/studio-assistant/v1/threads?placeId={placeId}` | captured |
+| `assistant-thread-messages-upload` | `POST` | `https://apis.roblox.com/studio-assistant/v1/threads/{threadId}` | captured |
+| `assistant-storage-openapi-client` | `GET / POST / DELETE` | `https://apis.roblox.com/studio-assistant/v1/threads[/{threadId}[/messages]], /v1/skills/assets[/{assetId}]` | plugin-source-only |
+| `assistant-conversation-sse` | `POST` | `https://apis.roblox.com/studio-assistant/v1/conversation:sse` | plugin-source-only |
+| `assistant-system-prompt` | `POST` | `https://apis.roblox.com/studio-assistant/v1/system-prompt` | plugin-source-only |
+
+### Conversation request fields (captured)
+
+- `isDebugMode` — boolean (true)
+- `threadId` — uuid
+- `useAgenticMode` — boolean (false on user turn, true on tool-result continuation)
+- `messageId` — uuid
+- `requestId` — uuid (new per POST; matches stream events)
+- `conversation` — {system, tools[42], llm_config, messages}
+- `newQuotaChecking` — boolean (true)
+- `firstMessage` — boolean (true on new user turn, false on tool-result continuation)
+
+### Stream delivery (SignalR notifications)
+
+- Transport: SignalR JSON over existing wss://realtime-signalr.roblox.com/userhub/?id=... WebSocket (authenticated Studio session)
+- Framing: JSON messages delimited by 0x1e; client handshake {"protocol":"json","version":1}; assistant frames are type=1 target="notification" with arguments ["AssistantPlugin", "<json string>", "0"]
+- Inner envelope:
+  - `event` — {type, ...payload}
+  - `sequenceNumber` — 0-based int, +1 per event for the response; gaps trigger recovery logic
+  - `requestId` — matches requestId of the POST /conversation
+  - `RealtimeMessageIdentifier` — string of digits (server message id)
+
+| Event `type` | Payload |
+|---|---|
+| `message_start` | `{"message":{"role":"assistant","content":[]},"metadata":{"agenticMode":true,"modelName":"Assistant/..."}}` |
+| `content_start` | `{"contentId":int,"contentBlock":{type:"text"\|"thinking"\|"tool_use", ...}}` |
+| `content_delta` | `{"contentId":int,"delta":{type:"text_delta"\|"thinking_delta"\|"json_delta", ...}}` |
+| `content_end` | `{"contentId":int}` |
+| `message_delta` | `{"delta":{"stopReason":"tool_use"\|"message_end"\|...}}` |
+| `message_stop` | `{} (terminal)` |
+
+- Stop reasons seen/mapped: `tool_use`, `message_end`, `end_turn`, `pause_turn`, `max_tokens`, `token_limit`, `stop_sequence`, `refusal`, `safety_filter`
+- delta types observed: {"type":"text_delta","text":"..."}, {"type":"thinking_delta","thinking":"...","signature":"..."}, {"type":"json_delta","jsonDelta":"<partial JSON>"}; adapter maps Anthropic input_json_delta/partial_json to json_delta/jsonDelta.
+- Tool call: stream ends with stopReason tool_use; Studio executes the tool locally, then POSTs the tool_result continuation.
+- Error events seen only in plugin strings: stream_error, error (error.detail), input_token_limit_error, user_cancelled, client_error.
+
+### Conversation content block types
+
+- `{"type":"text","text":"..."}`
+- `{"type":"thinking","thinking":"...","signature":""}`
+- `{"type":"tool_use","id":"call_...","name":"studio_...","input":{...}}`
+- `{"type":"tool_result","startTime":ms,"name":"studio_...","startTimeAfterConfirmation":ms,"isError":bool,"id":"call_...","content":[{"type":"text","text":"..."}]}`
+- `{"type":"image","source":{"type":"base64","media_type":"...","data":"..."}} (converter support; not captured)`
+
+### Tool catalog (42 tools, sent on every conversation request)
+
+`studio_upload_image`, `studio_search_game_tree`, `studio_script_search`, `studio_skill`, `studio_multi_edit`, `studio_get_console_output`, `studio_user_mouse_input`, `studio_auto_setup_avatar`, `studio_from_history`, `studio_complete_todo_items`, `studio_ask_questions`, `studio_execute_luau`, `studio_inspect_instance`, `studio_store_image`, `studio_http_get`, `studio_character_navigation`, `studio_list_plugin_actions`, `studio_list_plugin_guis`, `studio_save_place`, `studio_script_read`, `studio_generate_animation_from_video`, `studio_start_stop_play`, `studio_create_skill`, `studio_subagent`, `studio_get_studio_state`, `studio_generate_texture`, `studio_generate_scene`, `studio_open_plugin`, `studio_script_grep`, `studio_wait_job_finished`, `studio_generate_procedural_model`, `studio_generate_animation`, `studio_segment_mesh`, `studio_update_plan`, `studio_generate_material`, `studio_generate_avatar`, `studio_user_keyboard_input`, `studio_video_capture`, `studio_generate_mesh`, `studio_search_asset`, `studio_edit_skill`, `studio_insert_asset`
+
+### Notes
+
+- Not implemented in roblox-studio-web; not part of the repository endpoint/group counts.
+- Internal/undocumented: requires a signed-in Studio session cookie and may change without notice.
+- Full request/response schemas, all 42 tools, thread storage examples and capture notes: docs/studio-reference/assistant-api.md.
+- The plugin bundle also references a generic internal OpenAPI client (POST /api/v1/responses, GET /api/v1/responses/{responseId}, headers robloxctx-rcc, roblox-universe-id, robloxctx-authenticated-userid, roblox-place-id, roblox-game-id, idempotency-key); not observed in Assistant traffic.
+- Panel visibility in this build was gated by StudioAppSettings FFlagStudioRaiseAssistantVisibility (false by default; set true in local cache to open the panel during capture).

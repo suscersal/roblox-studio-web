@@ -2263,6 +2263,158 @@ MATERIAL_GENERATOR_REFERENCE = {
 }
 
 # ---------------------------------------------------------------------------
+# Studio Assistant reference — internal Studio plugin API.
+# NOT implemented in this repository and NOT called by it. Captured from a
+# real Studio session (build 0.751.0.7511598) on 2026-12-23; full notes in
+# docs/studio-reference/assistant-api.md. Not counted in endpoints/groups.
+# ---------------------------------------------------------------------------
+
+ASSISTANT_API_REFERENCE = {
+    'kind': 'reference-uncalled-internal',
+    'implemented': False,
+    'internal': True,
+    'service': 'Roblox Studio Assistant (built-in Studio plugin)',
+    'captured_from': 'Roblox Studio 0.751.0.7511598, Assistant plugin OTA 25302 (AssistantVersion d22a128), mitmproxy capture 2026-12-23',
+    'docs': 'docs/studio-reference/assistant-api.md',
+    'base_url': 'https://apis.roblox.com/studio-assistant',
+    'auth': {
+        'type': 'cookie',
+        'cookie': '.ROBLOSECURITY',
+        'headers': ['X-CSRF-TOKEN', 'Roblox-Place-Id', 'Roblox-Universe-Id', 'PlayerCount', 'Requester'],
+        'note': 'Studio session cookie from a signed-in Studio; internal/undocumented, not a public API key flow. Do not log or commit cookies/CSRF tokens.',
+    },
+    'summary': 'Endpoints used by Studio\'s built-in Assistant panel: it posts a conversation turn to an empty-200 ACK HTTP endpoint, receives streamed model/tool events as AssistantPlugin notifications over the shared realtime-signalr.roblox.com/userhub SignalR WebSocket, and saves threads separately. roblox-studio-web does not implement or call any of this; listed only as captured reference and not counted in group/endpoint totals.',
+    'endpoints': [
+        {
+            'id': 'assistant-skills-assets-list',
+            'method': 'GET',
+            'url': 'https://apis.roblox.com/studio-assistant/v1/skills/assets?limit=100',
+            'evidence': 'captured',
+            'response': {'assets': [], 'cursor': None},
+            'notes': ['Cookie-authenticated; no X-CSRF-TOKEN/place headers on this GET. Plugin storage client also has POST/DELETE variants and sends Roblox-Api-Key there.'],
+        },
+        {
+            'id': 'assistant-conversation',
+            'method': 'POST',
+            'url': 'https://apis.roblox.com//studio-assistant/v1/conversation',
+            'evidence': 'captured',
+            'body': {
+                'isDebugMode': 'boolean (true)',
+                'threadId': 'uuid',
+                'useAgenticMode': 'boolean (false on user turn, true on tool-result continuation)',
+                'messageId': 'uuid',
+                'requestId': 'uuid (new per POST; matches stream events)',
+                'conversation': '{system, tools[42], llm_config, messages}',
+                'newQuotaChecking': 'boolean (true)',
+                'firstMessage': 'boolean (true on new user turn, false on tool-result continuation)',
+            },
+            'response': '200 OK, content-length: 0, empty body; streamed via SignalR notifications',
+            'notes': [
+                'Double slash in the URL is what the legacy URL builder sent; path is /studio-assistant/v1/conversation.',
+                'conversation.tools entries are {name, description, input_schema}; llm_config was {"parallel_tool_calls":true,"model":"auto","max_tokens":16000,"thinking_mode":"auto"}.',
+                'Tool result follow-up reuses threadId/messageId, sets firstMessage=false and useAgenticMode=true, appends assistant tool_use + user tool_result messages, and uses a new requestId.',
+            ],
+        },
+        {
+            'id': 'assistant-threads-upsert',
+            'method': 'POST',
+            'url': 'https://apis.roblox.com/studio-assistant/v1/threads?placeId={placeId}',
+            'evidence': 'captured',
+            'body': {'threads': [{'threadId': 'uuid', 'title': 'string', 'isPinned': 'boolean', 'createdUtc': 'int ms', 'updatedUtc': 'int ms', 'lastActivityUtc': 'int ms'}]},
+            'response': {},
+            'notes': ['Upserts thread summary metadata; title is the first user message.'],
+        },
+        {
+            'id': 'assistant-thread-messages-upload',
+            'method': 'POST',
+            'url': 'https://apis.roblox.com/studio-assistant/v1/threads/{threadId}',
+            'evidence': 'captured',
+            'body': {'messages': [{'messageId': 'uuid', 'role': 'user|assistant', 'contents': '[{contentId, sequenceNumber, mcpContent, createdUtc, updatedUtc, mcpVersion}]', 'metadata': '"[]" string', 'createdUtc': 'int ms', 'updatedUtc': 'int ms', 'threadId': 'uuid'}]},
+            'response': {},
+            'notes': ['mcpContent is a JSON string; text/thinking carry _meta.roblox_studio_assistant; tool_use/tool_result use MCP-style shapes (toolUseId camelCase, tool name without studio_ prefix).'],
+        },
+        {
+            'id': 'assistant-storage-openapi-client',
+            'method': 'GET|POST|DELETE',
+            'url': 'https://apis.roblox.com/studio-assistant/v1/threads[/{threadId}[/messages]], /v1/skills/assets[/{assetId}]',
+            'evidence': 'plugin-source-only',
+            'response': 'not captured',
+            'notes': ['From OpenApiMcpAssistantStorageApi strings; includes GET /v1/threads?placeId=&cursor=&limit=, DELETE /v1/threads/{threadId}, GET/POST messages, GET/POST/DELETE skills assets with Roblox-Api-Key header.'],
+        },
+        {
+            'id': 'assistant-conversation-sse',
+            'method': 'POST',
+            'url': 'https://apis.roblox.com/studio-assistant/v1/conversation:sse',
+            'evidence': 'plugin-source-only',
+            'response': 'not captured (FFlagAssistantUseNewOpenAPIClients2 was false in this build)',
+            'notes': ['OpenAPI SSE variant; also subagent-conversation and subagent-conversation:sse.'],
+        },
+        {
+            'id': 'assistant-system-prompt',
+            'method': 'POST',
+            'url': 'https://apis.roblox.com/studio-assistant/v1/system-prompt',
+            'evidence': 'plugin-source-only',
+            'response': 'not captured',
+            'notes': ['SystemPromptRequest / postGetSystemPromptV1SystemPromptPostAsync.'],
+        },
+    ],
+    'stream': {
+        'transport': 'SignalR JSON over existing wss://realtime-signalr.roblox.com/userhub/?id=... WebSocket (authenticated Studio session)',
+        'framing': 'JSON messages delimited by 0x1e; client handshake {"protocol":"json","version":1}; assistant frames are type=1 target="notification" with arguments ["AssistantPlugin", "<json string>", "0"]',
+        'inner_envelope': {
+            'event': '{type, ...payload}',
+            'sequenceNumber': '0-based int, +1 per event for the response; gaps trigger recovery logic',
+            'requestId': 'matches requestId of the POST /conversation',
+            'RealtimeMessageIdentifier': 'string of digits (server message id)',
+        },
+        'events': [
+            {'type': 'message_start', 'payload': '{"message":{"role":"assistant","content":[]},"metadata":{"agenticMode":true,"modelName":"Assistant/..."}}'},
+            {'type': 'content_start', 'payload': '{"contentId":int,"contentBlock":{type:"text"|"thinking"|"tool_use", ...}}'},
+            {'type': 'content_delta', 'payload': '{"contentId":int,"delta":{type:"text_delta"|"thinking_delta"|"json_delta", ...}}'},
+            {'type': 'content_end', 'payload': '{"contentId":int}'},
+            {'type': 'message_delta', 'payload': '{"delta":{"stopReason":"tool_use"|"message_end"|...}}'},
+            {'type': 'message_stop', 'payload': '{} (terminal)'},
+        ],
+        'stop_reasons': ['tool_use', 'message_end', 'end_turn', 'pause_turn', 'max_tokens', 'token_limit', 'stop_sequence', 'refusal', 'safety_filter'],
+        'notes': [
+            'delta types observed: {"type":"text_delta","text":"..."}, {"type":"thinking_delta","thinking":"...","signature":"..."}, {"type":"json_delta","jsonDelta":"<partial JSON>"}; adapter maps Anthropic input_json_delta/partial_json to json_delta/jsonDelta.',
+            'Tool call: stream ends with stopReason tool_use; Studio executes the tool locally, then POSTs the tool_result continuation.',
+            'Error events seen only in plugin strings: stream_error, error (error.detail), input_token_limit_error, user_cancelled, client_error.',
+        ],
+    },
+    'conversation_block_types': [
+        '{"type":"text","text":"..."}',
+        '{"type":"thinking","thinking":"...","signature":""}',
+        '{"type":"tool_use","id":"call_...","name":"studio_...","input":{...}}',
+        '{"type":"tool_result","startTime":ms,"name":"studio_...","startTimeAfterConfirmation":ms,"isError":bool,"id":"call_...","content":[{"type":"text","text":"..."}]}',
+        '{"type":"image","source":{"type":"base64","media_type":"...","data":"..."}} (converter support; not captured)',
+    ],
+    'tools': [
+        'studio_upload_image', 'studio_search_game_tree', 'studio_script_search', 'studio_skill',
+        'studio_multi_edit', 'studio_get_console_output', 'studio_user_mouse_input',
+        'studio_auto_setup_avatar', 'studio_from_history', 'studio_complete_todo_items',
+        'studio_ask_questions', 'studio_execute_luau', 'studio_inspect_instance', 'studio_store_image',
+        'studio_http_get', 'studio_character_navigation', 'studio_list_plugin_actions',
+        'studio_list_plugin_guis', 'studio_save_place', 'studio_script_read',
+        'studio_generate_animation_from_video', 'studio_start_stop_play', 'studio_create_skill',
+        'studio_subagent', 'studio_get_studio_state', 'studio_generate_texture',
+        'studio_generate_scene', 'studio_open_plugin', 'studio_script_grep',
+        'studio_wait_job_finished', 'studio_generate_procedural_model',
+        'studio_generate_animation', 'studio_segment_mesh', 'studio_update_plan',
+        'studio_generate_material', 'studio_generate_avatar', 'studio_user_keyboard_input',
+        'studio_video_capture', 'studio_generate_mesh', 'studio_search_asset', 'studio_edit_skill',
+        'studio_insert_asset',
+    ],
+    'notes': [
+        'Not implemented in roblox-studio-web; not part of the repository endpoint/group counts.',
+        'Internal/undocumented: requires a signed-in Studio session cookie and may change without notice.',
+        'Full request/response schemas, all 42 tools, thread storage examples and capture notes: docs/studio-reference/assistant-api.md.',
+        'The plugin bundle also references a generic internal OpenAPI client (POST /api/v1/responses, GET /api/v1/responses/{responseId}, headers robloxctx-rcc, roblox-universe-id, robloxctx-authenticated-userid, roblox-place-id, roblox-game-id, idempotency-key); not observed in Assistant traffic.',
+        'Panel visibility in this build was gated by StudioAppSettings FFlagStudioRaiseAssistantVisibility (false by default; set true in local cache to open the panel during capture).',
+    ],
+}
+
+# ---------------------------------------------------------------------------
 # Markdown rendering
 # ---------------------------------------------------------------------------
 
@@ -2397,7 +2549,7 @@ def build_markdown(data):
     a(f"- Catalogue groups: **{len(data['groups'])}**, external endpoints: **{data['counts']['endpoints']}**")
     a(f"- Application base URL in local docs: `{data['base_url']}`")
     a('- Scope: HTTP calls made by this repository at runtime, in frontend JS, standalone helper scripts, Android sources, maintenance scripts and CI. '
-      'Native Roblox Studio executable strings are kept in a separate section at the end and are not counted as repository calls.')
+      'Native Roblox Studio executable strings and uncalled reference APIs (Material Generator, internal Studio Assistant) are kept in separate sections at the end and are not counted as repository calls.')
     a('- URLs are templates: `{...}` marks path/query placeholders, `[&...]` optional parameters. Credentials are sent only to the stated host; '
       'responses are JSON unless Content-Type says otherwise.')
     a('')
@@ -2505,6 +2657,68 @@ def build_markdown(data):
         for n in mgr['notes']:
             a(f'- {n}')
         a('')
+    asst = data.get('assistant_api_reference')
+    if asst and not asst.get('implemented'):
+        a('## Studio Assistant API (internal Studio reference only — not implemented; not repository calls)')
+        a('')
+        a('> **Internal Studio-only API, not called by roblox-studio-web.** Captured from a real Studio session for reference; '
+          'it uses the `.ROBLOSECURITY` session cookie, is undocumented and may change without notice. Not counted in the endpoint/group totals.')
+        a('')
+        a(f"- Service: {asst['service']}")
+        a(f"- Captured from: {asst['captured_from']}")
+        a(f"- Base URL: `{asst['base_url']}`")
+        a(f"- Auth: {asst['auth']['type']} (`{asst['auth']['cookie']}`), headers: {', '.join('`' + x + '`' for x in asst['auth']['headers'])}")
+        a(f"- Full notes: `{asst['docs']}`")
+        a('')
+        a(asst['summary'])
+        a('')
+        a('| Endpoint | Method | URL | Evidence |')
+        a('|---|---|---|---|')
+        for ep_ in asst['endpoints']:
+            method = ep_['method'].replace('|', ' / ')
+            a(f"| `{ep_['id']}` | `{method}` | `{ep_['url']}` | {ep_['evidence']} |")
+        a('')
+        conv = next((x for x in asst['endpoints'] if x['id'] == 'assistant-conversation'), None)
+        if conv:
+            a('### Conversation request fields (captured)')
+            a('')
+            for k, v in conv['body'].items():
+                a(f'- `{k}` — {v}')
+            a('')
+        stream = asst.get('stream')
+        if stream:
+            a('### Stream delivery (SignalR notifications)')
+            a('')
+            a(f"- Transport: {stream['transport']}")
+            a(f"- Framing: {stream['framing']}")
+            a('- Inner envelope:')
+            for k, v in stream['inner_envelope'].items():
+                a(f'  - `{k}` — {v}')
+            a('')
+            a('| Event `type` | Payload |')
+            a('|---|---|')
+            for ev in stream['events']:
+                payload = ev['payload'].replace('|', '\\|')
+                a(f"| `{ev['type']}` | `{payload}` |")
+            a('')
+            a(f"- Stop reasons seen/mapped: {', '.join('`' + x + '`' for x in stream['stop_reasons'])}")
+            for n in stream.get('notes', []):
+                a(f'- {n}')
+            a('')
+        a('### Conversation content block types')
+        a('')
+        for b in asst.get('conversation_block_types', []):
+            a(f'- `{b}`')
+        a('')
+        a(f"### Tool catalog ({len(asst['tools'])} tools, sent on every conversation request)")
+        a('')
+        a(', '.join('`' + t + '`' for t in asst['tools']))
+        a('')
+        a('### Notes')
+        a('')
+        for n in asst['notes']:
+            a(f'- {n}')
+        a('')
     return '\n'.join(out).rstrip() + '\n'
 
 
@@ -2525,6 +2739,7 @@ def build_json():
         'native_studio': NATIVE_STUDIO,
         'workflows': WORKFLOWS,
         'material_generator_reference': MATERIAL_GENERATOR_REFERENCE,
+        'assistant_api_reference': ASSISTANT_API_REFERENCE,
     }
 
 

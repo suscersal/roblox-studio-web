@@ -19,7 +19,7 @@ Purpose: a ground truth to check the emulator against ("do it like real Studio, 
 | `ExtraContent/models/` | 18 MB | `DataModelPatch.rbxm` (18 MB), `ServerCoreScripts.rbxm`, avatar context menu arrow, accessory ring | Binary models, not inspected in depth |
 | `StudioContent/models/` | 26 files | Rig builder (`AnthroRigs.rbxm`, Blocky/Mannequin/Rthro rig data), mannequins, windhose, ViewSelector meshes, AnimationEditor GUI | Test rigs and reference models |
 | `StudioContent/textures/`, `ExtraContent/textures/`, `PlatformContent/pc/textures/` | ~1 700 PNG | Studio UI icons (Toolbox, Terrain tools, Animation editor, ...), core textures | Icons for Explorer/Toolbox/Add dialog |
-| `BuiltInPlugins/`, `BuiltInStandalonePlugins/` | 2 x ~100 MB | `.rbxm` with the Studio plugins (Explorer, Properties, Assistant, Ribbon, ...). Compiled/optimised, not readable text | Not usable directly |
+| `BuiltInPlugins/`, `BuiltInStandalonePlugins/` | 2 x ~100 MB | `.rbxm` with the Studio plugins (Explorer, Properties, Assistant, Ribbon, ...). Compiled/optimised, not readable text | Assistant plugin was unpacked/captured, see [assistant-api.md](assistant-api.md); other plugins not inspected |
 | `SystemMenu.xml`, `StartPageSystemMenu.xml` | 14 KB / 2 KB | Real menu bar structure, see below | File/Edit/View menu layout |
 | `ComponentTypes.d.luau` | 39 KB | Generated Luau types of Studio's internal component framework | Not relevant to the emulator |
 | `shaders/`, `StudioFonts/`, `RobloxStudioBeta.exe`, `*.dll`, Qt5 | | Native part of Studio | Not usable |
@@ -33,7 +33,15 @@ Purpose: a ground truth to check the emulator against ("do it like real Studio, 
 4. **ProximityPrompt semantics** are specified by the tests (see the dedicated page). The default prompt UI script itself (`ProximityPrompt.lua`, the one that builds the `ProximityPrompts` ScreenGui with `Prompt`/`Indicator` BillboardGuis) is **not** present as a loose `.lua` file; it is probably packed inside one of the `.rbxm`/`.rbxp` files (not checked).
 5. **Menu bar.** `SystemMenu.xml` defines the real File menu order: New, Open, Open Recent (submenu), separator, Close, separator, Import 3D/Mesh importer, Insert from File, Export Place, separator, Save, Save As, Save to Roblox (+With Notes/As), separator, Publish to Roblox (+As), separator, Download a Copy, separator, Game Settings, Avatar Settings, Creator Config, separator, Studio Settings, Beta Features, ... Items can be gated by `fflag`/`internal` attributes.
 
-See also: [web-endpoints.md](web-endpoints.md) (server/web endpoints, incl. native publish/save/Team Create strings from the exe), [api-surface.md](api-surface.md) (services/methods/endpoints used by Studio's Lua), [proximityprompt-behavior.md](proximityprompt-behavior.md) and [publishing-api.md](publishing-api.md) (publish endpoints of the editor clone and the Roblox Open Cloud / Studio session cookie publish they call). The full local HTTP API dump (102 routes) is in [../api-dump.md](../api-dump.md) / [../api-dump.json](../api-dump.json), regenerated with `python3 tools/dump_api.py`. The external API catalogue this repository calls (Roblox web/Open Cloud, GitHub, assistant providers, CDNs, DoH, CI downloads; native exe strings kept separate) is [../roblox-api.md](../roblox-api.md) / [../roblox-api.json](../roblox-api.json), regenerated with `python3 tools/dump_roblox_api.py`.
+6. **Assistant API.** The built-in Assistant plugin posts conversation turns to
+   `https://apis.roblox.com//studio-assistant/v1/conversation` (empty `200` ACK) and receives streamed
+   `message_start` / `content_start` / `content_delta` / `content_end` / `message_delta` / `message_stop`
+   events as `AssistantPlugin` notifications on the shared userhub SignalR WebSocket
+   (`realtime-signalr.roblox.com`). Threads/messages are stored with `POST /studio-assistant/v1/threads…`.
+   See [assistant-api.md](assistant-api.md) for the captured request/response schemas, all 42 `studio_*`
+   tool definitions and tool-call flow.
+
+See also: [web-endpoints.md](web-endpoints.md) (server/web endpoints, incl. native publish/save/Team Create strings from the exe), [api-surface.md](api-surface.md) (services/methods/endpoints used by Studio's Lua), [assistant-api.md](assistant-api.md) (internal Studio Assistant API captured from a real session), [proximityprompt-behavior.md](proximityprompt-behavior.md) and [publishing-api.md](publishing-api.md) (publish endpoints of the editor clone and the Roblox Open Cloud / Studio session cookie publish they call). The full local HTTP API dump (102 routes) is in [../api-dump.md](../api-dump.md) / [../api-dump.json](../api-dump.json), regenerated with `python3 tools/dump_api.py`. The external API catalogue this repository calls (Roblox web/Open Cloud, GitHub, assistant providers, CDNs, DoH, CI downloads; native exe strings and uncalled reference APIs kept separate) is [../roblox-api.md](../roblox-api.md) / [../roblox-api.json](../roblox-api.json), regenerated with `python3 tools/dump_roblox_api.py`.
 
 ## Regenerating the data
 
@@ -49,6 +57,7 @@ plus a hand-kept `_ADD_NOT_CREATABLE` set in `app.py` for abstract classes the m
 
 ## Not covered / unverified
 
-- Contents of the `.rbxm`/`.rbxp` files (DataModelPatch, built-in plugins) were not opened.
+- Contents of the `.rbxm`/`.rbxp` files (DataModelPatch, other built-in plugins) were not opened; only the
+  Assistant plugin was unpacked (see [assistant-api.md](assistant-api.md)).
 - The `.lua` files are source text but belong to Roblox; they are only read for reference and are not copied into this repo.
 - Everything is one Studio build; other versions may differ.

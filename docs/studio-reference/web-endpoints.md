@@ -137,7 +137,27 @@ they only hint at field names.
 - Client version / OTA: `/v2/client-version/{}`, `/v2/client-version/{}/channel/{}`, `/v2/ota-version/`
 - `cloud/v2/universes/{}:generateText`, `cloud/v2/universes/{}/avatar-creation-tokens:batchGet`
 
+## Studio Assistant plugin (captured 2026-12-23)
+
+The built-in Assistant plugin (`BuiltInStandalonePlugins/.../Assistant.rbxm`) calls internal Studio endpoints
+under `https://apis.roblox.com/studio-assistant` with the Studio `.ROBLOSECURITY` session and `X-CSRF-TOKEN`,
+`Roblox-Place-Id`, `Roblox-Universe-Id` headers:
+
+- `POST //studio-assistant/v1/conversation` — sends the turn (`conversation: {system, tools[42], llm_config,
+  messages}`) and returns `200` with an empty body. The answer is streamed as `AssistantPlugin` notifications
+  (`message_start`, `content_start`, `content_delta`, `content_end`, `message_delta`, `message_stop`) over the
+  existing `realtime-signalr.roblox.com/userhub` SignalR WebSocket, correlated by `requestId`/`sequenceNumber`.
+- `POST /studio-assistant/v1/threads?placeId=…` and `POST /studio-assistant/v1/threads/{threadId}` — save
+  thread summaries and messages/contents (`mcpContent` JSON strings, `mcpVersion: "2025-11-25"`).
+- `GET /studio-assistant/v1/skills/assets?limit=100` — verified; returns `{"assets":[],"cursor":null}`.
+
+Plugin strings also show OpenAPI variants (`/v1/conversation:sse`, `/v1/subagent-conversation[:sse]`,
+`/v1/system-prompt`, storage client for threads/skills assets) that were not triggered in this run.
+Full captured schemas, the 42 `studio_*` tools and tool-call flow are in
+[assistant-api.md](assistant-api.md).
+
 ## Not covered
 
 - HTTP methods, payloads, auth headers and hosts of the native endpoints: needs a network capture of Studio publishing a place.
 - Web URLs built dynamically through more than one helper.
+- Assistant `:sse`/subagent paths, skills mutations, image attachments and error events (not captured; see [assistant-api.md](assistant-api.md#5-capture-notes-and-open-questions)).
