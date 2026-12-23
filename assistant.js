@@ -12,7 +12,6 @@
             key_ph: 'API key (not needed for Ollama)', key_saved_ph: 'Key saved (enter a new one to replace it)',
             model_aria: 'Model', model_ph: 'Model', list: 'List', save: 'Save', clrkey: 'Remove key',
             saved: 'Saved', key_removed: 'Key removed', error: 'Error', no_model: 'no model selected',
-            mode: 'Mode', mode_std: 'Standard (built-in)', mode_cust: 'Custom (your API)',
             loading_models: 'Loading model list…', models_n: 'Models: {n}. Start typing the name in the “Model” field.',
             models_fail: 'Failed: {msg}', no_server: 'Could not reach the server: {msg}',
             ctx: 'Send the selected object and the open script', opts: 'Options', shot: 'Send a scene screenshot (needs a vision model)', shot_fail: 'Could not capture the scene — sent without a screenshot.', input_ph: 'Ask about a script or an object…', send: 'Send',
@@ -49,7 +48,6 @@
             key_ph: 'API-ключ (не нужен для Ollama)', key_saved_ph: 'Ключ сохранён (введи новый, чтобы заменить)',
             model_aria: 'Модель', model_ph: 'Модель', list: 'Список', save: 'Сохранить', clrkey: 'Удалить ключ',
             saved: 'Сохранено', key_removed: 'Ключ удалён', error: 'Ошибка', no_model: 'модель не выбрана',
-            mode: 'Режим', mode_std: 'Обычный (встроенный)', mode_cust: 'Свой (через API)',
             loading_models: 'Загружаю список моделей…', models_n: 'Моделей: {n}. Начни вводить название в поле «Модель».',
             models_fail: 'Не получилось: {msg}', no_server: 'Не удалось связаться с сервером: {msg}',
             ctx: 'Передавать выбранный объект и открытый скрипт', opts: 'Настройки отправки', shot: 'Передавать скриншот сцены (нужна модель с картинками)', shot_fail: 'Не удалось снять сцену — отправлено без скриншота.', input_ph: 'Спроси про скрипт или объект…', send: 'Отправить',
@@ -198,7 +196,6 @@
   <input id="ai-url" aria-label="${esc(T('url_aria'))}" placeholder="${esc(T('url_ph'))}">
   <input id="ai-key" type="password" placeholder="${esc(T('key_ph'))}" autocomplete="off">
   <div class="row"><input id="ai-model" autocomplete="off" aria-label="${esc(T('model_aria'))}" placeholder="${esc(T('model_ph'))}"><button id="ai-load">${esc(T('list'))}</button></div>
-  <div class="row"><label id="ai-mode-lbl">${esc(T('mode'))}</label> <select id="ai-mode"><option value="standard">${esc(T('mode_std'))}</option><option value="custom">${esc(T('mode_cust'))}</option></select></div>
   <div id="ai-modlist" class="ai-modlist" hidden></div>
   <div class="row"><button id="ai-save">${esc(T('save'))}</button><button id="ai-clrkey">${esc(T('clrkey'))}</button></div>
   <div id="ai-note"></div>
@@ -243,14 +240,6 @@
             $('ai-key').placeholder = c.has_key ? T('key_saved_ph') : T('key_ph');
             const idx = PRESETS.findIndex(p => p[1] === c.base_url);
             $('ai-preset').value = String(idx >= 0 ? idx : PRESETS.length - 1);
-            $('ai-mode').value = c.mode || 'custom';
-            $('ai-url').disabled = c.mode === 'standard';
-            $('ai-model').disabled = c.mode === 'standard';
-            $('ai-mode').onchange = () => {
-                const std = $('ai-mode').value === 'standard';
-                $('ai-url').disabled = std;
-                $('ai-model').disabled = std;
-            };
             if (!c.model) { $('ai-settings').classList.add('open'); $('ai-gear').setAttribute('aria-expanded', 'true'); }
         } catch (e) { setNote(T('no_server', { msg: e })); }
     }
@@ -951,7 +940,7 @@
     });
     $('ai-preset').onchange = () => { const p = PRESETS[+$('ai-preset').value]; if (p[1]) $('ai-url').value = p[1]; };
     $('ai-save').onclick = async () => {
-        const body = { base_url: $('ai-url').value, model: $('ai-model').value, mode: $('ai-mode').value };
+        const body = { base_url: $('ai-url').value, model: $('ai-model').value };
         if ($('ai-key').value.trim()) body.api_key = $('ai-key').value;
         const c = await jpost('/api/assistant/config', body);
         setNote(c.ok ? T('saved') : (c.error || T('error')));
