@@ -800,14 +800,14 @@ class _RbxWS:
 
 
 def _rbx_ai_connect():
-    """Negotiate + WebSocket + SignalR handshake."""
-    st, data = _oc_cookie_call('POST', 'https://%s/userhub/negotiate?negotiateVersion=1' % _RBX_AI_HUB,
-                               headers={'User-Agent': _RBX_AI_UA})
-    token = data.get('connectionToken') or data.get('connectionId') if isinstance(data, dict) else None
-    if st != 200 or not token:
-        raise OSError('SignalR negotiate: HTTP %d %s' % (st, str(data)[:300]))
-    ws = _RbxWS.connect(_RBX_AI_HUB, '/userhub/?id=' + _urlparse.quote(token), _roblox_cookie())
+    """WebSocket + SignalR handshake. No negotiate step: userhub answers it with 404,
+    so we open the socket right away (SignalR's skipNegotiation)."""
+    ws = _RbxWS.connect(_RBX_AI_HUB, '/userhub', _roblox_cookie())
     ws.send('{"protocol":"json","version":1}\x1e')
+    ack = ws.recv()      # "{}" on success; subscribe before the POST is sent
+    if '"error"' in ack.split('\x1e')[0]:
+        ws.close()
+        raise OSError('SignalR handshake: ' + ack[:300])
     return ws
 
 
