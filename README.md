@@ -1,141 +1,87 @@
-[![Download](https://img.shields.io/github/downloads/suscersal/roblox-studio-web/total?label=Downloads&style=for-the-badge)](https://github.com/suscersal/roblox-studio-web/releases)
-[![Website](https://img.shields.io/badge/Website-suscersal.github.io-blue?style=for-the-badge)](https://suscersal.github.io/roblox-studio-web/)
+<div align="center">
 
 # 🎮 Roblox Studio Web
 
-**Аналог Roblox Studio** без тестов(полноценных) и плагинов, зато с 3D-просмотром.  
-Парсер `.rbxl` с веб-обёрткой на **Flask**.
+**Редактор `.rbxl` в браузере и на Android · `.rbxl` editor for the browser and Android**
 
-**A Roblox Studio clone** with a 3D viewport, built around a custom `.rbxl` parser and a Flask web wrapper.  
-🌐 **Website / Сайт:** [https://suscersal.github.io/roblox-studio-web/](https://suscersal.github.io/roblox-studio-web/)
+[![Build](https://github.com/suscersal/roblox-studio-web/actions/workflows/build-and-release.yml/badge.svg)](https://github.com/suscersal/roblox-studio-web/actions/workflows/build-and-release.yml)
+[![Downloads](https://img.shields.io/github/downloads/suscersal/roblox-studio-web/total?label=downloads)](https://github.com/suscersal/roblox-studio-web/releases)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-## 🇷🇺
+[📱 Скачать APK / Download APK](https://github.com/suscersal/roblox-studio-web/releases/latest/download/app-debug.apk) · [🌐 Сайт / Website](https://suscersal.github.io/roblox-studio-web/) · [Русский](#-русский) · [English](#-english)
 
-### О проекте
+<img src="screenshots/1.png" width="45%"> <img src="screenshots/2.png" width="45%">
+<img src="screenshots/3.png" width="45%"> <img src="screenshots/4.png" width="45%">
 
-Веб-редактор `.rbxl` файлов на Python. Открывает, показывает и редактирует Roblox-проекты в браузере.
+</div>
 
-**Ядро:** самописный бинарный парсер `.rbxl` с поддержкой:
-- LZ4-декомпрессии чанков
-- Interleaved-массивов (uint32, uint64, float)
-- Roblox float формата
-- Delta-кодирования referent'ов
-- Всех основных типов свойств (CFrame, Vector3, Color3, UDim2, NumberSequence, Font и др.)
+> Неофициальный проект, не связан с Roblox Corporation. / Unofficial project, not affiliated with Roblox Corporation.
 
-**Интерфейс:** Flask + HTML/CSS/JavaScript.
+## 🇷🇺 Русский
+
+Аналог Roblox Studio на **Flask + Three.js** с собственным бинарным парсером `.rbxl`. Эмуляция неполная: не всё работает как в настоящей Studio, полноценных тестов пока нет.
 
 ### Возможности
 
-- 📂 Открытие `.rbxl` (бинарный парсинг INST/PRNT/PROP чанков)
-- 💾 Сохранение `.rbxl` (байтовая копия или полная пересборка)
-- 🌳 Explorer с иконками классов и поиском
-- 🧊 3D-вьюпорт (Part, WedgePart, SpherePart, TrussPart, Seat и др.)
-- 📝 Инспектор свойств + редактор CFrame
-- 💻 Редактор Lua-скриптов (CodeMirror с подсветкой Lua)
-- ➕➖ Добавление/удаление объектов (33 класса на выбор)
-- ▶️ Play-режим: простая физическая симуляция + камера от первого лица
-  (управление WASD/джойстик на тач-устройствах) — экспериментально
-- ☁️ Публикация в Roblox Open Cloud API
-- ⌨️ Горячие клавиши
-- 📱 Android-приложение (WebView + встроенный Python через Chaquopy,
-  с фоновыми hot-обновлениями без переустановки APK) — см.
-  [`android/README-ANDROID.md`](android/README-ANDROID.md)
+- **Редактор:** открытие и сохранение `.rbxl`, Explorer, свойства, 3D-вьюпорт, перемещение, поворот и масштаб
+- **Скрипты и Play:** редактор Lua, запуск скриптов и GUI (Lua VM fengari), физика и управление персонажем — экспериментально
+- **Расширения:** плагины `.lua` / `.luau` / `.rbxm`, Toolbox, ИИ-ассистент, совместная работа по коду комнаты
+- **Облако:** открытие и публикация мест через Roblox
+- **Интерфейс:** стиль macOS, горизонтальная раскладка для телефона, эффект стекла, русский и английский
+- **Android:** приложение с обновлениями по воздуху и откатом неудачного обновления
 
-### Установка и запуск
+### Запуск
 
-```
+```bash
 git clone https://github.com/suscersal/roblox-studio-web.git
 cd roblox-studio-web
-python3 app.py
+pip install flask zstandard   # zstandard нужен для новых файлов Roblox
+python3 app.py place.rbxl     # имя файла необязательно
 ```
 
-Отдельно ставить зависимости не нужно — `app.py` сам поставит `flask`
-через pip при первом запуске, если его ещё нет.
+Откройте `http://localhost:47182` (если порт занят, адрес будет в консоли). Сборка Android: [`android/README-ANDROID.md`](android/README-ANDROID.md).
 
-Открыть: `http://localhost:8080`  
-С файлом: `python3 app.py place.rbxl`
+## 🇬🇧 English
 
-### Горячие клавиши
-
-| Клавиши | Действие |
-|---|---|
-| Ctrl+O | Открыть файл |
-| Ctrl+S | Сохранить |
-| Ctrl+Shift+S | Сохранить как... |
-| Delete | Удалить выбранный объект |
-| Escape | Закрыть окно / снять выделение |
-| F5 | Обновить 3D-сцену |
-| F | Навести камеру на выбранный объект |
-
-## EN
-
-### About
-
-A web-based `.rbxl` editor written in Python. It opens, views, and edits Roblox projects in the browser.
-
-**Core:** a custom binary `.rbxl` parser with support for:
-- LZ4 chunk decompression
-- Interleaved arrays (uint32, uint64, float)
-- Roblox float format
-- Delta-encoded referents
-- Major property types (CFrame, Vector3, Color3, UDim2, NumberSequence, Font, etc.)
-
-**Frontend:** Flask + HTML/CSS/JavaScript.
+A Roblox Studio clone built with **Flask + Three.js** and a custom binary `.rbxl` parser. The emulation is partial: not everything behaves like real Studio, and there is no full test suite yet.
 
 ### Features
 
-- 📂 Open `.rbxl` files with binary INST/PRNT/PROP parsing
-- 💾 Save `.rbxl` files as a byte-exact copy or full rebuild
-- 🌳 Explorer with class icons and search
-- 🧊 3D viewport (Part, WedgePart, SpherePart, TrussPart, Seat, etc.)
-- 📝 Property inspector + CFrame editor
-- 💻 Lua script editor (CodeMirror with Lua syntax highlighting)
-- ➕➖ Add/delete objects (33 selectable classes)
-- ▶️ Play mode: basic physics simulation + first-person camera
-  (WASD / on-screen joystick on touch devices) — experimental
-- ☁️ Roblox Open Cloud API publishing
-- ⌨️ Keyboard shortcuts
-- 📱 Android app (WebView + embedded Python via Chaquopy, with
-  background hot-updates that don't require reinstalling the APK) —
-  see [`android/README-ANDROID.md`](android/README-ANDROID.md)
+- **Editor:** open and save `.rbxl`, Explorer, properties, 3D viewport, move, rotate and scale
+- **Scripts & Play:** Lua editor, script and GUI execution (fengari Lua VM), physics and character controls — experimental
+- **Extensions:** `.lua` / `.luau` / `.rbxm` plugins, Toolbox, AI assistant, room-code collaboration
+- **Cloud:** open and publish places through Roblox
+- **Interface:** macOS style, landscape phone layout, glass effect, English and Russian
+- **Android:** app with over-the-air updates and rollback of a failed update
 
-### Setup & Run
+### Run
 
-```
+```bash
 git clone https://github.com/suscersal/roblox-studio-web.git
 cd roblox-studio-web
-python3 app.py
+pip install flask zstandard   # zstandard is needed for newer Roblox files
+python3 app.py place.rbxl     # the file is optional
 ```
 
-No separate dependency install needed — `app.py` installs `flask` via
-pip on first run if it isn't already present.
+Open `http://localhost:47182` (if the port is busy, the console shows the address). Android build: [`android/README-ANDROID.md`](android/README-ANDROID.md).
 
-Open: `http://localhost:8080`  
-With file: `python3 app.py place.rbxl`
+## ⌨️ Горячие клавиши / Shortcuts
 
-### Keyboard Shortcuts
+| Клавиши / Keys | Действие | Action |
+|---|---|---|
+| `Ctrl+O` | Открыть | Open |
+| `Ctrl+S` | Сохранить | Save |
+| `Ctrl+Shift+S` | Сохранить как | Save as |
+| `Delete` | Удалить объект | Delete object |
+| `Escape` | Закрыть / снять выделение | Close / deselect |
+| `F` | Камера на объект | Focus selection |
+| `F5` | Обновить сцену | Refresh viewport |
 
-| Keys | Action |
-|---|---|
-| Ctrl+O | Open file |
-| Ctrl+S | Save |
-| Ctrl+Shift+S | Save as... |
-| Delete | Delete selected object |
-| Escape | Close dialog / deselect |
-| F5 | Refresh 3D viewport |
-| F | Focus camera on selected object |
+## Авторство / Credits
 
-### Screenshots
+Значительная часть кода и этот README написаны с помощью Claude. / A large part of the code and this README were written with the help of Claude.
 
-![](https://github.com/suscersal/roblox-studio-web/blob/main/screenshots/1.png)
-![](https://github.com/suscersal/roblox-studio-web/blob/main/screenshots/2.png)
-![](https://github.com/suscersal/roblox-studio-web/blob/main/screenshots/3.png)
-![](https://github.com/suscersal/roblox-studio-web/blob/main/screenshots/4.png)
-
-
-Part of the code and the README were written by Claude Sonnet 4.6 (I’m not familiar with binary files, and I don’t have the time to write the README myself right now).
-
-## License / Лицензия
+## 📄 License / Лицензия
 
 Copyright (C) 2026 suscersal. [AGPL-3.0-only](LICENSE).
 Versions released earlier remain under GPL-3.0. Third-party files (`vendor/`, Roblox resources in `content/`, `asset_cache/`) are not covered and keep their owners’ terms.

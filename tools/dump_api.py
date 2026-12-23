@@ -523,6 +523,45 @@ def _type_name_of_expr(node, tenv):
     return None
 
 
+def _const_strings(node):
+    """Known string keys/values from module-level literal containers (dict keys, tuple/list items)."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        out = []
+        for e in node.elts:
+            ok, v = _literal(e)
+            if ok and isinstance(v, str):
+                out.append(v)
+        return out or None
+    if isinstance(node, ast.Dict):
+        out = []
+        for k in node.keys:
+            ok, v = _literal(k) if k is not None else (False, None)
+            if ok and isinstance(v, str):
+                out.append(v)
+        return out or None
+    return None
+
+
+def _module_const_map(tree):
+    out = {}
+    for st in tree.body:
+        if isinstance(st, ast.Assign):
+            targets = st.targets
+        elif isinstance(st, ast.AnnAssign) and st.value is not None:
+            targets = [st.target]
+        else:
+            continue
+        vals = _const_strings(st.value)
+        if vals is None:
+            continue
+        for t in targets:
+            if isinstance(t, ast.Name):
+                out[t.id] = vals
+    return out
+
+
 def _nested_defs(func):
     """Function definitions directly inside this function scope (not inside each other)."""
     out = {}
@@ -556,9 +595,10 @@ def _all_nested_defs(func):
 class InputCollector:
     """Collects structured request fields for one route, following helper calls."""
 
-    def __init__(self, helpers, parents):
+    def __init__(self, helpers, parents, const_map=None):
         self.helpers = helpers
         self.parents = parents
+        self.const_map = const_map or {}
         self.fields = {b: {} for b in BUCKETS}
         self.active = set()
 
@@ -713,11 +753,39 @@ class InputCollector:
                         env.setdefault(st.target.id, set()).update(o)
         return env
 
+    def _bind_loop_lits(self, target, iter_node, lits):
+        """for k in CONST / for k, _ in CONST.items() -> bind the loop variable to string keys."""
+        vals = None
+        items = False
+        if isinstance(iter_node, ast.Call) and isinstance(iter_node.func, ast.Attribute) \
+                and iter_node.func.attr in ('items', 'keys') \
+                and isinstance(iter_node.func.value, ast.Name):
+            vals = self.const_map.get(iter_node.func.value.id)
+            items = iter_node.func.attr == 'items'
+        elif isinstance(iter_node, ast.Name):
+            vals = self.const_map.get(iter_node.id)
+        else:
+            vals = _const_strings(iter_node)
+        if not vals:
+            return
+        if isinstance(target, ast.Name):
+            lits.setdefault(target.id, set()).update(vals)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            if items and target.elts and isinstance(target.elts[0], ast.Name):
+                lits.setdefault(target.elts[0].id, set()).update(vals)
+            else:
+                for elt, val in zip(target.elts, vals):
+                    if isinstance(elt, ast.Name) and isinstance(val, str):
+                        lits.setdefault(elt.id, set()).add(val)
+
     def _build_lits(self, func, seed_lits, seed_tenv):
         lits = {k: set(v) for k, v in (seed_lits or {}).items()}
         tenv = dict(seed_tenv or {})
         for _ in range(3):
             for st in _iter_own_statements(func):
+                if isinstance(st, ast.For):
+                    self._bind_loop_lits(st.target, st.iter, lits)
+                    continue
                 targets, value = [], None
                 if isinstance(st, ast.Assign):
                     targets, value = st.targets, st.value
@@ -811,10 +879,14 @@ class InputCollector:
         func = self.helpers.get(name)
         if func is None:
             return
+        # _collab_track's wrapper reads internal body fields (prop/refs) only for
+        # some kinds; every wrapped route shares the peer headers from _collab_who.
+        if name == '_collab_track':
+            who = self.helpers.get('_collab_who')
+            if who is not None:
+                self._scan_scope(who, {}, {}, {})
+            return
         self._bind_and_scan(func, dec, {}, {}, {}, closure=False)
-        for sub in _all_nested_defs(func):
-            if id(sub) not in self.active:
-                self._scan_scope(sub, {}, {}, {})
 
     def scan_globals(self, path):
         """before_request hooks that read request data for every API route."""
@@ -840,10 +912,10 @@ def _iter_scope_nodes(func):
 
 
 def analyze_function(node, source_lines, helper_shapes=None, helpers=None, parents=None,
-                     route=True):
+                     route=True, const_map=None):
     helpers = helpers or {}
     parents = parents or {}
-    collector = InputCollector(helpers, parents)
+    collector = InputCollector(helpers, parents, const_map)
     if route:
         collector.scan_route(node)
     else:
@@ -903,11 +975,17 @@ def collect_routes():
     source_lines = source.splitlines()
     tree = ast.parse(source)
     funcs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    helpers = {n.name: n for n in funcs}
+    helpers = {}
+    for n in funcs:
+        is_route = any(isinstance(d, ast.Call) and _call_name(d) in ('flask_app.route', 'app.route')
+                       for d in n.decorator_list)
+        if not is_route:
+            helpers[n.name] = n
     parents = {}
     for par in ast.walk(tree):
         for ch in ast.iter_child_nodes(par):
             parents[id(ch)] = par
+    const_map = _module_const_map(tree)
     # First pass: response shapes of top-level helpers (e.g. _oc_reply, _cg_fail,
     # _assistant_guard) so routes returning them get the real JSON keys too.
     helper_shapes = {}
@@ -937,7 +1015,8 @@ def collect_routes():
                                if isinstance(x, ast.Constant) and isinstance(x.value, str)]
             other_decs = [ast.unparse(d) for d in node.decorator_list if d is not dec]
             doc = ast.get_docstring(node) or ''
-            info = analyze_function(node, source_lines, helper_shapes, helpers, parents)
+            info = analyze_function(node, source_lines, helper_shapes, helpers, parents,
+                                    const_map=const_map)
             collector = info['collector']
             for d in node.decorator_list:
                 if d is not dec and isinstance(d, ast.Call):
@@ -1072,6 +1151,22 @@ def _format_response(desc):
     else:
         body = kind
     return f'`{status}` {body}'
+
+
+def _format_field(name, meta):
+    parts = []
+    if meta.get('required'):
+        parts.append('required')
+    else:
+        parts.append('optional')
+    if 'default' in meta:
+        d = json.dumps(meta['default'], ensure_ascii=False)
+        if len(d) > 60:
+            d = d[:59] + '…'
+        parts.append('default `' + d + '`')
+    if meta.get('note'):
+        parts.append(str(meta['note']))
+    return f"`{name}` — {meta.get('type', 'any')} ({'; '.join(parts)})"
 
 
 def build_markdown(data):
