@@ -1735,9 +1735,13 @@ def api_roblox_assistant_diagnostics():
     def connect_address(address, timeout=5):
         family, socktype, proto, sockaddr = address
         sock = socket.socket(family, socktype, proto)
-        sock.settimeout(timeout)
-        sock.connect(sockaddr)
-        return sock
+        try:
+            sock.settimeout(timeout)
+            sock.connect(sockaddr)
+            return sock
+        except Exception:
+            sock.close()
+            raise
 
     def tls_probe(address, host, min_version=None, max_version=None, alpn=None):
         started = time.monotonic()
