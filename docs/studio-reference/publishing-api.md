@@ -8,6 +8,9 @@ and `docs/studio-reference/web-endpoints.md`.
 publish transaction used by native Studio (`0.751.0.7511598`) and the cookie flow in this app was captured
 from real Studio traffic through mitmproxy (2026-12-22); sections 4 and 9 give the exact HTTP structure.
 Other native Studio endpoints at the end are still only strings from `RobloxStudioBeta.exe` unless noted.
+The generated catalogue of all external APIs called by the repository (with request/response fields,
+auth, callers and fallbacks, plus native exe strings in a separate section) is
+[`../roblox-api.md`](../roblox-api.md) / [`../roblox-api.json`](../roblox-api.json).
 
 ## 1. Flow at a glance
 

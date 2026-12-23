@@ -3,7 +3,7 @@
 > Auto-generated from `app.py` by `python3 tools/dump_api.py`. Do not edit by hand: change `app.py` and re-run the tool. Machine-readable copy: `docs/api-dump.json`.
 
 - Base URL: `http://127.0.0.1:47182` (Flask server, `PORT` in `app.py`; `0.0.0.0`, `threaded=True`)
-- Route decorators: **101**, unique paths: **99**
+- Route decorators: **102**, unique paths: **100**
 - Response envelope: JSON `{"ok": true/false, ...}`, errors use HTTP 4xx/5xx with `error`. Exceptions are documented per endpoint below.
 - Request fields are extracted **statically** from `request.get_json()` / `request.args` / `request.files` / `request.form` / `request.headers` usage, including fields read inside helper functions (e.g. `_ai_prepare`, `_collab_touch`, `_alang`). `type`, `default` and `required` are inferred from literals, defaults, conversions and checks; `required` is heuristic (direct indexing with no guard), so always check the handler and docstring for exact semantics.
 - Headers: `X-Lang` (`ru`/`en`) selects the language of server messages where `_alang` is used; `X-Collab-Id` / `X-Collab-Name` identify a collaboration peer; `X-Collab-Token` is the room code required for remote (non-localhost) writes and `/api/collab/*` while a room is active.
@@ -17,7 +17,7 @@
 | [Files & Places](#files-places) | 14 |
 | [Roblox Account & Experiences](#roblox-account-experiences) | 11 |
 | [Open Cloud (Toolbox & Experience)](#open-cloud-toolbox-experience) | 6 |
-| [Scene & Instances](#scene-instances) | 16 |
+| [Scene & Instances](#scene-instances) | 17 |
 | [Scene & Assets](#scene-assets) | 6 |
 | [Avatars & Appearance](#avatars-appearance) | 6 |
 | [Collab & Git](#collab-git) | 12 |
@@ -34,7 +34,7 @@
 
 ### `POST /api/publish`
 
-- Handler: `api_publish` (`app.py:5538`)
+- Handler: `api_publish` (`app.py:5556`)
 - Frontend callers: `cloud.js`, `script.js`
 - JSON body:
   - `api_key` — string (optional; default `""`)
@@ -84,7 +84,7 @@ the CURRENT scene is sent: it is serialized into a temporary .rbxl (the local fi
 
 ### `GET /api/browse`
 
-- Handler: `api_browse` (`app.py:5815`)
+- Handler: `api_browse` (`app.py:5833`)
 - Frontend callers: `script.js`
 - Query:
   - `path` — string (optional)
@@ -99,7 +99,7 @@ the CURRENT scene is sent: it is serialized into a temporary .rbxl (the local fi
 
 ### `GET, POST /api/export/rbxm`
 
-- Handler: `api_export_rbxm` (`app.py:5654`)
+- Handler: `api_export_rbxm` (`app.py:5672`)
 - Frontend callers: `script.js`
 - JSON body:
   - `path` — any (optional)
@@ -128,7 +128,7 @@ Android puts the file into the private folder before exporting via SAF.
 
 ### `POST /api/import/rbxm`
 
-- Handler: `api_import_rbxm` (`app.py:5776`); decorators: `_collab_track('import')`
+- Handler: `api_import_rbxm` (`app.py:5794`); decorators: `_collab_track('import')`
 - Frontend callers: `script.js`
 - JSON body:
   - `parent` — any (optional)
@@ -152,7 +152,7 @@ the file chosen via SAF into the app's private folder).
 
 ### `POST /api/import/rbxm/cancel`
 
-- Handler: `api_import_rbxm_cancel` (`app.py:5769`)
+- Handler: `api_import_rbxm_cancel` (`app.py:5787`)
 - Frontend callers: `script.js`
 - JSON body:
   - `token` — any (optional)
@@ -166,7 +166,7 @@ the file chosen via SAF into the app's private folder).
 
 ### `POST /api/import/rbxm/confirm`
 
-- Handler: `api_import_rbxm_confirm` (`app.py:5756`); decorators: `_collab_track('import')`
+- Handler: `api_import_rbxm_confirm` (`app.py:5774`); decorators: `_collab_track('import')`
 - Frontend callers: `script.js`
 - JSON body:
   - `token` — any (optional)
@@ -188,7 +188,7 @@ Confirmation of importing a model with scripts: {token}. The file is already in 
 
 ### `POST /api/import/rbxm/upload`
 
-- Handler: `api_import_rbxm_upload` (`app.py:5789`); decorators: `_collab_track('import')`
+- Handler: `api_import_rbxm_upload` (`app.py:5807`); decorators: `_collab_track('import')`
 - Frontend callers: `script.js`
 - Multipart files:
   - `file` — file (optional)
@@ -213,7 +213,7 @@ Import of an .rbxm chosen with an ordinary <input type=file> (see /api/open/uplo
 
 ### `POST /api/new`
 
-- Handler: `api_new` (`app.py:4095`); decorators: `_collab_track('reload')`
+- Handler: `api_new` (`app.py:4113`); decorators: `_collab_track('reload')`
 - Frontend callers: `script.js`
 - JSON body:
   - `template` — string (optional)
@@ -261,7 +261,7 @@ works as usual — the path just has to be chosen when saving.
 
 ### `POST /api/open/place`
 
-- Handler: `api_open_place` (`app.py:3155`); decorators: `_collab_track('reload')`
+- Handler: `api_open_place` (`app.py:3173`); decorators: `_collab_track('reload')`
 - Frontend callers: `script.js`
 - JSON body:
   - `name` — string (optional; default `""`)
@@ -356,7 +356,7 @@ except the internal copy of a download in recent_files/.
 
 ### `POST /api/save`
 
-- Handler: `api_save` (`app.py:5378`)
+- Handler: `api_save` (`app.py:5396`)
 - Frontend callers: `script.js`
 - JSON body:
   - `path` — any (optional)
@@ -372,7 +372,7 @@ except the internal copy of a download in recent_files/.
 
 ### `GET /api/save/download`
 
-- Handler: `api_save_download` (`app.py:5604`)
+- Handler: `api_save_download` (`app.py:5622`)
 - Frontend callers: `script.js`
 - Query:
   - `name` — string (optional; default `"place.rbxl"`)
@@ -413,7 +413,7 @@ attachment, deleting the temporary file immediately.
 
 ### `GET, POST, DELETE /api/roblox/api-key`
 
-- Handler: `api_roblox_api_key` (`app.py:6059`)
+- Handler: `api_roblox_api_key` (`app.py:6077`)
 - Frontend callers: `script.js`
 - JSON body:
   - `api_key` — string (optional; default `""`)
@@ -439,7 +439,7 @@ last 4 characters for recognition — the key itself is not returned.
 
 ### `POST /api/roblox/api-key/validate`
 
-- Handler: `api_roblox_api_key_validate` (`app.py:6098`)
+- Handler: `api_roblox_api_key_validate` (`app.py:6116`)
 - Frontend callers: `script.js`
 - JSON body:
   - `assetId` — string (optional; default `""`)
@@ -469,7 +469,7 @@ specific asset).
 
 ### `GET /api/roblox/auth-status`
 
-- Handler: `api_roblox_auth_status` (`app.py:5891`)
+- Handler: `api_roblox_auth_status` (`app.py:5909`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -481,7 +481,7 @@ specific asset).
 
 ### `POST /api/roblox/cookie`
 
-- Handler: `api_roblox_cookie_save` (`app.py:5896`)
+- Handler: `api_roblox_cookie_save` (`app.py:5914`)
 - Frontend callers: `script.js`
 - JSON body:
   - `cookie` — string (optional; default `""`)
@@ -504,7 +504,7 @@ full access to the account, and the server listens on 0.0.0.0.
 
 ### `GET /api/roblox/experience/places`
 
-- Handler: `api_roblox_experience_places` (`app.py:3136`)
+- Handler: `api_roblox_experience_places` (`app.py:3154`)
 - Frontend callers: `script.js`
 - Query:
   - `rootPlaceId` — string (optional; default `""`)
@@ -547,7 +547,7 @@ thumbnails.roblox.com. We return up to 150, newest changes first.
 
 ### `POST /api/roblox/logout`
 
-- Handler: `api_roblox_logout` (`app.py:5936`)
+- Handler: `api_roblox_logout` (`app.py:5954`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -560,7 +560,7 @@ thumbnails.roblox.com. We return up to 150, newest changes first.
 
 ### `GET /api/roblox/me`
 
-- Handler: `api_roblox_me` (`app.py:8075`)
+- Handler: `api_roblox_me` (`app.py:8093`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -579,7 +579,7 @@ the standard Roblox «noob» instead of the player's avatar).
 
 ### `GET /api/roblox/thumb`
 
-- Handler: `api_roblox_thumb` (`app.py:3039`)
+- Handler: `api_roblox_thumb` (`app.py:3057`)
 - Frontend callers: `script.js`
 - Query:
   - `u` — string (optional; default `""`)
@@ -601,7 +601,7 @@ Only https hosts *.rbxcdn.com are allowed (SSRF protection).
 
 ### `GET /api/roblox/userid`
 
-- Handler: `api_roblox_userid` (`app.py:4844`)
+- Handler: `api_roblox_userid` (`app.py:4862`)
 - Frontend callers: `script.js`
 - Query:
   - `username` — string (optional; default `""`)
@@ -647,7 +647,7 @@ Requires .ROBLOSECURITY (authorization).
 
 ### `GET /api/cloud/toolbox/asset/<asset_id>`
 
-- Handler: `api_cloud_toolbox_asset` (`app.py:6326`)
+- Handler: `api_cloud_toolbox_asset` (`app.py:6344`)
 - Path parameters: `asset_id` (string)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -663,7 +663,7 @@ Creator Store asset details: GET toolbox-service/v2/assets/{id}.
 
 ### `POST /api/cloud/toolbox/insert`
 
-- Handler: `api_cloud_toolbox_insert` (`app.py:6341`); decorators: `_collab_track('import')`
+- Handler: `api_cloud_toolbox_insert` (`app.py:6359`); decorators: `_collab_track('import')`
 - Frontend callers: `cloud.js`
 - JSON body:
   - `assetId` — string (optional; default `""`)
@@ -689,7 +689,7 @@ Body: {assetId, parent}.
 
 ### `GET /api/cloud/toolbox/search`
 
-- Handler: `api_cloud_toolbox_search` (`app.py:6308`)
+- Handler: `api_cloud_toolbox_search` (`app.py:6326`)
 - Frontend callers: `cloud.js`
 - Query:
   - `category` — string (optional; default `"Model"`)
@@ -710,7 +710,7 @@ Creator Store search: GET toolbox-service/v2/assets:search (searchCategoryType i
 
 ### `GET, PATCH /api/cloud/universe/<universe_id>`
 
-- Handler: `api_cloud_universe` (`app.py:6438`)
+- Handler: `api_cloud_universe` (`app.py:6456`)
 - Path parameters: `universe_id` (string)
 - JSON body:
   - `consoleEnabled` — any (optional)
@@ -739,7 +739,7 @@ updateMask is assembled from the fields sent.
 
 ### `POST /api/cloud/universe/<universe_id>/restart`
 
-- Handler: `api_cloud_universe_restart` (`app.py:6476`)
+- Handler: `api_cloud_universe_restart` (`app.py:6494`)
 - Path parameters: `universe_id` (string)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -756,7 +756,7 @@ this method has no cookie analog).
 
 ### `GET /api/toolbox/thumb/<int:asset_id>`
 
-- Handler: `api_toolbox_thumb` (`app.py:3104`)
+- Handler: `api_toolbox_thumb` (`app.py:3122`)
 - Path parameters: `asset_id` (int)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -790,10 +790,11 @@ The response is always 200: if fetching failed — we return an SVG placeholder 
 | POST | `/api/transform` | `api_transform` | Batch transform editing (one request for the whole gesture in the editor). |
 | GET | `/api/transform_info` | `api_transform_info` | For the gizmo: the pivot, dimensions and (for a part) the size/pose of the selected objects. |
 | GET | `/api/tree` | `api_tree` |  |
+| GET | `/api/user-thumb` | `api_user_thumb` | A user's avatar picture for rbxthumb://type=Avatar...: looked up by UserId, served through /api/roblox/thumb. |
 
 ### `GET /api/all_instances`
 
-- Handler: `api_all_instances` (`app.py:4316`)
+- Handler: `api_all_instances` (`app.py:4334`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -806,7 +807,7 @@ The response is always 200: if fetching failed — we return an SVG placeholder 
 
 ### `GET /api/gui_tree`
 
-- Handler: `api_gui_tree` (`app.py:4515`)
+- Handler: `api_gui_tree` (`app.py:4533`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -819,7 +820,7 @@ The response is always 200: if fetching failed — we return an SVG placeholder 
 
 ### `PUT /api/instance`
 
-- Handler: `api_add` (`app.py:5273`); decorators: `_collab_track('add')`
+- Handler: `api_add` (`app.py:5291`); decorators: `_collab_track('add')`
 - Frontend callers: `assistant.js`, `plugins.js`, `script.js`
 - JSON body:
   - `anchored` — any (optional; default `true`)
@@ -847,7 +848,7 @@ The response is always 200: if fetching failed — we return an SVG placeholder 
 
 ### `DELETE /api/instance/<int:ref>`
 
-- Handler: `api_delete` (`app.py:5366`); decorators: `_collab_track('del')`
+- Handler: `api_delete` (`app.py:5384`); decorators: `_collab_track('del')`
 - Path parameters: `ref` (int)
 - Headers:
   - `X-Collab-Id` — string (optional; default `""`)
@@ -862,7 +863,7 @@ The response is always 200: if fetching failed — we return an SVG placeholder 
 
 ### `GET /api/instance/<int:ref>`
 
-- Handler: `api_get_instance` (`app.py:4797`)
+- Handler: `api_get_instance` (`app.py:4815`)
 - Path parameters: `ref` (int)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -875,7 +876,7 @@ The response is always 200: if fetching failed — we return an SVG placeholder 
 
 ### `POST /api/instance/<int:ref>`
 
-- Handler: `api_set_prop` (`app.py:5163`); decorators: `_collab_track('set')`
+- Handler: `api_set_prop` (`app.py:5181`); decorators: `_collab_track('set')`
 - Path parameters: `ref` (int)
 - JSON body:
   - `prop` — any (optional)
@@ -893,7 +894,7 @@ The response is always 200: if fetching failed — we return an SVG placeholder 
 
 ### `GET /api/lighting`
 
-- Handler: `api_lighting` (`app.py:7791`)
+- Handler: `api_lighting` (`app.py:7809`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -909,7 +910,7 @@ positions — the client builds light and a cheap glow from them (in a single Po
 
 ### `GET /api/particles`
 
-- Handler: `api_particles` (`app.py:5222`)
+- Handler: `api_particles` (`app.py:5240`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -926,7 +927,7 @@ the part itself (then particles appear within the part's volume).
 
 ### `GET /api/proximity_prompts`
 
-- Handler: `api_proximity_prompts` (`app.py:4699`)
+- Handler: `api_proximity_prompts` (`app.py:4717`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -944,7 +945,7 @@ only the static data from the file.
 
 ### `POST /api/reparent`
 
-- Handler: `api_reparent` (`app.py:5316`); decorators: `_collab_track('move')`
+- Handler: `api_reparent` (`app.py:5334`); decorators: `_collab_track('move')`
 - Frontend callers: `assistant.js`, `plugins.js`, `script.js`
 - JSON body:
   - `parent` — integer (optional)
@@ -966,7 +967,7 @@ as in Roblox, only the tree changes.
 
 ### `GET, POST /api/scene`
 
-- Handler: `api_scene` (`app.py:4621`)
+- Handler: `api_scene` (`app.py:4639`)
 - Frontend callers: `script.js`
 - JSON body:
   - `chunk` — boolean (optional)
@@ -1000,7 +1001,7 @@ as in Roblox, only the tree changes.
 
 ### `GET /api/scripts`
 
-- Handler: `api_scripts` (`app.py:4461`)
+- Handler: `api_scripts` (`app.py:4479`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1013,7 +1014,7 @@ as in Roblox, only the tree changes.
 
 ### `GET /api/spawn`
 
-- Handler: `api_spawn_point` (`app.py:4739`)
+- Handler: `api_spawn_point` (`app.py:4757`)
 - Frontend callers: `script.js`
 - Query:
   - `team` — string (optional)
@@ -1029,7 +1030,7 @@ as in Roblox, only the tree changes.
 
 ### `POST /api/transform`
 
-- Handler: `api_transform` (`app.py:5068`)
+- Handler: `api_transform` (`app.py:5086`)
 - Frontend callers: `script.js`
 - JSON body:
   - `ops` — any (optional)
@@ -1053,7 +1054,7 @@ ops: [{ref, delta:{r:[9], t:[3], pivot:[3], k}}           — a rigid shift/rota
 
 ### `GET /api/transform_info`
 
-- Handler: `api_transform_info` (`app.py:5015`)
+- Handler: `api_transform_info` (`app.py:5033`)
 - Frontend callers: `script.js`
 - Query:
   - `refs` — string (optional; default `""`)
@@ -1070,7 +1071,7 @@ For the gizmo: the pivot, dimensions and (for a part) the size/pose of the selec
 
 ### `GET /api/tree`
 
-- Handler: `api_tree` (`app.py:4556`)
+- Handler: `api_tree` (`app.py:4574`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1080,6 +1081,26 @@ For the gizmo: the pivot, dimensions and (for a part) the size/pose of the selec
   - `400` {ok: boolean, error: any}
 - Detected `jsonify` keys: `error`, `ok`, `tree`
 - Detected status codes: 200, 400
+
+### `GET /api/user-thumb`
+
+- Handler: `api_user_thumb` (`app.py:3039`)
+- Frontend callers: `script.js`
+- Query:
+  - `id` — string (optional; default `""`)
+  - `type` — string (optional; default `""`)
+- Headers:
+  - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
+  - `X-Lang` — string (optional; default `""`)
+- Responses:
+  - `302` response
+  - `404` text (text/html)
+  - `502` text (text/html)
+  - `400` text (text/html)
+- Detected status codes: 302, 400, 404, 502
+- Literal upstream URLs: `https://thumbnails.roblox.com/v1/users/{kind}?userIds={uid}&size=420x420&format=Png`
+
+A user's avatar picture for rbxthumb://type=Avatar...: looked up by UserId, served through /api/roblox/thumb.
 
 ## Scene & Assets
 
@@ -1094,7 +1115,7 @@ For the gizmo: the pivot, dimensions and (for a part) the size/pose of the selec
 
 ### `POST /api/asset-export`
 
-- Handler: `api_asset_export` (`app.py:7134`)
+- Handler: `api_asset_export` (`app.py:7152`)
 - Frontend callers: `script.js`
 - JSON body:
   - `id` — any (optional; default `""`)
@@ -1117,7 +1138,7 @@ Takes the bytes the same way as /api/asset-proxy (memory -> disk -> network).
 
 ### `GET /api/asset-proxy`
 
-- Handler: `api_asset_proxy` (`app.py:7435`)
+- Handler: `api_asset_proxy` (`app.py:7453`)
 - Frontend callers: `plugins.js`, `script.js`
 - Query:
   - `id` — string (optional; default `""`)
@@ -1152,7 +1173,7 @@ BOTH errors so it is immediately visible what exactly didn't work.
 
 ### `GET /api/asset-rbxm-mesh`
 
-- Handler: `api_asset_rbxm_mesh` (`app.py:7407`)
+- Handler: `api_asset_rbxm_mesh` (`app.py:7425`)
 - Frontend callers: `script.js`
 - Query:
   - `id` — string (optional; default `""`)
@@ -1172,7 +1193,7 @@ Some mesh ids (union assets) are not a "version X.XX" mesh but an rbxm container
 
 ### `POST /api/cache/compact`
 
-- Handler: `api_cache_compact` (`app.py:7072`)
+- Handler: `api_cache_compact` (`app.py:7090`)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
   - `X-Lang` — string (optional; default `""`)
@@ -1185,7 +1206,7 @@ Compress old cache files now (synchronously) and return the result + the new sta
 
 ### `GET /api/cache/stats`
 
-- Handler: `api_cache_stats` (`app.py:7067`)
+- Handler: `api_cache_stats` (`app.py:7085`)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
   - `X-Lang` — string (optional; default `""`)
@@ -1196,7 +1217,7 @@ Compress old cache files now (synchronously) and return the result + the new sta
 
 ### `GET /api/union_mesh`
 
-- Handler: `api_union_mesh` (`app.py:7078`)
+- Handler: `api_union_mesh` (`app.py:7096`)
 - Frontend callers: `script.js`
 - Query:
   - `ref` — integer (optional)
@@ -1226,7 +1247,7 @@ format isn't supported (the client keeps the box).
 
 ### `GET /api/outfit_item/<int:ref>`
 
-- Handler: `api_outfit_item` (`app.py:7928`)
+- Handler: `api_outfit_item` (`app.py:7946`)
 - Path parameters: `ref` (int)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1243,7 +1264,7 @@ clones them into the Character (an outfit morph), and the client draws by the or
 
 ### `GET /api/roblox/avatar3d/fetch`
 
-- Handler: `api_roblox_avatar3d_fetch` (`app.py:7653`)
+- Handler: `api_roblox_avatar3d_fetch` (`app.py:7671`)
 - Frontend callers: `script.js`
 - Query:
   - `bundleUrl` — string (optional; default `""`)
@@ -1279,7 +1300,7 @@ the user didn't understand where the files went.
 
 ### `POST /api/roblox/avatar3d/import-local-upload`
 
-- Handler: `api_roblox_avatar3d_import_local_upload` (`app.py:5947`)
+- Handler: `api_roblox_avatar3d_import_local_upload` (`app.py:5965`)
 - Frontend callers: `script.js`
 - Multipart files:
   - `file` — file (optional)
@@ -1295,7 +1316,7 @@ the user didn't understand where the files went.
 
 ### `GET /api/roblox/avatar3d/status`
 
-- Handler: `api_roblox_avatar3d_status` (`app.py:7601`)
+- Handler: `api_roblox_avatar3d_status` (`app.py:7619`)
 - Frontend callers: `script.js`
 - Query:
   - `userId` — string (optional; default `""`)
@@ -1322,7 +1343,7 @@ slow generation, the request was cut off with an unclear error.
 
 ### `GET /api/roblox/play-avatar`
 
-- Handler: `api_roblox_play_avatar` (`app.py:8102`)
+- Handler: `api_roblox_play_avatar` (`app.py:8120`)
 - Frontend callers: `script.js`
 - Query:
   - `allowStale` — string (optional; default `""`)
@@ -1349,7 +1370,7 @@ comes here again with a bundleUrl);
 
 ### `GET /api/tool_item/<int:ref>`
 
-- Handler: `api_tool_item` (`app.py:7996`)
+- Handler: `api_tool_item` (`app.py:8014`)
 - Path parameters: `ref` (int)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1596,7 +1617,7 @@ an operation (it can be rolled back too).
 
 ### `GET /api/plugins`
 
-- Handler: `api_plugins_list` (`app.py:6632`)
+- Handler: `api_plugins_list` (`app.py:6650`)
 - Frontend callers: `plugins.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1608,7 +1629,7 @@ an operation (it can be rolled back too).
 
 ### `DELETE /api/plugins/<path:pid>`
 
-- Handler: `api_plugins_delete` (`app.py:6779`)
+- Handler: `api_plugins_delete` (`app.py:6797`)
 - Frontend callers: `plugins.js`
 - Path parameters: `pid` (path)
 - Headers:
@@ -1622,7 +1643,7 @@ an operation (it can be rolled back too).
 
 ### `POST /api/plugins/<path:pid>/enabled`
 
-- Handler: `api_plugins_enabled` (`app.py:6744`)
+- Handler: `api_plugins_enabled` (`app.py:6762`)
 - Path parameters: `pid` (path)
 - JSON body:
   - `enabled` — boolean (optional)
@@ -1637,7 +1658,7 @@ an operation (it can be rolled back too).
 
 ### `POST /api/plugins/<path:pid>/export`
 
-- Handler: `api_plugins_export` (`app.py:6767`)
+- Handler: `api_plugins_export` (`app.py:6785`)
 - Path parameters: `pid` (path)
 - JSON body:
   - `inline` — boolean (optional)
@@ -1656,7 +1677,7 @@ file in the app folder, for the native «Save as» window of the Android app (it
 
 ### `GET /api/plugins/<path:pid>/source`
 
-- Handler: `api_plugins_source` (`app.py:6755`)
+- Handler: `api_plugins_source` (`app.py:6773`)
 - Path parameters: `pid` (path)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1670,7 +1691,7 @@ file in the app folder, for the native «Save as» window of the Android app (it
 
 ### `POST /api/plugins/import_path`
 
-- Handler: `api_plugins_import_path` (`app.py:6693`)
+- Handler: `api_plugins_import_path` (`app.py:6711`)
 - Frontend callers: `plugins.js`
 - JSON body:
   - `name` — any (optional)
@@ -1690,7 +1711,7 @@ lost, the real name comes separately). Body: {path, name}. Only those picker cop
 
 ### `POST /api/plugins/install_asset`
 
-- Handler: `api_plugins_install_asset` (`app.py:6713`)
+- Handler: `api_plugins_install_asset` (`app.py:6731`)
 - Frontend callers: `plugins.js`
 - JSON body:
   - `assetId` — string (optional; default `""`)
@@ -1710,7 +1731,7 @@ The download is the same as for Toolbox models (Open Cloud key first, then the a
 
 ### `POST /api/plugins/upload`
 
-- Handler: `api_plugins_upload` (`app.py:6682`)
+- Handler: `api_plugins_upload` (`app.py:6700`)
 - Frontend callers: `plugins.js`
 - JSON body:
   - `data` — string (optional; default `""`)
@@ -1728,7 +1749,7 @@ Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an up
 
 ### `GET /api/plugins_scene`
 
-- Handler: `api_plugins_scene` (`app.py:6791`)
+- Handler: `api_plugins_scene` (`app.py:6809`)
 - Frontend callers: `plugins.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1744,7 +1765,7 @@ Every change to the scene bumps the version, so a plugin re-reads the snapshot o
 
 ### `GET /api/plugins_scene_version`
 
-- Handler: `api_plugins_scene_version` (`app.py:6804`)
+- Handler: `api_plugins_scene_version` (`app.py:6822`)
 - Frontend callers: `plugins.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1765,7 +1786,7 @@ Every change to the scene bumps the version, so a plugin re-reads the snapshot o
 
 ### `POST /api/assistant/chat`
 
-- Handler: `assistant_chat` (`app.py:8772`)
+- Handler: `assistant_chat` (`app.py:8790`)
 - Frontend callers: `assistant.js`
 - JSON body:
   - `context` — any (optional)
@@ -1785,7 +1806,7 @@ Every change to the scene bumps the version, so a plugin re-reads the snapshot o
 
 ### `GET, POST /api/assistant/config`
 
-- Handler: `assistant_config` (`app.py:8695`)
+- Handler: `assistant_config` (`app.py:8713`)
 - Frontend callers: `assistant.js`
 - JSON body:
   - `api_key` — string (optional)
@@ -1804,7 +1825,7 @@ Every change to the scene bumps the version, so a plugin re-reads the snapshot o
 
 ### `GET /api/assistant/models`
 
-- Handler: `assistant_models` (`app.py:8719`)
+- Handler: `assistant_models` (`app.py:8737`)
 - Frontend callers: `assistant.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1818,7 +1839,7 @@ Every change to the scene bumps the version, so a plugin re-reads the snapshot o
 
 ### `POST /api/assistant/usage`
 
-- Handler: `assistant_usage` (`app.py:8742`)
+- Handler: `assistant_usage` (`app.py:8760`)
 - Frontend callers: `assistant.js`
 - JSON body:
   - `context` — any (optional)
@@ -1884,7 +1905,7 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `POST /api/log`
 
-- Handler: `api_log` (`app.py:8197`)
+- Handler: `api_log` (`app.py:8215`)
 - Frontend callers: `script.js`
 - JSON body:
   - `level` — any (optional; default `"print"`)
@@ -1903,7 +1924,7 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /api/log/<path:name>`
 
-- Handler: `api_log_get` (`app.py:8232`)
+- Handler: `api_log_get` (`app.py:8250`)
 - Path parameters: `name` (path)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1917,7 +1938,7 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /api/log/list`
 
-- Handler: `api_log_list` (`app.py:8222`)
+- Handler: `api_log_list` (`app.py:8240`)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
   - `X-Lang` — string (optional; default `""`)
@@ -1929,7 +1950,7 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /api/status`
 
-- Handler: `api_status` (`app.py:8170`)
+- Handler: `api_status` (`app.py:8188`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1955,21 +1976,21 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /`
 
-- Handler: `index` (`app.py:8279`)
+- Handler: `index` (`app.py:8297`)
 - Responses:
   - `200` text (text/html)
 - Detected status codes: 200
 
 ### `GET /assistant.js`
 
-- Handler: `assistant_js` (`app.py:8690`)
+- Handler: `assistant_js` (`app.py:8708`)
 - Responses:
   - `200` text (application/javascript)
 - Detected status codes: 200
 
 ### `GET /cloud.js`
 
-- Handler: `cloud_js` (`app.py:6491`)
+- Handler: `cloud_js` (`app.py:6509`)
 - Responses:
   - `200` text (application/javascript)
 - Detected status codes: 200
@@ -1992,21 +2013,21 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /plugins.js`
 
-- Handler: `plugins_js` (`app.py:6622`)
+- Handler: `plugins_js` (`app.py:6640`)
 - Responses:
   - `200` text (application/javascript)
 - Detected status codes: 200
 
 ### `GET /script.js`
 
-- Handler: `script_js` (`app.py:8294`)
+- Handler: `script_js` (`app.py:8312`)
 - Responses:
   - `200` text (application/javascript)
 - Detected status codes: 200
 
 ### `GET /style.css`
 
-- Handler: `style_css` (`app.py:8289`)
+- Handler: `style_css` (`app.py:8307`)
 - Responses:
   - `200` text (text/css)
 - Detected status codes: 200

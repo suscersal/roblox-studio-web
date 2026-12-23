@@ -3,6 +3,11 @@
 Extracted from the Lua sources (CoreScripts, LuaPackages) by regex: pairs of a base-URL constant and a path
 literal. HTTP verbs, request bodies and auth were **not** extracted, so this is an endpoint index, not a spec.
 
+**Verified repository calls** (Roblox web/Open Cloud, GitHub, assistant, CDNs, DoH, Android/CI) with structured
+request/response fields, auth, callers and fallbacks are in the generated catalogue
+[`../roblox-api.md`](../roblox-api.md) / [`../roblox-api.json`](../roblox-api.json). Native Studio executable
+strings are kept in a separate section there and are not presented as calls made by this app.
+
 **Publishing is not in the Lua sources**: Studio does it from native code. Its endpoints are listed in the section
 "Native Studio (strings from `RobloxStudioBeta.exe`)" below. `CoreScripts/Modules/PublishAssetPrompt` only handles
 in-experience avatar/UGC prompts (`AssetService:PromptPublishAvatarAsync`, `PromptCreatePlatformContentAsync`).

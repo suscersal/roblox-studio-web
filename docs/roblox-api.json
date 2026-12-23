@@ -1,0 +1,5696 @@
+{
+  "generator": "tools/dump_roblox_api.py",
+  "base_url": "http://127.0.0.1:47182",
+  "counts": {
+    "groups": 8,
+    "endpoints": 58,
+    "native_strings": 98
+  },
+  "credentials": [
+    {
+      "id": "roblox-cookie",
+      "name": ".ROBLOSECURITY session cookie",
+      "stored_in": [
+        "roblox_auth.json in RSW_DATA_DIR or next to app.py",
+        "Android: saved by RobloxLoginActivity / MainActivity"
+      ],
+      "format": {
+        "cookie": ".ROBLOSECURITY=<value>"
+      },
+      "http_header": "Cookie: .ROBLOSECURITY=<value>",
+      "used_for": [
+        "cookie AssetDelivery (places/assets)",
+        "signed-in Roblox web APIs (users, groups, develop, thumbnails)",
+        "Studio-session publish/save PATCH and operation poll",
+        "cookie fallback for Open Cloud universes and Toolbox",
+        "CSRF token retrieval via auth.roblox.com/v2/logout"
+      ],
+      "never": "Returned to the browser or written to logs."
+    },
+    {
+      "id": "roblox-api-key",
+      "name": "Open Cloud API key",
+      "stored_in": [
+        "ROBLOX_API_KEY environment variable (wins)",
+        "roblox_apikey.json in RSW_DATA_DIR or next to app.py"
+      ],
+      "format": {
+        "api_key": "<secret>"
+      },
+      "http_header": "x-api-key: <secret>",
+      "used_for": [
+        "universes/v1 publish versions",
+        "asset-delivery-api AssetDelivery metadata",
+        "cloud/v2 universes GET/PATCH and :restartServers",
+        "toolbox-service Creator Store search/details"
+      ],
+      "never": "Returned to the browser; GET /api/roblox/api-key returns only hasKey and last4."
+    },
+    {
+      "id": "github-token",
+      "name": "GitHub token (collab Git via API, release cleanup)",
+      "stored_in": [
+        "collab-git config in RSW_DATA_DIR (per-room token)",
+        "GITHUB_TOKEN / GH_TOKEN for .github/scripts/cleanup-releases.py"
+      ],
+      "format": "personal access token or fine-grained token",
+      "http_header": "Authorization: Bearer <token>",
+      "used_for": [
+        "JSON collab repository Contents API",
+        "cleanup-releases.py listing/deleting releases and tags"
+      ],
+      "never": "Returned to the browser; status masks the remote token/address."
+    },
+    {
+      "id": "assistant-key",
+      "name": "OpenAI-compatible provider API key",
+      "stored_in": [
+        "RSW_ASSISTANT_CONFIG or ~/.rsw_assistant.json"
+      ],
+      "format": {
+        "base_url": "https://...",
+        "api_key": "<secret>",
+        "model": "<id>"
+      },
+      "http_header": "Authorization: Bearer <secret> (only if set)",
+      "used_for": [
+        "assistant /models list",
+        "assistant /chat/completions streaming"
+      ],
+      "never": "Returned by /api/assistant/config (only has_key boolean)."
+    }
+  ],
+  "assistant_presets": [
+    {
+      "name": "OpenRouter",
+      "base_url": "https://openrouter.ai/api/v1",
+      "default": true
+    },
+    {
+      "name": "Groq",
+      "base_url": "https://api.groq.com/openai/v1"
+    },
+    {
+      "name": "Mistral",
+      "base_url": "https://api.mistral.ai/v1"
+    },
+    {
+      "name": "Ollama (local)",
+      "base_url": "http://localhost:11434/v1"
+    },
+    {
+      "name": "Polza.ai",
+      "base_url": "https://polza.ai/api/v1"
+    }
+  ],
+  "groups": [
+    {
+      "id": "publishing",
+      "name": "Publishing & place versions",
+      "summary": "Place upload, Studio-session Publish/Save and place→universe resolution. See also docs/studio-reference/publishing-api.md for the captured protocol.",
+      "endpoints": [
+        {
+          "id": "opencloud-publish-place",
+          "name": "Publish or save a place version (Open Cloud)",
+          "method": "POST",
+          "url": "https://apis.roblox.com/universes/v1/{universeId}/places/{placeId}/versions?versionType={versionType}",
+          "auth": {
+            "type": "api-key",
+            "header": "x-api-key",
+            "required": true,
+            "note": "Needs universe-places system with Write permission for this universe; key must belong to the experience owner/group."
+          },
+          "request": {
+            "headers": {
+              "x-api-key": {
+                "type": "string",
+                "required": true,
+                "note": "Open Cloud API key"
+              },
+              "Content-Type": {
+                "type": "string",
+                "required": true,
+                "note": "application/octet-stream; raw .rbxl bytes"
+              }
+            },
+            "query": {
+              "versionType": {
+                "type": "string",
+                "required": true,
+                "values": [
+                  "Published",
+                  "Saved"
+                ],
+                "note": "Published = live version; Saved = cloud version not rolled out to players. Default in app: Published."
+              }
+            },
+            "body_kind": "binary",
+            "body_fields": {},
+            "body_note": "Raw bytes of the temporary .rbxl serialized from the current in-memory scene (not the on-disk file).",
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "versionNumber": {
+                "type": "number",
+                "required": false,
+                "note": "expected by Roblox; app does not parse the response body and only checks HTTP status"
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": "The app returns the response body verbatim as `text`; it only treats HTTP 200 as success.",
+          "used_response_fields": [
+            "status (HTTP 200 only)",
+            "response body returned verbatim as text"
+          ],
+          "callers": [
+            "rbxl_parser.py:publish_place",
+            "app.py:api_publish (POST /api/publish)"
+          ],
+          "fallbacks": [
+            {
+              "id": "cookie-publish-patch",
+              "when": "No key, missing numeric universe_id without cookie, or any non-200 status from this request; requires signed-in account cookie."
+            }
+          ],
+          "timeout_seconds": 300,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            429,
+            500,
+            502,
+            503
+          ],
+          "notes": [
+            "Sent by rbxl_parser.publish_place using requests if installed, otherwise urllib.request.",
+            "Rate-limit hint in the app: 10 publish requests/minute per key (HTTP 429 otherwise).",
+            "Status/body are passed to POST /api/publish; hint mapping is in docs/studio-reference/publishing-api.md."
+          ]
+        },
+        {
+          "id": "cookie-asset-get",
+          "name": "Read current place asset state before Saved upload",
+          "method": "GET",
+          "url": "https://apis.roblox.com/assets/user-auth/v1/assets/{placeId}",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Studio session cookie; non-GET companion requests also use X-CSRF-TOKEN."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; RobloxDirectDownload)"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "*/*"
+              },
+              "Cache-Control": {
+                "type": "string",
+                "required": false,
+                "note": "no-cache"
+              },
+              "Requester": {
+                "type": "string",
+                "required": false,
+                "note": "Client"
+              },
+              "PlayerCount": {
+                "type": "string",
+                "required": false,
+                "note": "0"
+              },
+              "Roblox-Place-Id": {
+                "type": "string",
+                "required": false,
+                "note": "{placeId}"
+              },
+              "Roblox-Universe-Id": {
+                "type": "string",
+                "required": false,
+                "note": "present when universe_id was supplied or resolved to digits"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity (kept from _roblox_headers)"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "path": {
+                "type": "string",
+                "required": false,
+                "note": "e.g. assets/{placeId}"
+              },
+              "revisionId": {
+                "type": "string",
+                "required": false,
+                "note": "version/revision identifier, read as string"
+              },
+              "revisionCreateTime": {
+                "type": "string",
+                "required": false,
+                "note": "ISO timestamp, observed"
+              },
+              "assetId": {
+                "type": "string",
+                "required": false,
+                "note": "place id; sometimes numeric in JSON, compared as string"
+              },
+              "displayName": {
+                "type": "string",
+                "required": false
+              },
+              "assetType": {
+                "type": "string",
+                "required": false,
+                "note": "Place"
+              },
+              "creationContext": {
+                "type": "object",
+                "required": false,
+                "fields": {
+                  "creator": {
+                    "type": "object",
+                    "required": false,
+                    "fields": {
+                      "userId": {
+                        "type": "string",
+                        "required": false
+                      }
+                    }
+                  }
+                }
+              },
+              "moderationResult": {
+                "type": "object",
+                "required": false,
+                "fields": {
+                  "moderationState": {
+                    "type": "string",
+                    "required": false
+                  }
+                }
+              },
+              "state": {
+                "type": "string",
+                "required": false,
+                "note": "e.g. Active"
+              },
+              "isPublished": {
+                "type": "boolean",
+                "required": false,
+                "note": "true — live published revision; false — saved cloud version"
+              }
+            },
+            "note": "Place asset metadata returned as operation.response (observed shape)."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "revisionId",
+            "isPublished"
+          ],
+          "callers": [
+            "app.py:_cookie_publish_place (only before published=false)",
+            "app.py:api_publish (POST /api/publish, version_type Saved)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            401,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Only used to distinguish a byte-identical Saved no-op (returns the same already-published revisionId with isPublished:true) from an unwanted publication of new content.",
+            "Non-2xx/exception is ignored: pre_revision stays empty and the upload still runs; strict Saved validation then rejects isPublished:true.",
+            "Captured from real Studio publish/save traffic on 2026-12-22."
+          ]
+        },
+        {
+          "id": "cookie-publish-patch",
+          "name": "Publish or Save a place via Studio session (multipart PATCH)",
+          "method": "PATCH",
+          "url": "https://apis.roblox.com/assets/user-auth/v1/assets/{placeId}",
+          "auth": {
+            "type": "any",
+            "ways": [
+              {
+                "type": "cookie",
+                "header": "Cookie",
+                "cookie": ".ROBLOSECURITY",
+                "required": true,
+                "note": "Cookie header .ROBLOSECURITY=... from roblox_auth.json."
+              },
+              {
+                "type": "header",
+                "header": "X-CSRF-TOKEN",
+                "required": true,
+                "note": "Added automatically for non-GET; fetched/cached via auth.roblox.com/v2/logout and refreshed once on 403."
+              }
+            ],
+            "note": "Unofficial/legacy Roblox Studio session API captured from Studio 0.751.0.7511598; both headers are sent."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; RobloxDirectDownload)"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "*/*"
+              },
+              "Cache-Control": {
+                "type": "string",
+                "required": false,
+                "note": "no-cache"
+              },
+              "Requester": {
+                "type": "string",
+                "required": false,
+                "note": "Client"
+              },
+              "PlayerCount": {
+                "type": "string",
+                "required": false,
+                "note": "0"
+              },
+              "Content-Type": {
+                "type": "string",
+                "required": false,
+                "note": "multipart/form-data; boundary=-------PublishServiceCreateAsset"
+              },
+              "Roblox-Place-Id": {
+                "type": "string",
+                "required": false,
+                "note": "{placeId}"
+              },
+              "Roblox-Universe-Id": {
+                "type": "string",
+                "required": false,
+                "note": "present when supplied/resolved to digits"
+              },
+              "X-CSRF-TOKEN": {
+                "type": "string",
+                "required": false,
+                "note": "CSRF token from auth.roblox.com/v2/logout"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity (kept from _roblox_headers)"
+              }
+            },
+            "query": {},
+            "body_kind": "multipart",
+            "body_fields": {},
+            "body_note": "Boundary is -------PublishServiceCreateAsset (seven dashes then PublishServiceCreateAsset). The request JSON part is compact with no trailing newline beyond the CRLF multipart separator.",
+            "multipart": [
+              {
+                "name": "request",
+                "content_type": null,
+                "fields": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "assetType": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Place"
+                    },
+                    "assetId": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "same placeId as path/header"
+                    },
+                    "published": {
+                      "type": "boolean",
+                      "required": false,
+                      "note": "true for version_type Published, false for Saved"
+                    },
+                    "creationContext": {
+                      "type": "object",
+                      "required": false,
+                      "fields": {}
+                    }
+                  }
+                },
+                "description": "JSON form field; exact observed payload: {\"assetType\":\"Place\",\"assetId\":<placeId>,\"published\":<bool>,\"creationContext\":{}}"
+              },
+              {
+                "name": "fileContent",
+                "filename": "contentToUpload",
+                "content_type": "application/octet-stream",
+                "description": "Raw .rbxl bytes serialized from the current scene."
+              }
+            ]
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "path": {
+                "type": "string",
+                "required": false,
+                "note": "operations/<uuid>"
+              },
+              "operationId": {
+                "type": "string",
+                "required": false,
+                "note": "required by app to start polling"
+              },
+              "done": {
+                "type": "boolean",
+                "required": false,
+                "note": "usually false immediately after PATCH"
+              }
+            },
+            "note": "Initial operation envelope."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "operationId"
+          ],
+          "callers": [
+            "app.py:_cookie_publish_place",
+            "app.py:api_publish (POST /api/publish fallback, Published and Saved)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 300,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Success requires an HTTP 2xx JSON response with non-empty operationId, then cookie-operation-poll ending in done:true with matching assetId and publication state.",
+            "Published request requires final response.isPublished != false; Saved requires isPublished != true unless the final revisionId equals the pre-request published revisionId from cookie-asset-get.",
+            "Roblox answers a byte-identical Save as a no-op returning the existing published revision; other Saved requests returning isPublished:true are rejected as HTTP 502.",
+            "No Authorization header is sent by the app; Cookie + X-CSRF-TOKEN were sufficient in capture.",
+            "Docstring notes: version notes are not sent; this is an unofficial session endpoint (Roblox recommends Open Cloud)."
+          ]
+        },
+        {
+          "id": "cookie-operation-poll",
+          "name": "Poll publish/save operation until done",
+          "method": "GET",
+          "url": "https://apis.roblox.com/assets/user-auth/v1/operations/{operationId}",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Same Studio session cookie as the upload PATCH."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; RobloxDirectDownload)"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "*/*"
+              },
+              "Cache-Control": {
+                "type": "string",
+                "required": false,
+                "note": "no-cache"
+              },
+              "Requester": {
+                "type": "string",
+                "required": false,
+                "note": "Client"
+              },
+              "PlayerCount": {
+                "type": "string",
+                "required": false,
+                "note": "0"
+              },
+              "Roblox-Place-Id": {
+                "type": "string",
+                "required": false,
+                "note": "{placeId}"
+              },
+              "Roblox-Universe-Id": {
+                "type": "string",
+                "required": false,
+                "note": "present when supplied/resolved to digits"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "path": {
+                "type": "string",
+                "required": false,
+                "note": "operations/<uuid>"
+              },
+              "operationId": {
+                "type": "string",
+                "required": false,
+                "note": "<uuid>"
+              },
+              "done": {
+                "type": "boolean",
+                "required": false,
+                "note": "false while running; true when finished"
+              },
+              "metadata": {
+                "type": "object",
+                "required": false,
+                "fields": {
+                  "progress": {
+                    "type": "number",
+                    "required": false,
+                    "note": "0..1, observed 1.0"
+                  },
+                  "childOperations": {
+                    "type": "array",
+                    "required": false,
+                    "items": {
+                      "type": "string",
+                      "required": false
+                    },
+                    "note": "optional list like [\"operations/<uuid>\"]"
+                  },
+                  "nonBlockingErrors": {
+                    "type": "array",
+                    "required": false,
+                    "items": {
+                      "type": "any",
+                      "required": false
+                    },
+                    "note": "observed empty array"
+                  }
+                }
+              },
+              "response": {
+                "type": "object",
+                "required": false,
+                "fields": {
+                  "path": {
+                    "type": "string",
+                    "required": false,
+                    "note": "e.g. assets/{placeId}"
+                  },
+                  "revisionId": {
+                    "type": "string",
+                    "required": false,
+                    "note": "version/revision identifier, read as string"
+                  },
+                  "revisionCreateTime": {
+                    "type": "string",
+                    "required": false,
+                    "note": "ISO timestamp, observed"
+                  },
+                  "assetId": {
+                    "type": "string",
+                    "required": false,
+                    "note": "place id; sometimes numeric in JSON, compared as string"
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "required": false
+                  },
+                  "assetType": {
+                    "type": "string",
+                    "required": false,
+                    "note": "Place"
+                  },
+                  "creationContext": {
+                    "type": "object",
+                    "required": false,
+                    "fields": {
+                      "creator": {
+                        "type": "object",
+                        "required": false,
+                        "fields": {
+                          "userId": {
+                            "type": "string",
+                            "required": false
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "moderationResult": {
+                    "type": "object",
+                    "required": false,
+                    "fields": {
+                      "moderationState": {
+                        "type": "string",
+                        "required": false
+                      }
+                    }
+                  },
+                  "state": {
+                    "type": "string",
+                    "required": false,
+                    "note": "e.g. Active"
+                  },
+                  "isPublished": {
+                    "type": "boolean",
+                    "required": false,
+                    "note": "true — live published revision; false — saved cloud version"
+                  }
+                },
+                "note": "Place asset metadata returned as operation.response (observed shape)."
+              },
+              "error": {
+                "type": "any",
+                "required": false,
+                "note": "present when done:true with failure; app returns HTTP 400 with this as text"
+              }
+            },
+            "note": "Observed final envelope; while running may omit metadata/response."
+          },
+          "response_content_type": "application/json",
+          "response_note": "The loop stops on data.done; polls again after 2 s otherwise. A non-2xx status returns that status/text. Timeout after 180 s returns local HTTP 504.",
+          "used_response_fields": [
+            "done",
+            "error",
+            "response.assetId",
+            "response.isPublished",
+            "response.revisionId"
+          ],
+          "callers": [
+            "app.py:_cookie_publish_place (poll loop, 2 s interval, 180 s deadline)",
+            "app.py:api_publish (POST /api/publish)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            500,
+            504
+          ],
+          "notes": [
+            "Final validation in app.py:_cookie_publish_place: response must be object with string(assetId)==placeId; error non-empty is failure.",
+            "Poll request uses the same custom headers as the PATCH except Content-Type."
+          ]
+        },
+        {
+          "id": "place-universe-resolve",
+          "name": "Resolve Place ID to Universe ID",
+          "method": "GET",
+          "url": "https://apis.roblox.com/universes/v1/places/{placeId}/universe",
+          "auth": {
+            "type": "none",
+            "note": "Public endpoint; _rbx_get_json still forwards the session cookie if one is saved."
+          },
+          "request": {
+            "headers": {},
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "universeId": {
+                "type": "integer",
+                "required": false,
+                "note": "numeric universe id, converted to string if digits"
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "universeId"
+          ],
+          "callers": [
+            "app.py:_resolve_place_universe (cookie publish headers / open place recents)",
+            "app.py:api_open_place (POST /api/open/place)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            400,
+            404,
+            429,
+            500
+          ],
+          "notes": [
+            "Used to fill Roblox-Universe-Id for cookie publish/save when caller omitted universe_id, and to store universeId in recents after opening a place.",
+            "Failure is non-fatal in both callers (empty string / null universe_id)."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "account",
+      "name": "Account & session",
+      "summary": "Roblox web APIs used for sign-in validation, username lookup, group membership and CSRF tokens.",
+      "endpoints": [
+        {
+          "id": "auth-logout-csrf",
+          "name": "Obtain X-CSRF-TOKEN via logout challenge",
+          "method": "POST",
+          "url": "https://auth.roblox.com/v2/logout",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Session cookie; request has no X-CSRF-TOKEN initially."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA from ROBLOX_HEADERS_BASE"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY=..."
+              }
+            },
+            "query": {},
+            "body_kind": "empty",
+            "body_fields": {},
+            "body_note": "Empty body b\"\" sent with POST.",
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "Response body is ignored; body is normally an error/HTML/JSON because the request intentionally lacks a CSRF token."
+          },
+          "response_content_type": null,
+          "response_note": "The app only reads the x-csrf-token response header from the HTTP 403 error response. A 200 with no header yields an empty token.",
+          "used_response_fields": [
+            "response header x-csrf-token"
+          ],
+          "callers": [
+            "app.py:_oc_csrf_token",
+            "app.py:_oc_cookie_call (every non-GET cookie request)"
+          ],
+          "fallbacks": [
+            {
+              "id": "cookie-publish-patch",
+              "when": "If a write returns HTTP 403 with a different x-csrf-token header, the token cache is updated and the write is retried once."
+            }
+          ],
+          "timeout_seconds": 15,
+          "statuses": [
+            403,
+            200,
+            401,
+            500
+          ],
+          "notes": [
+            "Roblox answers 403 with x-csrf-token when the session cookie is valid and the token is missing; _oc_csrf_token catches urllib HTTPError and caches that header in memory (_OC_CSRF).",
+            "Despite the endpoint name, the app does not want to log the account out; it only uses the CSRF challenge.",
+            "Token is reused for all cookie non-GET requests; on 403 with a new header, _oc_cookie_call forces one refresh and retries."
+          ]
+        },
+        {
+          "id": "users-authenticated",
+          "name": "Get the signed-in Roblox account",
+          "method": "GET",
+          "url": "https://users.roblox.com/v1/users/authenticated",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Required for account identity; _rbx_get_json forwards cookie if present."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA from ROBLOX_HEADERS_BASE"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY=... when saved"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "id": {
+                "type": "integer",
+                "required": false,
+                "note": "Roblox user id"
+              },
+              "name": {
+                "type": "string",
+                "required": false,
+                "note": "username"
+              },
+              "displayName": {
+                "type": "string",
+                "required": false,
+                "note": "display name"
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "id",
+            "name",
+            "displayName"
+          ],
+          "callers": [
+            "app.py:api_roblox_cookie_save (POST /api/roblox/cookie verification)",
+            "app.py:api_roblox_me (GET /api/roblox/me)",
+            "app.py:_rbx_group_universes (called by /api/roblox/experiences and /api/studio/games auto mode)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            401,
+            403,
+            429,
+            500
+          ],
+          "notes": [
+            "Used by cookie save to verify the pasted cookie: failure restores the previous roblox_auth.json and returns HTTP 400.",
+            "Used by /api/roblox/me: missing/invalid cookie becomes loggedIn:false instead of an error.",
+            "Response may include more Roblox user fields; listed fields are the ones read by the app."
+          ]
+        },
+        {
+          "id": "usernames-lookup",
+          "name": "Look up user IDs by username",
+          "method": "POST",
+          "url": "https://users.roblox.com/v1/usernames/users",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "App requires a saved cookie before calling, although the endpoint itself is public."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "Content-Type": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY=... when saved"
+              }
+            },
+            "query": {},
+            "body_kind": "json",
+            "body_fields": {
+              "usernames": {
+                "type": "array",
+                "required": true,
+                "items": {
+                  "type": "string",
+                  "required": false
+                },
+                "note": "Array with the single username from query param username"
+              },
+              "excludeBannedUsers": {
+                "type": "boolean",
+                "required": true,
+                "note": "Always false in app"
+              }
+            },
+            "body_note": "JSON body: {\"usernames\":[<username>],\"excludeBannedUsers\":false}",
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "data": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "id": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Roblox user id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "required": false,
+                      "note": "username"
+                    },
+                    "displayName": {
+                      "type": "string",
+                      "required": false,
+                      "note": "display name"
+                    }
+                  }
+                }
+              },
+              "errors": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "any",
+                  "required": false
+                },
+                "note": "optional Roblox error entries on invalid input"
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "data[0].id",
+            "data[0].name",
+            "data[0].displayName"
+          ],
+          "callers": [
+            "app.py:_rbx_post_json",
+            "app.py:api_roblox_userid (GET /api/roblox/userid)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            400,
+            429,
+            500
+          ],
+          "notes": [
+            "If data is empty the local endpoint returns HTTP 404 \"User not found\".",
+            "Local caller: script.js fetchUserIdByUsername() for the 3D avatar-by-username dialog."
+          ]
+        },
+        {
+          "id": "groups-user-roles",
+          "name": "List groups the signed-in user belongs to",
+          "method": "GET",
+          "url": "https://groups.roblox.com/v2/users/{userId}/groups/roles",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Cookie from roblox_auth.json."
+          },
+          "request": {
+            "headers": {},
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "data": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "group": {
+                      "type": "object",
+                      "required": false,
+                      "fields": {
+                        "id": {
+                          "type": "integer",
+                          "required": false,
+                          "note": "group id, read to fetch group universes"
+                        },
+                        "name": {
+                          "type": "string",
+                          "required": false,
+                          "note": "group name, used as owner fallback"
+                        }
+                      }
+                    },
+                    "role": {
+                      "type": "any",
+                      "required": false,
+                      "note": "role info, not read by app"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "data[].group.id",
+            "data[].group.name"
+          ],
+          "callers": [
+            "app.py:_rbx_group_universes",
+            "app.py:api_roblox_experiences (GET /api/roblox/experiences)",
+            "app.py:api_studio_games (GET /api/studio/games auto mode)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            401,
+            403,
+            429,
+            500
+          ],
+          "notes": [
+            "App takes at most 30 groups (max_groups=30) and fetches develop.roblox.com/v1/groups/{id}/universes for each in parallel (6 workers).",
+            "Failures for a particular group/universes are silently skipped for experiences; errors are collected per caller."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "assets",
+      "name": "Assets, thumbnails & avatars",
+      "summary": "Asset/place bytes from Roblox CDNs, thumbnail metadata and 3D avatar bundles.",
+      "endpoints": [
+        {
+          "id": "assetdelivery-cookie",
+          "name": "Download an asset/place with the account cookie",
+          "method": "GET",
+          "url": "https://assetdelivery.roblox.com/v1/asset/?id={assetId}[&version={version}]",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": false,
+            "note": "Sends .ROBLOSECURITY when saved (_roblox_headers); otherwise anonymous, which Roblox rejects with 401 since April 2025."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA from ROBLOX_HEADERS_BASE"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY=... when a cookie is saved"
+              }
+            },
+            "query": {
+              "id": {
+                "type": "integer",
+                "required": true,
+                "note": "Place/asset id"
+              },
+              "version": {
+                "type": "integer",
+                "required": false,
+                "note": "Optional saved version number; appended for place downloads when requested"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "Binary asset/place bytes after redirects; usually .rbxl, .rbxm, image, audio, mesh."
+          },
+          "response_content_type": "application/octet-stream",
+          "response_note": "urllib follows the 302 redirect to the signed CDN URL automatically; body is gunzipped defensively if Roblox ignores Accept-Encoding: identity.",
+          "used_response_fields": [
+            "binary bytes",
+            "status code on HTTPError"
+          ],
+          "callers": [
+            "app.py:_rbx_get_place_bytes_cookie",
+            "app.py:_rbx_get_place_bytes (opening places)",
+            "app.py:api_asset_proxy (fallback after key path)",
+            "app.py:api_cloud_toolbox_insert (fallback after key path)",
+            "app.py:api_open_place (POST /api/open/place)"
+          ],
+          "fallbacks": [
+            {
+              "id": "opencloud-asset-delivery-meta",
+              "when": "App tries Open Cloud first when a key exists; this cookie path is attempted if no key or the key path failed. In plain place open, cookie is tried first and key second."
+            }
+          ],
+          "timeout_seconds": 120,
+          "statuses": [
+            200,
+            301,
+            302,
+            401,
+            403,
+            404,
+            429,
+            500,
+            502
+          ],
+          "notes": [
+            "For places, app.py:_rbx_get_place_bytes calls this first when signed in, then _rbx_get_place_bytes_key if it fails.",
+            "api_asset_proxy follows XML wrapper assets (Shirt/Pants/Texture) up to two levels by issuing another AssetDelivery request for the inner id.",
+            "Requests include Cookie only from roblox_auth.json; no CSRF token because method is GET."
+          ]
+        },
+        {
+          "id": "opencloud-asset-delivery-meta",
+          "name": "Open Cloud Asset Delivery metadata (signed CDN location)",
+          "method": "GET",
+          "url": "https://apis.roblox.com/asset-delivery-api/v1/assetId/{assetId}[/version/{version}]",
+          "auth": {
+            "type": "api-key",
+            "header": "x-api-key",
+            "required": true,
+            "note": "Open Cloud API key; permission legacy-asset:manage is required for asset bytes. Key is required for this path."
+          },
+          "request": {
+            "headers": {
+              "x-api-key": {
+                "type": "string",
+                "required": true,
+                "note": "Open Cloud API key from ROBLOX_API_KEY or roblox_apikey.json"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "location": {
+                "type": "string",
+                "required": false,
+                "note": "Temporary signed HTTPS URL on a Roblox CDN; must be present or app raises \"without a location\"."
+              }
+            },
+            "note": "Metadata is parsed as JSON; other fields may exist and are ignored."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "location"
+          ],
+          "callers": [
+            "app.py:_rbx_get_place_bytes_key",
+            "app.py:_rbx_get_bytes_opencloud",
+            "app.py:api_asset_proxy (first attempt)",
+            "app.py:api_cloud_toolbox_insert (first attempt)",
+            "app.py:api_roblox_api_key_validate (POST /api/roblox/api-key/validate)"
+          ],
+          "fallbacks": [
+            {
+              "id": "assetdelivery-cookie",
+              "when": "No API key, or key path errors (including 401/403)."
+            }
+          ],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            429,
+            500,
+            502
+          ],
+          "notes": [
+            "Validation route sends this request with a test asset id (body assetId or default 1) and only distinguishes 401/403 (bad key) from any other Roblox response (key accepted).",
+            "No response body is cached; the signed location expires quickly and is fetched immediately by opencloud-signed-cdn."
+          ]
+        },
+        {
+          "id": "opencloud-signed-cdn",
+          "name": "Download bytes from an Open Cloud signed CDN URL",
+          "method": "GET",
+          "url": "{location returned by asset-delivery-api metadata}",
+          "auth": {
+            "type": "none",
+            "note": "Signed URL contains its own query signature; no x-api-key or cookie is sent."
+          },
+          "request": {
+            "headers": {
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "gzip"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "Binary asset/place bytes."
+          },
+          "response_content_type": "application/octet-stream",
+          "response_note": "The app only fetches URLs returned in metadata.location; it does not construct this hostname itself.",
+          "used_response_fields": [
+            "binary bytes"
+          ],
+          "callers": [
+            "app.py:_rbx_get_place_bytes_key",
+            "app.py:_rbx_get_bytes_opencloud",
+            "app.py:api_asset_proxy",
+            "app.py:api_cloud_toolbox_insert"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 120,
+          "statuses": [
+            200,
+            206,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Response is gunzipped defensively by _rbx_maybe_gunzip if it starts with gzip magic bytes."
+          ]
+        },
+        {
+          "id": "rbxcdn-node-download",
+          "name": "Download a 3D avatar part from a Roblox CDN node",
+          "method": "GET",
+          "url": "https://t{n}.rbxcdn.com/{hash}",
+          "auth": {
+            "type": "none",
+            "note": "Public CDN object; no cookie/key sent by standalone avatar downloader. Browser/server helpers may send usual Roblox headers from _rbx_get_bytes."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Chrome UA or helper headers"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "OBJ, MTL or texture binary bytes keyed by content hash."
+          },
+          "response_content_type": "application/octet-stream",
+          "response_note": null,
+          "used_response_fields": [
+            "binary bytes",
+            "status"
+          ],
+          "callers": [
+            "app.py:_rbx_download_cdn (0..7 nodes)",
+            "app.py:api_roblox_avatar3d_fetch",
+            "app.py:api_roblox_play_avatar",
+            "roblox_avatar_download.py:download_any_cdn (tries nodes 0..7)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 8,
+          "statuses": [
+            200,
+            404,
+            403,
+            500
+          ],
+          "notes": [
+            "app.py loops n=0..7 sequentially (timeout 8 s each); roblox_avatar_download.py also loops 0..7 with 30 s timeout.",
+            "Hash strings come from the avatar-3d bundle JSON (obj, mtl, textures[])."
+          ]
+        },
+        {
+          "id": "thumbnails-assets",
+          "name": "Asset thumbnail metadata / image",
+          "method": "GET",
+          "url": "https://thumbnails.roblox.com/v1/assets?assetIds={assetIds}&returnPolicy=PlaceHolder&size={size}&format=Png&isCircular=false",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": false,
+            "note": "Public endpoint; _rbx_get_json forwards cookie if present."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY if configured"
+              }
+            },
+            "query": {
+              "assetIds": {
+                "type": "string",
+                "required": true,
+                "note": "One or more comma-separated asset IDs; app typically passes one"
+              },
+              "returnPolicy": {
+                "type": "string",
+                "required": false,
+                "note": "PlaceHolder"
+              },
+              "size": {
+                "type": "string",
+                "required": false,
+                "note": "150x150 for Toolbox, 420x420 for asset-proxy GUI icon"
+              },
+              "format": {
+                "type": "string",
+                "required": false,
+                "note": "Png"
+              },
+              "isCircular": {
+                "type": "boolean",
+                "required": false,
+                "note": "false"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "data": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "targetId": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Asset id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Completed when imageUrl is usable; also Pending/Error"
+                    },
+                    "imageUrl": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Thumbnail CDN URL"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "data[0].state",
+            "data[0].imageUrl",
+            "data[0].targetId"
+          ],
+          "callers": [
+            "app.py:api_asset_proxy (thumb=1 anonymous fallback)",
+            "app.py:api_toolbox_thumb (size=150x150)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            400,
+            429,
+            500
+          ],
+          "notes": [
+            "api_toolbox_thumb then GETs imageUrl via _rbx_get_bytes and returns SVG placeholder on failure.",
+            "api_asset_proxy only calls this when thumb=1 and both Open Cloud/cookie AssetDelivery failed."
+          ]
+        },
+        {
+          "id": "thumbnails-games-icons",
+          "name": "Experience icon thumbnails",
+          "method": "GET",
+          "url": "https://thumbnails.roblox.com/v1/games/icons?universeIds={ids}&returnPolicy=PlaceHolder&size=256x256&format=Png&isCircular=false",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": false
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY if present"
+              }
+            },
+            "query": {
+              "universeIds": {
+                "type": "string",
+                "required": true,
+                "note": "Comma-separated universe ids, max 50 per request from app"
+              },
+              "returnPolicy": {
+                "type": "string",
+                "required": false,
+                "note": "PlaceHolder"
+              },
+              "size": {
+                "type": "string",
+                "required": false,
+                "note": "256x256"
+              },
+              "format": {
+                "type": "string",
+                "required": false,
+                "note": "Png"
+              },
+              "isCircular": {
+                "type": "boolean",
+                "required": false,
+                "note": "false"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "data": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "targetId": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Universe id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Completed"
+                    },
+                    "imageUrl": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Icon URL on rbxcdn"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "data[].targetId",
+            "data[].state",
+            "data[].imageUrl"
+          ],
+          "callers": [
+            "app.py:api_roblox_experiences (up to 150 icons in chunks of 50)",
+            "app.py:api_studio_games (auto mode icons)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            400,
+            429,
+            500
+          ],
+          "notes": [
+            "Failure is non-fatal: experiences/games keep icon=null and client shows placeholder.",
+            "Icon URL is usually served through /api/roblox/thumb to avoid WebView/CDN/DNS failures."
+          ]
+        },
+        {
+          "id": "thumbnails-user-avatar",
+          "name": "User avatar/headshot thumbnails (420x420)",
+          "method": "GET",
+          "url": "https://thumbnails.roblox.com/v1/users/{kind}?userIds={userId}&size=420x420&format=Png",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": false
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              }
+            },
+            "query": {
+              "userIds": {
+                "type": "integer",
+                "required": true,
+                "note": "Single user id"
+              },
+              "size": {
+                "type": "string",
+                "required": false,
+                "note": "420x420"
+              },
+              "format": {
+                "type": "string",
+                "required": false,
+                "note": "Png"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "data": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "targetId": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "User id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Completed"
+                    },
+                    "imageUrl": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Thumbnail URL"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "data[0].imageUrl"
+          ],
+          "callers": [
+            "app.py:api_user_thumb (kind avatar-headshot / avatar-bust / avatar)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            400,
+            404,
+            429,
+            500
+          ],
+          "notes": [
+            "/api/user-thumb returns a 302 to /api/roblox/thumb?u=<imageUrl> instead of exposing the CDN directly to the client."
+          ]
+        },
+        {
+          "id": "thumbnails-avatar3d",
+          "name": "Request a 3D avatar bundle URL",
+          "method": "GET",
+          "url": "https://thumbnails.roblox.com/v1/users/avatar-3d?userId={userId}",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "App requires saved cookie before polling this endpoint (/api/roblox/avatar3d/status checks login)."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome UA from ROBlox headers or standalone requests UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY only in app.py path when present"
+              }
+            },
+            "query": {
+              "userId": {
+                "type": "integer",
+                "required": true,
+                "note": "Roblox user id"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "note": "Usually {data:[{state,targetId,imageUrl}]}; app also accepts a flat {state,targetId,imageUrl} object.",
+            "fields": {
+              "data": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "state": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Pending / Completed / Error"
+                    },
+                    "targetId": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "User id"
+                    },
+                    "imageUrl": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Bundle JSON URL when Completed"
+                    }
+                  }
+                },
+                "note": "Preferred wrapper shape"
+              },
+              "state": {
+                "type": "string",
+                "required": false,
+                "note": "Flat response variant"
+              },
+              "targetId": {
+                "type": "integer",
+                "required": false,
+                "note": "Flat response variant target user"
+              },
+              "imageUrl": {
+                "type": "string",
+                "required": false,
+                "note": "Flat response variant bundle URL"
+              },
+              "errors": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "message": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Reason shown to client"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "data[0].state",
+            "data[0].imageUrl",
+            "state",
+            "targetId",
+            "imageUrl",
+            "errors[0].message"
+          ],
+          "callers": [
+            "app.py:api_roblox_avatar3d_status (GET /api/roblox/avatar3d/status)",
+            "app.py:api_roblox_avatar3d_fetch / api_roblox_play_avatar (bundle URL flow)",
+            "roblox_avatar_download.py:fetch_avatar_bundle"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            429,
+            500
+          ],
+          "notes": [
+            "Roblox generates the 3D model asynchronously; client polls /api/roblox/avatar3d/status and fetches only after state=Completed.",
+            "app.py treats a missing wrapper as a flat object; any other shape is HTTP 502 unexpected_response_shape with raw JSON snippet.",
+            "roblox_avatar_download.py waits up to 30 s, polling every 2 s; app requires cookie while standalone script uses requests headers."
+          ]
+        },
+        {
+          "id": "avatar-bundle-json",
+          "name": "Fetch avatar bundle manifest (obj/mtl/textures)",
+          "method": "GET",
+          "url": "{imageUrl returned by thumbnails-avatar3d}",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Signed bundle URL; app uses _rbx_get_json so cookie header is included when saved, standalone script uses plain requests headers."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "obj": {
+                "type": "string",
+                "required": false,
+                "note": "CDN hash for OBJ geometry"
+              },
+              "mtl": {
+                "type": "string",
+                "required": false,
+                "note": "CDN hash for MTL material"
+              },
+              "textures": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "string",
+                  "required": false,
+                  "note": "CDN hashes for textures; may be empty"
+                }
+              },
+              "camera": {
+                "type": "any",
+                "required": false,
+                "note": "Optional camera metadata, ignored by app"
+              },
+              "aabb": {
+                "type": "any",
+                "required": false,
+                "note": "Optional bounding box, ignored by app"
+              }
+            },
+            "note": "Bundle manifest returned at the signed imageUrl from avatar-3d."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "obj",
+            "mtl",
+            "textures[]"
+          ],
+          "callers": [
+            "app.py:api_roblox_avatar3d_fetch",
+            "app.py:api_roblox_play_avatar",
+            "roblox_avatar_download.py:fetch_avatar_bundle"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Only same-origin signed URLs returned by Roblox are usable; /api/roblox/avatar3d/fetch verifies https:// prefix."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "develop",
+      "name": "Experiences & development",
+      "summary": "Roblox web endpoints for account/group experiences, places and experience settings.",
+      "endpoints": [
+        {
+          "id": "develop-user-universes",
+          "name": "List the signed-in account's experiences",
+          "method": "GET",
+          "url": "https://develop.roblox.com/v1/user/universes?isArchived={isArchived}&limit=50&sortOrder=Desc[&cursor={cursor}]",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Required; endpoint is cookie-only (Open Cloud key does not work for this listing)."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY=..."
+              }
+            },
+            "query": {
+              "isArchived": {
+                "type": "boolean",
+                "required": false,
+                "note": "false normally, true when ?archived=1"
+              },
+              "limit": {
+                "type": "integer",
+                "required": false,
+                "note": "50"
+              },
+              "sortOrder": {
+                "type": "string",
+                "required": false,
+                "note": "Desc"
+              },
+              "cursor": {
+                "type": "string",
+                "required": false,
+                "note": "nextPageCursor from previous response; URL-encoded"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "data": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "id": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Universe id"
+                    },
+                    "rootPlaceId": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Start place id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Experience name"
+                    },
+                    "privacyType": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Public/Private; anything other than Public is treated as private"
+                    },
+                    "updated": {
+                      "type": "string",
+                      "required": false,
+                      "note": "ISO timestamp used for sorting"
+                    },
+                    "created": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Fallback timestamp if updated missing"
+                    },
+                    "creatorName": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Displayed as owner"
+                    }
+                  }
+                }
+              },
+              "nextPageCursor": {
+                "type": "string",
+                "required": false,
+                "note": "Optional cursor; app requests up to 3 pages (150 items)"
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "data[].id",
+            "data[].rootPlaceId",
+            "data[].name",
+            "data[].privacyType",
+            "data[].updated",
+            "data[].created",
+            "data[].creatorName",
+            "nextPageCursor"
+          ],
+          "callers": [
+            "app.py:api_roblox_experiences (GET /api/roblox/experiences)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            401,
+            403,
+            429,
+            500
+          ],
+          "notes": [
+            "App makes up to 3 requests of 50 items, then appends group experiences and sorts by updated descending.",
+            "HTTP 401/403 surfaces as needLogin on the local route; other errors become local HTTP 502."
+          ]
+        },
+        {
+          "id": "develop-group-universes",
+          "name": "List a group's experiences (groups the user can manage)",
+          "method": "GET",
+          "url": "https://develop.roblox.com/v1/groups/{groupId}/universes?isArchived={isArchived}&limit=50&sortOrder=Desc[&cursor={cursor}]",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Uses account cookie; groups without edit rights typically answer 403 and are skipped."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY=..."
+              }
+            },
+            "query": {
+              "isArchived": {
+                "type": "boolean",
+                "required": false,
+                "note": "false"
+              },
+              "limit": {
+                "type": "integer",
+                "required": false,
+                "note": "50"
+              },
+              "sortOrder": {
+                "type": "string",
+                "required": false,
+                "note": "Desc"
+              },
+              "cursor": {
+                "type": "string",
+                "required": false,
+                "note": "optional nextPageCursor"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "data": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "id": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Universe id"
+                    },
+                    "rootPlaceId": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Root place id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Experience name"
+                    },
+                    "privacyType": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Anything other than Public is private"
+                    },
+                    "updated": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Timestamp"
+                    },
+                    "created": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Fallback timestamp"
+                    },
+                    "creatorName": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Group creator name if present"
+                    }
+                  }
+                }
+              },
+              "nextPageCursor": {
+                "type": "string",
+                "required": false,
+                "note": "Optional cursor"
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "data[].id",
+            "data[].rootPlaceId",
+            "data[].name",
+            "data[].privacyType",
+            "data[].updated",
+            "data[].created",
+            "data[].creatorName",
+            "nextPageCursor"
+          ],
+          "callers": [
+            "app.py:_rbx_group_universes",
+            "app.py:api_roblox_experiences",
+            "app.py:api_studio_games (auto mode)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            401,
+            403,
+            404,
+            429,
+            500
+          ],
+          "notes": [
+            "Called for up to 30 groups (max_groups=30) in parallel (6 workers), up to 3 pages per group.",
+            "A group failure is silently treated as no universes for that group."
+          ]
+        },
+        {
+          "id": "develop-universes-places",
+          "name": "List places inside an experience",
+          "method": "GET",
+          "url": "https://develop.roblox.com/v1/universes/{universeId}/places?limit=100&sortOrder=Asc",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": false,
+            "note": "_rbx_get_json sends cookie if available; route works for public places when available."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY if present"
+              }
+            },
+            "query": {
+              "limit": {
+                "type": "integer",
+                "required": false,
+                "note": "100"
+              },
+              "sortOrder": {
+                "type": "string",
+                "required": false,
+                "note": "Asc"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "data": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "id": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Place id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Place name"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "data[].id",
+            "data[].name"
+          ],
+          "callers": [
+            "app.py:api_roblox_experience_places (GET /api/roblox/experience/places)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            429,
+            500
+          ],
+          "notes": [
+            "Local route checks numeric universeId and marks which place matches rootPlaceId query param."
+          ]
+        },
+        {
+          "id": "develop-universe-configuration-get",
+          "name": "Read experience configuration (cookie API)",
+          "method": "GET",
+          "url": "https://develop.roblox.com/v1/universes/{universeId}/configuration",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Cookie-only fallback when cloud/v2 universe GET fails or no key."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY=..."
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "name": {
+                "type": "string",
+                "required": false,
+                "note": "Maps to displayName"
+              },
+              "description": {
+                "type": "string",
+                "required": false,
+                "note": "Experience description"
+              },
+              "privacyType": {
+                "type": "string",
+                "required": false,
+                "note": "Public/Private maps to visibility PUBLIC/PRIVATE"
+              },
+              "playableDevices": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "string",
+                  "required": false,
+                  "note": "Computer/Phone/Tablet/Console device names"
+                }
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "name",
+            "description",
+            "privacyType",
+            "playableDevices[]"
+          ],
+          "callers": [
+            "app.py:_oc_cookie_universe_get",
+            "app.py:api_cloud_universe (GET /api/cloud/universe/<id>)",
+            "app.py:_oc_cookie_universe_patch (to preserve playableDevices on partial device updates)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            401,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "App converts cookie shape to cloud/v2-like shape: displayName, description, visibility, desktopEnabled, mobileEnabled, tabletEnabled, consoleEnabled.",
+            "Fields not available on this endpoint (voiceChat, VR, privateServerPriceRobux) are omitted."
+          ]
+        },
+        {
+          "id": "develop-universe-configuration-patch",
+          "name": "Update experience name/description/devices (cookie API)",
+          "method": "PATCH",
+          "url": "https://develop.roblox.com/v1/universes/{universeId}/configuration",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Non-GET request: app adds X-CSRF-TOKEN from auth.roblox.com/v2/logout and retries once on 403 with a fresh token."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Content-Type": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY=..."
+              },
+              "X-CSRF-TOKEN": {
+                "type": "string",
+                "required": false,
+                "note": "From _oc_csrf_token"
+              }
+            },
+            "query": {},
+            "body_kind": "json",
+            "body_fields": {
+              "name": {
+                "type": "string",
+                "required": false,
+                "note": "Only when displayName supplied"
+              },
+              "description": {
+                "type": "string",
+                "required": false,
+                "note": "Only when description supplied"
+              },
+              "playableDevices": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "string",
+                  "required": false,
+                  "note": "Full merged device list, only when device flags supplied"
+                }
+              }
+            },
+            "body_note": "Only fields present in the mapped request are sent; device update first GETs current configuration and merges Computer/Phone/Tablet/Console.",
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JSON configuration result; app returns it in local response data (or wrapped error message)."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "JSON response passed through",
+            "HTTP status"
+          ],
+          "callers": [
+            "app.py:_oc_cookie_universe_patch",
+            "app.py:api_cloud_universe (PATCH /api/cloud/universe/<id>)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Only invoked when PATCH body contains at least one of name/description/playableDevices.",
+            "Fields outside cookie support (visibility is handled separately by activate/deactivate) are skipped and returned to caller in skipped[].",
+            "A 403 with a new x-csrf-token updates _OC_CSRF and the request is retried once."
+          ]
+        },
+        {
+          "id": "develop-universe-activate",
+          "name": "Make experience public (cookie API)",
+          "method": "POST",
+          "url": "https://develop.roblox.com/v1/universes/{universeId}/activate",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Cookie plus X-CSRF-TOKEN; token refresh/retry on 403."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY=..."
+              },
+              "X-CSRF-TOKEN": {
+                "type": "string",
+                "required": false,
+                "note": "From _oc_csrf_token"
+              }
+            },
+            "query": {},
+            "body_kind": "empty",
+            "body_fields": {},
+            "body_note": "No body (empty bytes) sent.",
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JSON result passed through as local data; status determines success."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "JSON response passed through",
+            "HTTP status"
+          ],
+          "callers": [
+            "app.py:_oc_cookie_universe_patch",
+            "app.py:api_cloud_universe (PATCH visibility=PUBLIC via cookie fallback)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Called only after configuration PATCH succeeds when visibility=PUBLIC requested."
+          ]
+        },
+        {
+          "id": "develop-universe-deactivate",
+          "name": "Make experience private (cookie API)",
+          "method": "POST",
+          "url": "https://develop.roblox.com/v1/universes/{universeId}/deactivate",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": true,
+            "note": "Cookie plus X-CSRF-TOKEN; token refresh/retry on 403."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY=..."
+              },
+              "X-CSRF-TOKEN": {
+                "type": "string",
+                "required": false,
+                "note": "From _oc_csrf_token"
+              }
+            },
+            "query": {},
+            "body_kind": "empty",
+            "body_fields": {},
+            "body_note": "No body (empty bytes) sent.",
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JSON result passed through as local data."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "JSON response passed through",
+            "HTTP status"
+          ],
+          "callers": [
+            "app.py:_oc_cookie_universe_patch",
+            "app.py:api_cloud_universe (PATCH visibility=PRIVATE via cookie fallback)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Client shows an explicit warning before switching to private because it removes all players from running servers."
+          ]
+        },
+        {
+          "id": "games-group-games",
+          "name": "List games published by a group",
+          "method": "GET",
+          "url": "https://games.roblox.com/v2/groups/{groupId}/games?accessFilter=2&limit=50&sortOrder=Desc[&cursor={cursor}]",
+          "auth": {
+            "type": "cookie",
+            "header": "Cookie",
+            "cookie": ".ROBLOSECURITY",
+            "required": false,
+            "note": "Public endpoint; _rbx_get_json forwards cookie if present."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json, text/plain, */*"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY if present"
+              }
+            },
+            "query": {
+              "accessFilter": {
+                "type": "integer",
+                "required": false,
+                "note": "2"
+              },
+              "limit": {
+                "type": "integer",
+                "required": false,
+                "note": "50"
+              },
+              "sortOrder": {
+                "type": "string",
+                "required": false,
+                "note": "Desc"
+              },
+              "cursor": {
+                "type": "string",
+                "required": false,
+                "note": "nextPageCursor from previous page"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "data": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "id": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Universe id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Game name"
+                    },
+                    "rootPlace": {
+                      "type": "object",
+                      "required": false,
+                      "fields": {
+                        "id": {
+                          "type": "integer",
+                          "required": false,
+                          "note": "Place id used to open game"
+                        }
+                      }
+                    },
+                    "updated": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Timestamp"
+                    },
+                    "created": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Fallback timestamp"
+                    },
+                    "creator": {
+                      "type": "object",
+                      "required": false,
+                      "fields": {
+                        "name": {
+                          "type": "string",
+                          "required": false,
+                          "note": "Owner name"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "nextPageCursor": {
+                "type": "string",
+                "required": false,
+                "note": "Optional cursor; app fetches up to 10 pages"
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "data[].id",
+            "data[].name",
+            "data[].rootPlace.id",
+            "data[].updated",
+            "data[].created",
+            "data[].creator.name",
+            "nextPageCursor"
+          ],
+          "callers": [
+            "app.py:api_studio_games (GET /api/studio/games via studio_games config groupId)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 20,
+          "statuses": [
+            200,
+            400,
+            429,
+            500
+          ],
+          "notes": [
+            "Only used when studio_games.json config sets groupId; auto mode instead lists groups via develop-group-universes."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "opencloud",
+      "name": "Open Cloud: Toolbox & experience settings",
+      "summary": "Open Cloud endpoints with API-key first and legacy cookie fallback (via=api-key|cookie).",
+      "endpoints": [
+        {
+          "id": "toolbox-assets-search",
+          "name": "Search Creator Store / Toolbox assets",
+          "method": "GET",
+          "url": "https://apis.roblox.com/toolbox-service/v2/assets:search?searchCategoryType={category}&query={query}&pageToken={pageToken}&maxPageSize={maxPageSize}",
+          "auth": {
+            "type": "any",
+            "ways": [
+              {
+                "type": "api-key",
+                "header": "x-api-key",
+                "required": true,
+                "note": "Tried first when a key exists; needs creator-store-product:read."
+              },
+              {
+                "type": "cookie",
+                "header": "Cookie",
+                "cookie": ".ROBLOSECURITY",
+                "required": true,
+                "note": "Fallback if no key or key request returns 401/403."
+              }
+            ],
+            "note": "App tries key then cookie via _oc_dual; result includes via=api-key|cookie."
+          },
+          "request": {
+            "headers": {
+              "x-api-key": {
+                "type": "string",
+                "required": false,
+                "note": "Present on key attempt"
+              },
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Desktop Chrome 124 UA on cookie attempt"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": ".ROBLOSECURITY on cookie attempt"
+              }
+            },
+            "query": {
+              "searchCategoryType": {
+                "type": "string",
+                "required": true,
+                "note": "Required; one of Audio, Model, Decal, Plugin, MeshPart, Video, FontFamily"
+              },
+              "query": {
+                "type": "string",
+                "required": false,
+                "note": "User search text, max 200 chars"
+              },
+              "pageToken": {
+                "type": "string",
+                "required": false,
+                "note": "Optional continuation token, max 500 chars"
+              },
+              "maxPageSize": {
+                "type": "integer",
+                "required": false,
+                "note": "Default 24 from local route"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "Toolbox-service JSON; exact Roblox docs are limited. cloud.js defensively picks the first array property (data/assets/results/etc.) and any pageToken/cursor string."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "any array property (items)",
+            "items[].asset / creatorStoreAsset / flat item",
+            "item.id/assetId/displayName/name/title",
+            "creatorStoreProduct.purchasePrice.quantity.significand/exponent",
+            "any *pageToken*/*cursor* string for next page"
+          ],
+          "callers": [
+            "app.py:api_cloud_toolbox_search (GET /api/cloud/toolbox/search)",
+            "cloud.js:tbSearch"
+          ],
+          "fallbacks": [
+            {
+              "id": "toolbox-assets-search",
+              "when": "Cookie attempt after key missing or 401/403; via field tells caller which path answered."
+            }
+          ],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            429,
+            500
+          ],
+          "notes": [
+            "Local route rejects unknown category with 400; frontend categories match Roblox list.",
+            "The local response wraps Roblox JSON in {ok,status,data,via,error?}; cloud.js uses asset.id/displayName and nested creatorStoreAsset when present.",
+            "API-key permissions: creator-store-product:read."
+          ]
+        },
+        {
+          "id": "toolbox-asset-details",
+          "name": "Read Creator Store asset details",
+          "method": "GET",
+          "url": "https://apis.roblox.com/toolbox-service/v2/assets/{assetId}",
+          "auth": {
+            "type": "any",
+            "ways": [
+              {
+                "type": "api-key",
+                "header": "x-api-key",
+                "required": true,
+                "note": "Tried first; creator-store-product:read."
+              },
+              {
+                "type": "cookie",
+                "header": "Cookie",
+                "cookie": ".ROBLOSECURITY",
+                "required": true,
+                "note": "Fallback on no key or key 401/403."
+              }
+            ]
+          },
+          "request": {
+            "headers": {
+              "x-api-key": {
+                "type": "string",
+                "required": false,
+                "note": "Key attempt"
+              },
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Cookie attempt Chrome UA"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": "Cookie attempt .ROBLOSECURITY"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "Creator Store asset details JSON; app passes through verbatim in local data."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "passed through to local client"
+          ],
+          "callers": [
+            "app.py:api_cloud_toolbox_asset (GET /api/cloud/toolbox/asset/<asset_id>)"
+          ],
+          "fallbacks": [
+            {
+              "id": "toolbox-asset-details",
+              "when": "Cookie attempt after key 401/403 or missing key."
+            }
+          ],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            429,
+            500
+          ],
+          "notes": [
+            "Local route requires numeric asset_id and returns _oc_reply with via and error details for 401/403 key failures."
+          ]
+        },
+        {
+          "id": "cloud-v2-universe-get",
+          "name": "Get experience settings (cloud/v2)",
+          "method": "GET",
+          "url": "https://apis.roblox.com/cloud/v2/universes/{universeId}",
+          "auth": {
+            "type": "any",
+            "ways": [
+              {
+                "type": "api-key",
+                "header": "x-api-key",
+                "required": true,
+                "note": "Tried first; needs universe:read."
+              },
+              {
+                "type": "cookie",
+                "header": "Cookie",
+                "cookie": ".ROBLOSECURITY",
+                "required": true,
+                "note": "Fallback via develop-universe-configuration-get."
+              }
+            ]
+          },
+          "request": {
+            "headers": {
+              "x-api-key": {
+                "type": "string",
+                "required": false,
+                "note": "Key attempt"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              },
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Cookie fallback uses Chrome UA"
+              },
+              "Cookie": {
+                "type": "string",
+                "required": false,
+                "note": "Cookie fallback .ROBLOSECURITY"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "displayName": {
+                "type": "string",
+                "required": false,
+                "note": "Experience name"
+              },
+              "description": {
+                "type": "string",
+                "required": false,
+                "note": "Description"
+              },
+              "visibility": {
+                "type": "string",
+                "required": false,
+                "note": "PUBLIC | PRIVATE | VISIBILITY_UNSPECIFIED"
+              },
+              "desktopEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "Desktop playable flag"
+              },
+              "mobileEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "Phone playable flag"
+              },
+              "tabletEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "Tablet playable flag"
+              },
+              "consoleEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "Console playable flag"
+              },
+              "vrEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "VR flag (key only)"
+              },
+              "voiceChatEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "Voice chat flag (key only)"
+              },
+              "privateServerPriceRobux": {
+                "type": "integer",
+                "required": false,
+                "note": "Private server price in Robux (key only)"
+              }
+            },
+            "note": "cloud/v2 Universe shape; app also tolerates other fields and returns JSON verbatim."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "displayName",
+            "description",
+            "visibility",
+            "desktopEnabled",
+            "mobileEnabled",
+            "tabletEnabled",
+            "consoleEnabled",
+            "vrEnabled",
+            "voiceChatEnabled",
+            "privateServerPriceRobux"
+          ],
+          "callers": [
+            "app.py:api_cloud_universe (GET /api/cloud/universe/<id>)",
+            "cloud.js:exLoad"
+          ],
+          "fallbacks": [
+            {
+              "id": "develop-universe-configuration-get",
+              "when": "No API key, key request 401/403, or cloud path fails with non-2xx."
+            }
+          ],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            429,
+            500
+          ],
+          "notes": [
+            "API key permissions: universe:read.",
+            "Cookie path returns only subset; fields unavailable there are omitted and UI disables controls for them."
+          ]
+        },
+        {
+          "id": "cloud-v2-universe-patch",
+          "name": "Update experience settings (cloud/v2)",
+          "method": "PATCH",
+          "url": "https://apis.roblox.com/cloud/v2/universes/{universeId}?updateMask={fields}",
+          "auth": {
+            "type": "any",
+            "ways": [
+              {
+                "type": "api-key",
+                "header": "x-api-key",
+                "required": true,
+                "note": "Tried first; needs universe:write."
+              },
+              {
+                "type": "cookie",
+                "header": "Cookie",
+                "cookie": ".ROBLOSECURITY",
+                "required": true,
+                "note": "Fallback maps supported fields to develop PATCH/activate/deactivate; unsupported fields go to skipped[]."
+              }
+            ]
+          },
+          "request": {
+            "headers": {
+              "x-api-key": {
+                "type": "string",
+                "required": false,
+                "note": "Key attempt"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Content-Type": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              }
+            },
+            "query": {
+              "updateMask": {
+                "type": "string",
+                "required": true,
+                "note": "Comma-separated names of body fields; built from keys present in validated body"
+              }
+            },
+            "body_kind": "json",
+            "body_fields": {
+              "displayName": {
+                "type": "string",
+                "required": false,
+                "note": "Non-empty allowed string; only if supplied"
+              },
+              "description": {
+                "type": "string",
+                "required": false,
+                "note": "String; only if supplied"
+              },
+              "visibility": {
+                "type": "string",
+                "required": false,
+                "note": "PUBLIC or PRIVATE; app validates local input"
+              },
+              "desktopEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "bool"
+              },
+              "mobileEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "bool"
+              },
+              "tabletEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "bool"
+              },
+              "consoleEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "bool"
+              },
+              "vrEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "bool"
+              },
+              "voiceChatEnabled": {
+                "type": "boolean",
+                "required": false,
+                "note": "bool"
+              },
+              "privateServerPriceRobux": {
+                "type": "integer",
+                "required": false,
+                "note": "integer"
+              }
+            },
+            "body_note": "Local route accepts only keys from _OC_UNIVERSE_FIELDS and validates types; at least one field is required.",
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JSON result from update operation; app passes through in data."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "JSON response passed through to client",
+            "HTTP status"
+          ],
+          "callers": [
+            "app.py:api_cloud_universe (PATCH /api/cloud/universe/<id>)",
+            "cloud.js:exApply"
+          ],
+          "fallbacks": [
+            {
+              "id": "develop-universe-configuration-patch",
+              "when": "Cookie fallback; visibility is applied through develop activate/deactivate and unsupported fields returned in skipped[]."
+            }
+          ],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            429,
+            500
+          ],
+          "notes": [
+            "API key permissions: universe:write.",
+            "Cookie fallback calls develop configuration GET/PATCH and activate/deactivate as needed; any unsupported fields are skipped rather than sent.",
+            "cloud.js checks result.data.skipped and reports skipped fields to the user."
+          ]
+        },
+        {
+          "id": "cloud-v2-universe-restart",
+          "name": "Restart all running servers of an experience",
+          "method": "POST",
+          "url": "https://apis.roblox.com/cloud/v2/universes/{universeId}:restartServers",
+          "auth": {
+            "type": "api-key",
+            "header": "x-api-key",
+            "required": true,
+            "note": "API key only; app rejects with local 400 when no key exists. Needs universe:write."
+          },
+          "request": {
+            "headers": {
+              "x-api-key": {
+                "type": "string",
+                "required": true,
+                "note": "Open Cloud API key"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Content-Type": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity"
+              }
+            },
+            "query": {},
+            "body_kind": "json",
+            "body_fields": {},
+            "body_note": "Empty JSON object {} sent by app.",
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JSON response from restart operation; app passes through as data."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "JSON response passed through",
+            "HTTP status"
+          ],
+          "callers": [
+            "app.py:api_cloud_universe_restart (POST /api/cloud/universe/<id>/restart)",
+            "cloud.js:exRestart"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            429,
+            500
+          ],
+          "notes": [
+            "No cookie analog implemented in app; requires API key with universe:write."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "assistant",
+      "name": "Assistant (OpenAI-compatible provider)",
+      "summary": "Server-side proxy for /api/assistant/*. Base URL defaults to https://openrouter.ai/api/v1 and is configurable; frontend presets are OpenRouter, Groq, Mistral, local Ollama (http://localhost:11434/v1) and Polza.ai. Only requests from localhost by default (RSW_ASSISTANT_ALLOW_REMOTE=1 overrides).",
+      "endpoints": [
+        {
+          "id": "assistant-models",
+          "name": "List provider models",
+          "method": "GET",
+          "url": "{base_url}/models",
+          "auth": {
+            "type": "any",
+            "ways": [
+              {
+                "type": "header",
+                "header": "Authorization",
+                "required": false,
+                "note": "Bearer <api_key> when saved; local Ollama accepts no key."
+              }
+            ],
+            "note": "Optional provider key; header omitted when api_key is empty."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "roblox-studio-web/1.0"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Authorization": {
+                "type": "string",
+                "required": false,
+                "note": "Bearer <api_key> only if configured"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "data": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "id": {
+                      "type": "string",
+                      "required": false,
+                      "note": "Model identifier shown in UI and sent to /chat/completions"
+                    },
+                    "context_length": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Window in tokens; provider may report another key"
+                    },
+                    "context_window": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Alternative window field"
+                    },
+                    "max_model_len": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Alternative window field"
+                    },
+                    "max_context_length": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Alternative window field"
+                    },
+                    "n_ctx": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Alternative window field (Ollama etc.)"
+                    },
+                    "top_provider": {
+                      "type": "object",
+                      "required": false,
+                      "fields": {
+                        "context_length": {
+                          "type": "integer",
+                          "required": false,
+                          "note": "Alternative window field"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "note": "Also tolerates a bare JSON array of model objects."
+          },
+          "response_content_type": "application/json",
+          "response_note": "App reads first 500 string ids; remembers window fields (>=512) in _AI_WIN_CACHE for token budgeting.",
+          "used_response_fields": [
+            "data[].id",
+            "data[].context_length/context_window/max_model_len/max_context_length/n_ctx/top_provider.context_length"
+          ],
+          "callers": [
+            "app.py:assistant_models (GET /api/assistant/models, timeout=30)",
+            "app.py:_ai_window (GET /models with timeout=8 to read context window)",
+            "assistant.js:ai-load"
+          ],
+          "fallbacks": [
+            {
+              "id": "assistant-chat-completions",
+              "when": "Window lookup failure is ignored; reply max_tokens falls back to _AI_DEFAULT_WINDOW=32768 estimate."
+            }
+          ],
+          "timeout_seconds": 30,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            429,
+            500
+          ],
+          "notes": [
+            "Local route /api/assistant/models returns {ok:true, models:[ids], contexts:{id:window}}; errors become 502 with provider body snippet.",
+            "_ai_window request timeout is 8 s and caches failures for 5 minutes."
+          ]
+        },
+        {
+          "id": "assistant-chat-completions",
+          "name": "Create a streaming chat completion",
+          "method": "POST",
+          "url": "{base_url}/chat/completions",
+          "auth": {
+            "type": "any",
+            "ways": [
+              {
+                "type": "header",
+                "header": "Authorization",
+                "required": false,
+                "note": "Bearer <api_key> when saved; omitted for local providers without key."
+              }
+            ]
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "roblox-studio-web/1.0"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Content-Type": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Authorization": {
+                "type": "string",
+                "required": false,
+                "note": "Bearer <api_key> only if configured"
+              }
+            },
+            "query": {},
+            "body_kind": "json",
+            "body_fields": {
+              "model": {
+                "type": "string",
+                "required": true,
+                "note": "Selected provider model id"
+              },
+              "stream": {
+                "type": "boolean",
+                "required": true,
+                "note": "Always true from app"
+              },
+              "temperature": {
+                "type": "number",
+                "required": true,
+                "note": "Always 0.3"
+              },
+              "max_tokens": {
+                "type": "integer",
+                "required": true,
+                "note": "Computed from model window: max(3000, min(12000, window//4)), default 6000 when window unknown"
+              },
+              "reasoning": {
+                "type": "object",
+                "required": false,
+                "fields": {
+                  "effort": {
+                    "type": "string",
+                    "required": false,
+                    "note": "\"low\" only when base URL contains openrouter.ai and variant uses reasoning"
+                  }
+                },
+                "note": "Optional; OpenRouter variants try with and without it"
+              },
+              "messages": {
+                "type": "array",
+                "required": true,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "role": {
+                      "type": "string",
+                      "required": false,
+                      "note": "system | user | assistant"
+                    },
+                    "content": {
+                      "type": "string | array",
+                      "required": false,
+                      "note": "String normally; for screenshot variant a user content array of {type:\"text\",text} and {type:\"image_url\",image_url:{url:\"data:image/...\"}}"
+                    }
+                  }
+                },
+                "note": "system prompt + up to 12 trimmed history messages; last user message may carry editor context, image note"
+              }
+            },
+            "body_note": "App retries with alternate bodies only on HTTP 400/404/422: image+reasoning, image without reasoning, no image+reasoning, no image without reasoning, then max_tokens=3000 fallback if reply_mt>3000.",
+            "multipart": null
+          },
+          "response": {
+            "type": "text/event-stream",
+            "required": false,
+            "note": "Streaming SSE lines \"data: {...}\" ending with \"data: [DONE]\"."
+          },
+          "response_content_type": "text/event-stream",
+          "response_note": "Local route forwards extracted content deltas as text/plain streaming; displays provider error snippets or service pulse for reasoning-only deltas.",
+          "used_response_fields": [
+            "choices[0].delta.content",
+            "choices[0].delta.reasoning",
+            "choices[0].delta.reasoning_content",
+            "choices[0].delta.reasoning_details",
+            "usage.prompt_tokens",
+            "error"
+          ],
+          "callers": [
+            "app.py:assistant_chat (POST /api/assistant/chat)",
+            "assistant.js:send"
+          ],
+          "fallbacks": [
+            {
+              "id": "assistant-chat-completions",
+              "when": "Body variants retried on 400/404/422; image dropped if model rejects it. Other errors return local 502. Provider stream errors are appended as text."
+            }
+          ],
+          "timeout_seconds": 120,
+          "statuses": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            422,
+            429,
+            500,
+            502
+          ],
+          "notes": [
+            "System prompt includes editor context; screenshot data URL sent only in last user message (size and data:image/jpeg|png|webp;base64 checked).",
+            "OpenRouter base URLs get reasoning={effort:\"low\"} variants; non-OpenRouter sends plain body only.",
+            "App calibrates prompt token estimator from usage.prompt_tokens when an image was not sent.",
+            "SSE \"\u001f\" is emitted locally while only reasoning deltas arrive so the client shows a thinking pulse."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "github",
+      "name": "GitHub API, raw files & releases",
+      "summary": "GitHub REST calls for collaboration sync, raw configuration/vendor fallbacks, update prompts and release maintenance.",
+      "endpoints": [
+        {
+          "id": "github-repo-get",
+          "name": "Read repository metadata and permissions",
+          "method": "GET",
+          "url": "https://api.github.com/repos/{owner}/{repo}",
+          "auth": {
+            "type": "bearer",
+            "header": "Authorization",
+            "scheme": "Bearer",
+            "required": true,
+            "note": "Fine-grained PAT with access to this one repository; validated locally before use."
+          },
+          "request": {
+            "headers": {
+              "Authorization": {
+                "type": "string",
+                "required": false,
+                "note": "Bearer <token>"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/vnd.github+json"
+              },
+              "X-GitHub-Api-Version": {
+                "type": "string",
+                "required": false,
+                "note": "2022-11-28"
+              },
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "roblox-studio-web"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "id": {
+                "type": "integer",
+                "required": false
+              },
+              "name": {
+                "type": "string",
+                "required": false
+              },
+              "full_name": {
+                "type": "string",
+                "required": false
+              },
+              "default_branch": {
+                "type": "string",
+                "required": false,
+                "note": "Stored as collaboration branch, fallback main"
+              },
+              "permissions": {
+                "type": "object",
+                "required": false,
+                "fields": {
+                  "push": {
+                    "type": "boolean",
+                    "required": false,
+                    "note": "false -> local error asking Contents: Read and write token"
+                  }
+                }
+              }
+            },
+            "note": "Standard repository JSON; `message` appears on errors."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "default_branch",
+            "permissions.push",
+            "message (errors)"
+          ],
+          "callers": [
+            "app.py:_gh_req",
+            "app.py:_cg_setup_api (collaboration git setup via API)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 60,
+          "statuses": [
+            200,
+            301,
+            401,
+            403,
+            404,
+            409,
+            429,
+            500
+          ],
+          "notes": [
+            "Base URL can be overridden by RSW_GH_API (default https://api.github.com)."
+          ]
+        },
+        {
+          "id": "github-contents-get",
+          "name": "Read files or directory listing from a repository",
+          "method": "GET",
+          "url": "https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={branch}",
+          "auth": {
+            "type": "bearer",
+            "header": "Authorization",
+            "scheme": "Bearer",
+            "required": true,
+            "note": "Collaboration token; directory listing JSON or raw file bytes depending on Accept."
+          },
+          "request": {
+            "headers": {
+              "Authorization": {
+                "type": "string",
+                "required": false,
+                "note": "Bearer <token>"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/vnd.github+json normally; application/vnd.github.raw+json when raw=True"
+              },
+              "X-GitHub-Api-Version": {
+                "type": "string",
+                "required": false,
+                "note": "2022-11-28"
+              },
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "roblox-studio-web"
+              }
+            },
+            "query": {
+              "ref": {
+                "type": "string",
+                "required": false,
+                "note": "Branch name, default_branch from repo metadata"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object | array | binary",
+            "required": false,
+            "note": "JSON file metadata/content normally; JSON array of entries for directories; raw bytes with raw Accept."
+          },
+          "response_content_type": "application/json",
+          "response_note": "Code checks 200/404 and parses JSON for listing, or reads raw bytes for base.rbxl and ops files.",
+          "used_response_fields": [
+            "directory entries[].name",
+            "entries[].sha",
+            "file metadata sha/content",
+            "raw bytes when raw=True"
+          ],
+          "callers": [
+            "app.py:_gh_req",
+            "app.py:_gh_get",
+            "app.py:_cg_setup_api (meta.json, base.rbxl)",
+            "app.py:_cg_fetch_api (ops/ directory, other authors' ops/*.jsonl)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 120,
+          "statuses": [
+            200,
+            301,
+            401,
+            403,
+            404,
+            409,
+            429,
+            500
+          ],
+          "notes": [
+            "404 for meta.json is expected when starting a new collaboration; 404 for ops/ means nobody has uploaded edits yet."
+          ]
+        },
+        {
+          "id": "github-contents-put",
+          "name": "Create or update a repository file",
+          "method": "PUT",
+          "url": "https://api.github.com/repos/{owner}/{repo}/contents/{path}",
+          "auth": {
+            "type": "bearer",
+            "header": "Authorization",
+            "scheme": "Bearer",
+            "required": true,
+            "note": "Collaboration token with Contents: Read and write."
+          },
+          "request": {
+            "headers": {
+              "Authorization": {
+                "type": "string",
+                "required": false,
+                "note": "Bearer <token>"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/vnd.github+json"
+              },
+              "Content-Type": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "X-GitHub-Api-Version": {
+                "type": "string",
+                "required": false,
+                "note": "2022-11-28"
+              },
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "roblox-studio-web"
+              }
+            },
+            "query": {},
+            "body_kind": "json",
+            "body_fields": {
+              "message": {
+                "type": "string",
+                "required": true,
+                "note": "Commit message; localized prefix plus path/author"
+              },
+              "content": {
+                "type": "string",
+                "required": true,
+                "note": "Base64-encoded file bytes"
+              },
+              "branch": {
+                "type": "string",
+                "required": true,
+                "note": "Target branch"
+              },
+              "sha": {
+                "type": "string",
+                "required": false,
+                "note": "Blob sha for updates; omitted for creates"
+              }
+            },
+            "body_note": "JSON metadata object; binary data is base64 encoded in content.",
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "content": {
+                "type": "object",
+                "required": false,
+                "fields": {
+                  "sha": {
+                    "type": "string",
+                    "required": false,
+                    "note": "New blob sha stored in g.sha[path] for subsequent updates"
+                  }
+                }
+              },
+              "commit": {
+                "type": "any",
+                "required": false,
+                "note": "Commit metadata, not read"
+              }
+            },
+            "note": "GitHub write response; app reads content.sha."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "content.sha",
+            "message (errors)"
+          ],
+          "callers": [
+            "app.py:_gh_req",
+            "app.py:_gh_put",
+            "app.py:_cg_setup_api (base.rbxl, meta.json)",
+            "app.py:_cg_sync_api (ops/<slug>.jsonl)"
+          ],
+          "fallbacks": [
+            {
+              "id": "github-contents-get",
+              "when": "On 409/422 lost-sha conflict, app fetches current file metadata (first sync attempt) and retries PUT with fetched sha."
+            }
+          ],
+          "timeout_seconds": 180,
+          "statuses": [
+            200,
+            201,
+            401,
+            403,
+            404,
+            409,
+            422,
+            429,
+            500
+          ],
+          "notes": [
+            "Empty-repo error includes GitHub message \"empty\" and is mapped to a user-facing hint to initialize README."
+          ]
+        },
+        {
+          "id": "github-releases-list",
+          "name": "List repository releases (update checks & cleanup)",
+          "method": "GET",
+          "url": "https://api.github.com/repos/{owner}/{repo}/releases?per_page={perPage}[&page={page}]",
+          "auth": {
+            "type": "any",
+            "ways": [
+              {
+                "type": "bearer",
+                "header": "Authorization",
+                "scheme": "Bearer",
+                "required": false,
+                "note": "Only cleanup-releases.py --apply/list includes GITHUB_TOKEN or GH_TOKEN; app/browser/Android calls are unauthenticated."
+              }
+            ]
+          },
+          "request": {
+            "headers": {
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/vnd.github+json"
+              },
+              "X-GitHub-Api-Version": {
+                "type": "string",
+                "required": false,
+                "note": "2022-11-28 (cleanup script)"
+              },
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "cleanup-releases-script (cleanup script); browser/Android defaults otherwise"
+              },
+              "Authorization": {
+                "type": "string",
+                "required": false,
+                "note": "Bearer <token> only in cleanup script if env token set"
+              }
+            },
+            "query": {
+              "per_page": {
+                "type": "integer",
+                "required": true,
+                "note": "30 web update prompt, 10 Android OTA, 100 cleanup pagination"
+              },
+              "page": {
+                "type": "integer",
+                "required": false,
+                "note": "Cleanup script page number starting 1"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "array",
+            "required": false,
+            "items": {
+              "type": "object",
+              "required": false,
+              "fields": {
+                "id": {
+                  "type": "integer",
+                  "required": false,
+                  "note": "Release id used by cleanup delete"
+                },
+                "tag_name": {
+                  "type": "string",
+                  "required": false,
+                  "note": "v1.N tag or hot-release tag"
+                },
+                "name": {
+                  "type": "string",
+                  "required": false,
+                  "note": "Release title"
+                },
+                "draft": {
+                  "type": "boolean",
+                  "required": false
+                },
+                "prerelease": {
+                  "type": "boolean",
+                  "required": false
+                },
+                "created_at": {
+                  "type": "string",
+                  "required": false,
+                  "note": "ISO timestamp used to pick newest release"
+                },
+                "html_url": {
+                  "type": "string",
+                  "required": false,
+                  "note": "Release page opened in browser for full APK updates"
+                },
+                "assets": {
+                  "type": "array",
+                  "required": false,
+                  "items": {
+                    "type": "object",
+                    "required": false,
+                    "fields": {
+                      "name": {
+                        "type": "string",
+                        "required": false,
+                        "note": "Asset filename; version.json marks an OTA package"
+                      },
+                      "browser_download_url": {
+                        "type": "string",
+                        "required": false,
+                        "note": "Direct asset download URL"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": "Array may be in non-chronological order; OTA picks newest by created_at, cleanup sorts by created_at descending.",
+          "used_response_fields": [
+            "[].id",
+            "[].tag_name",
+            "[].name",
+            "[].draft",
+            "[].prerelease",
+            "[].created_at",
+            "[].html_url",
+            "[].assets[].name",
+            "[].assets[].browser_download_url"
+          ],
+          "callers": [
+            "script.js:_maybeShowUpdatePrompt (perPage=30)",
+            "android/.../OtaUpdater.kt:checkAndUpdate (perPage=10)",
+            ".github/scripts/cleanup-releases.py:list_releases (perPage=100, page=N until short page)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 8,
+          "statuses": [
+            200,
+            301,
+            304,
+            401,
+            403,
+            404,
+            422,
+            429,
+            500
+          ],
+          "notes": [
+            "Web prompt only considers stable releases matching /^v1\\.(\\d+)$/ and compares to Android app versionCode; opens html_url via AndroidBridge.openUrl (github.com only).",
+            "OTA looks for release asset named version.json and treats other assets as hotpatch files keyed by name.",
+            "Timeout 8 s in script.js AbortController and OtaUpdater; network failure is silently ignored (non-critical update checks)."
+          ]
+        },
+        {
+          "id": "github-release-version-json",
+          "name": "Download OTA manifest version.json asset",
+          "method": "GET",
+          "url": "{release.assets[name=\"version.json\"].browser_download_url}",
+          "auth": {
+            "type": "none",
+            "note": "Public release asset URL (github.com / objects.githubusercontent.com redirect)."
+          },
+          "request": {
+            "headers": {
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/vnd.github+json"
+              },
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity set by downloadToFile"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "version": {
+                "type": "string",
+                "required": true,
+                "note": "Hotpatch version compared with SharedPreferences"
+              },
+              "files": {
+                "type": "object",
+                "required": false,
+                "note": "Mapping relative filename -> expected lowercase sha256 hex digest"
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "version",
+            "files (keys and sha256 strings)"
+          ],
+          "callers": [
+            "android/.../OtaUpdater.kt:checkAndUpdate"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 8,
+          "statuses": [
+            200,
+            302,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Only hot-update releases contain version.json; ordinary full v1.N releases omit it and OTA exits quietly."
+          ]
+        },
+        {
+          "id": "github-release-asset-download",
+          "name": "Download release APK/hotpatch asset",
+          "method": "GET",
+          "url": "{release.assets[].browser_download_url}",
+          "auth": {
+            "type": "none",
+            "note": "Public release asset."
+          },
+          "request": {
+            "headers": {
+              "Accept-Encoding": {
+                "type": "string",
+                "required": false,
+                "note": "identity explicitly, so HttpURLConnection does not guess transparent gzip"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "Binary asset bytes; hotpatch downloads are verified against files[name] sha256 after writing staging."
+          },
+          "response_content_type": "application/octet-stream",
+          "response_note": null,
+          "used_response_fields": [
+            "binary bytes",
+            "sha256 validation"
+          ],
+          "callers": [
+            "android/.../OtaUpdater.kt:downloadToFile",
+            "script.js update prompt (user opens release html_url in browser)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 15,
+          "statuses": [
+            200,
+            206,
+            302,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "OTA downloads changed files into hotpatch_staging, validates every sha256, then atomically renames to hotpatch/.",
+            "Full APK assets are not downloaded by app code; user opens GitHub release page in external browser."
+          ]
+        },
+        {
+          "id": "github-release-delete",
+          "name": "Delete old release (maintenance script)",
+          "method": "DELETE",
+          "url": "https://api.github.com/repos/{repo}/releases/{id}",
+          "auth": {
+            "type": "bearer",
+            "header": "Authorization",
+            "scheme": "Bearer",
+            "required": true,
+            "note": "GITHUB_TOKEN or GH_TOKEN required for --apply."
+          },
+          "request": {
+            "headers": {
+              "Authorization": {
+                "type": "string",
+                "required": false,
+                "note": "Bearer <token>"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/vnd.github+json"
+              },
+              "X-GitHub-Api-Version": {
+                "type": "string",
+                "required": false,
+                "note": "2022-11-28"
+              },
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "cleanup-releases-script"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "Empty or JSON response; script ignores body and only catches HTTP errors."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "HTTP status only"
+          ],
+          "callers": [
+            ".github/scripts/cleanup-releases.py:main"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 60,
+          "statuses": [
+            204,
+            401,
+            403,
+            404,
+            422,
+            429,
+            500
+          ],
+          "notes": [
+            "Only runs with --apply; default is dry run."
+          ]
+        },
+        {
+          "id": "github-tag-ref-delete",
+          "name": "Delete git tag ref of a removed release",
+          "method": "DELETE",
+          "url": "https://api.github.com/repos/{repo}/git/refs/tags/{tag}",
+          "auth": {
+            "type": "bearer",
+            "header": "Authorization",
+            "scheme": "Bearer",
+            "required": true,
+            "note": "GITHUB_TOKEN or GH_TOKEN required for --apply."
+          },
+          "request": {
+            "headers": {
+              "Authorization": {
+                "type": "string",
+                "required": false,
+                "note": "Bearer <token>"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/vnd.github+json"
+              },
+              "X-GitHub-Api-Version": {
+                "type": "string",
+                "required": false,
+                "note": "2022-11-28"
+              },
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "cleanup-releases-script"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "Empty/JSON response; 404 and 422 are ignored as already-deleted tag."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "HTTP status; 404/422 ignored"
+          ],
+          "callers": [
+            ".github/scripts/cleanup-releases.py:main"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 60,
+          "statuses": [
+            204,
+            401,
+            403,
+            404,
+            422,
+            429,
+            500
+          ],
+          "notes": [
+            "Skipped when --keep-tags is passed; script sleeps 1 s between deleted releases by default."
+          ]
+        },
+        {
+          "id": "raw-github-studio-games",
+          "name": "Load remote studio_games.json settings",
+          "method": "GET",
+          "url": "https://raw.githubusercontent.com/suscersal/roblox-studio-web/main/studio_games.json",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "RbxStudioWeb"
+              },
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/json"
+              },
+              "Cache-Control": {
+                "type": "string",
+                "required": false,
+                "note": "no-cache"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "title": {
+                "type": "string",
+                "required": false,
+                "note": "Optional title override"
+              },
+              "groupId": {
+                "type": "integer",
+                "required": false,
+                "note": "Group id whose games should be pulled via games.roblox.com"
+              },
+              "games": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "name": {
+                      "type": "string",
+                      "required": false
+                    },
+                    "placeId": {
+                      "type": "integer",
+                      "required": false
+                    },
+                    "universeId": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "Optional; resolved from placeId if absent"
+                    }
+                  }
+                }
+              }
+            },
+            "note": "Same schema as local studio_games.json."
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "title",
+            "groupId",
+            "games[].name/placeId/universeId",
+            "url? local override"
+          ],
+          "callers": [
+            "app.py:_studio_remote_config",
+            "app.py:api_studio_games (GET /api/studio/games)"
+          ],
+          "fallbacks": [
+            {
+              "id": "raw-github-studio-games",
+              "when": "On network/JSON failure app reads studio_games.cache.json from data dir, then baked STUDIO_GAMES_DEFAULT. URL overridable by RSW_STUDIO_URL or local studio_games.json url field."
+            }
+          ],
+          "timeout_seconds": 6,
+          "statuses": [
+            200,
+            304,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Remote config cached in memory for 5 minutes and persisted to studio_games.cache.json after each success."
+          ]
+        },
+        {
+          "id": "raw-github-vendor",
+          "name": "Download/fetch vendor JS fallback from repository raw",
+          "method": "GET",
+          "url": "https://raw.githubusercontent.com/suscersal/roblox-studio-web/main/vendor/{filename}",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Mozilla/5.0 for server download; browser UA for script tag"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JavaScript source bytes for vendor library."
+          },
+          "response_content_type": "application/javascript",
+          "response_note": null,
+          "used_response_fields": [
+            "binary/source bytes",
+            "HTTP success + non-empty body"
+          ],
+          "callers": [
+            "app.py:_download_vendor_file (fallback for any missing .js vendor file)",
+            "app.py:VENDOR_SOURCES cm6-bundle.min.js primary URL",
+            "script.js:ensureFengariLoaded (last fallback mirror)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 15,
+          "statuses": [
+            200,
+            304,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Server downloads into vendor/<filename>.part then atomically replaces vendor/<filename>. Concurrent requests safe."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "web-deps",
+      "name": "Web pages, DNS-over-HTTPS, frontend libraries & build downloads",
+      "summary": "Non-API HTTP calls made by the Android WebView, browser fallbacks, DoH anti-DNS-block path, Gradle/CI downloads.",
+      "endpoints": [
+        {
+          "id": "roblox-web-login",
+          "name": "Open Roblox sign-in page (Android WebView)",
+          "method": "GET",
+          "url": "https://www.roblox.com/login",
+          "auth": {
+            "type": "none",
+            "note": "User signs in inside RobloxLoginActivity WebView; Roblox sets .ROBLOSECURITY cookie which app extracts and saves."
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Android WebView browser UA"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "text/html",
+            "required": false,
+            "note": "Roblox login SPA HTML; polls WebView cookies on a 700 ms timer and finishes after navigation leaves /login or /signup."
+          },
+          "response_content_type": "text/html",
+          "response_note": null,
+          "used_response_fields": [
+            "WebView cookie .ROBLOSECURITY after navigation"
+          ],
+          "callers": [
+            "android/.../RobloxLoginActivity.kt:LOGIN_URL",
+            "script.js / AndroidBridge.openRobloxLogin (UI login dialog)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": null,
+          "statuses": [
+            200,
+            302,
+            403,
+            429,
+            500
+          ],
+          "notes": [
+            "The app never asks for the password in chat or in its own fields; login is done on Roblox page in WebView.",
+            "RobloxLoginActivity polls CookieManager for domain https://www.roblox.com and returns EXTRA_COOKIE to MainActivity/app.py storage."
+          ]
+        },
+        {
+          "id": "roblox-headshot-thumbnail",
+          "name": "Preview user headshot image by userId",
+          "method": "GET",
+          "url": "https://www.roblox.com/headshot-thumbnail/image?userId={userId}&width=100&height=100&format=png",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Browser/WebView default"
+              }
+            },
+            "query": {
+              "userId": {
+                "type": "integer",
+                "required": true
+              },
+              "width": {
+                "type": "integer",
+                "required": false,
+                "note": "100"
+              },
+              "height": {
+                "type": "integer",
+                "required": false,
+                "note": "100"
+              },
+              "format": {
+                "type": "string",
+                "required": false,
+                "note": "png"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "PNG image bytes; assigned directly to img.src as preview."
+          },
+          "response_content_type": "image/png",
+          "response_note": null,
+          "used_response_fields": [
+            "image displayed in preview"
+          ],
+          "callers": [
+            "script.js:fetchUserIdByUsername (avatar-by-username dialog preview)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": null,
+          "statuses": [
+            200,
+            301,
+            302,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "May be blocked in WebView without network/VPN; only a preview, avatar fetch later uses thumbnails API."
+          ]
+        },
+        {
+          "id": "doh-cloudflare",
+          "name": "Resolve A record via Cloudflare DoH",
+          "method": "GET",
+          "url": "https://1.1.1.1/dns-query?name={host}&type=A",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/dns-json"
+              }
+            },
+            "query": {
+              "name": {
+                "type": "string",
+                "required": true,
+                "note": "Hostname"
+              },
+              "type": {
+                "type": "string",
+                "required": true,
+                "note": "A"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "Answer": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "type": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "1 = A record"
+                    },
+                    "data": {
+                      "type": "string",
+                      "required": false,
+                      "note": "IPv4 address"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "Answer[].type==1",
+            "Answer[].data"
+          ],
+          "callers": [
+            "app.py:_doh_resolve",
+            "app.py:_fetch_via_doh (fallback from /api/roblox/thumb)"
+          ],
+          "fallbacks": [
+            {
+              "id": "doh-google-ip",
+              "when": "No A records or request error."
+            }
+          ],
+          "timeout_seconds": 8,
+          "statuses": [
+            200,
+            400,
+            403,
+            429,
+            500
+          ],
+          "notes": [
+            "_DOH_CACHE caches resolved IP list per host indefinitely while process lives."
+          ]
+        },
+        {
+          "id": "doh-google-ip",
+          "name": "Resolve A record via Google DoH by IP",
+          "method": "GET",
+          "url": "https://8.8.8.8/resolve?name={host}&type=A",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/dns-json"
+              }
+            },
+            "query": {
+              "name": {
+                "type": "string",
+                "required": true
+              },
+              "type": {
+                "type": "string",
+                "required": true,
+                "note": "A"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "Answer": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "type": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "1 = A"
+                    },
+                    "data": {
+                      "type": "string",
+                      "required": false,
+                      "note": "IPv4 address"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "Answer[].type==1",
+            "Answer[].data"
+          ],
+          "callers": [
+            "app.py:_doh_resolve",
+            "app.py:_fetch_via_doh"
+          ],
+          "fallbacks": [
+            {
+              "id": "doh-google-dns",
+              "when": "No A records or error."
+            }
+          ],
+          "timeout_seconds": 8,
+          "statuses": [
+            200,
+            400,
+            403,
+            500
+          ],
+          "notes": [
+            "Tried second after Cloudflare IP DoH."
+          ]
+        },
+        {
+          "id": "doh-google-dns",
+          "name": "Resolve A record via dns.google",
+          "method": "GET",
+          "url": "https://dns.google/resolve?name={host}&type=A",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "Accept": {
+                "type": "string",
+                "required": false,
+                "note": "application/dns-json"
+              }
+            },
+            "query": {
+              "name": {
+                "type": "string",
+                "required": true
+              },
+              "type": {
+                "type": "string",
+                "required": true,
+                "note": "A"
+              }
+            },
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "object",
+            "required": false,
+            "fields": {
+              "Answer": {
+                "type": "array",
+                "required": false,
+                "items": {
+                  "type": "object",
+                  "required": false,
+                  "fields": {
+                    "type": {
+                      "type": "integer",
+                      "required": false,
+                      "note": "1 = A"
+                    },
+                    "data": {
+                      "type": "string",
+                      "required": false,
+                      "note": "IPv4 address"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "response_content_type": "application/json",
+          "response_note": null,
+          "used_response_fields": [
+            "Answer[].type==1",
+            "Answer[].data"
+          ],
+          "callers": [
+            "app.py:_doh_resolve",
+            "app.py:_fetch_via_doh"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": 8,
+          "statuses": [
+            200,
+            400,
+            403,
+            500
+          ],
+          "notes": [
+            "Last DoH fallback; _fetch_via_doh then connects to resolved IP with SNI hostname and original WebHeaders (minus Host) for CDN thumbnails."
+          ]
+        },
+        {
+          "id": "cdnjs-three",
+          "name": "Three.js r128 library",
+          "method": "GET",
+          "url": "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Mozilla/5.0 on server download; browser UA in script tag"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JavaScript library source."
+          },
+          "response_content_type": "application/javascript",
+          "response_note": null,
+          "used_response_fields": [
+            "script loaded into browser",
+            "bytes written to vendor/three.min.js"
+          ],
+          "callers": [
+            "app.py:VENDOR_SOURCES + _download_vendor_file (server auto-download to vendor/)",
+            "script.js:Three.js loader (CDN fallback when vendor file missing)"
+          ],
+          "fallbacks": [
+            {
+              "id": "raw-github-vendor",
+              "when": "Server download failure; for browser direct fallback script order tries vendor/three.min.js then this CDN."
+            }
+          ],
+          "timeout_seconds": 15,
+          "statuses": [
+            200,
+            304,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "VENDOR_SOURCES primary URL; app stores local vendor/three.min.js."
+          ]
+        },
+        {
+          "id": "jsdelivr-mtlloader",
+          "name": "Three.js MTLLoader r128 addon",
+          "method": "GET",
+          "url": "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/MTLLoader.js",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Mozilla/5.0 server / browser"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JavaScript source."
+          },
+          "response_content_type": "application/javascript",
+          "response_note": null,
+          "used_response_fields": [
+            "loaded when OBJ/MTL avatar or model is used"
+          ],
+          "callers": [
+            "app.py:VENDOR_SOURCES",
+            "script.js:ensureObjMtlLoaders (fallback for vendor/MTLLoader.js)"
+          ],
+          "fallbacks": [
+            {
+              "id": "raw-github-vendor",
+              "when": "Server auto-download fallback only for .js files."
+            }
+          ],
+          "timeout_seconds": 15,
+          "statuses": [
+            200,
+            304,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Frontend tries local vendor/MTLLoader.js first, then this CDN."
+          ]
+        },
+        {
+          "id": "jsdelivr-objloader",
+          "name": "Three.js OBJLoader r128 addon",
+          "method": "GET",
+          "url": "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Mozilla/5.0 server / browser"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JavaScript source."
+          },
+          "response_content_type": "application/javascript",
+          "response_note": null,
+          "used_response_fields": [
+            "loaded when OBJ/MTL avatar or model is used"
+          ],
+          "callers": [
+            "app.py:VENDOR_SOURCES",
+            "script.js:ensureObjMtlLoaders (fallback for vendor/OBJLoader.js)"
+          ],
+          "fallbacks": [
+            {
+              "id": "raw-github-vendor",
+              "when": "Server auto-download fallback only for .js files."
+            }
+          ],
+          "timeout_seconds": 15,
+          "statuses": [
+            200,
+            304,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Frontend tries local vendor/OBJLoader.js first, then this CDN."
+          ]
+        },
+        {
+          "id": "cdnjs-cannon",
+          "name": "Cannon.js 0.6.2 physics library",
+          "method": "GET",
+          "url": "https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Mozilla/5.0 server / browser"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JavaScript source."
+          },
+          "response_content_type": "application/javascript",
+          "response_note": null,
+          "used_response_fields": [
+            "physics in Play mode"
+          ],
+          "callers": [
+            "app.py:VENDOR_SOURCES",
+            "script.js:Cannon.js loader (CDN fallback for vendor/cannon.min.js)"
+          ],
+          "fallbacks": [
+            {
+              "id": "raw-github-vendor",
+              "when": "Server auto-download fallback."
+            }
+          ],
+          "timeout_seconds": 15,
+          "statuses": [
+            200,
+            304,
+            403,
+            404,
+            500
+          ],
+          "notes": []
+        },
+        {
+          "id": "jsdelivr-fengari",
+          "name": "Fengari Web Lua VM 0.1.4",
+          "method": "GET",
+          "url": "https://cdn.jsdelivr.net/npm/fengari-web@0.1.4/dist/fengari-web.js",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Mozilla/5.0 server / browser"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JavaScript source providing window.fengari."
+          },
+          "response_content_type": "application/javascript",
+          "response_note": null,
+          "used_response_fields": [
+            "Lua execution for scripts in Play and in-browser plugins"
+          ],
+          "callers": [
+            "app.py:VENDOR_SOURCES",
+            "script.js:ensureFengariLoaded (CDN fallback after local vendor/fengari-web.js)"
+          ],
+          "fallbacks": [
+            {
+              "id": "raw-github-vendor",
+              "when": "Server auto-download fallback; frontend next tries raw GitHub vendor/fengari-web.js."
+            }
+          ],
+          "timeout_seconds": 15,
+          "statuses": [
+            200,
+            304,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Frontend fallback chain includes cache-busting query on local vendor first, then jsdelivr, then raw GitHub."
+          ]
+        },
+        {
+          "id": "gstatic-draco-decoder",
+          "name": "Google Draco mesh decoder 1.5.6",
+          "method": "GET",
+          "url": "https://www.gstatic.com/draco/versioned/decoders/1.5.6/draco_decoder.js",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Browser/WebView default"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "JavaScript decoder source."
+          },
+          "response_content_type": "application/javascript",
+          "response_note": null,
+          "used_response_fields": [
+            "decoding compressed Draco meshes"
+          ],
+          "callers": [
+            "script.js:Draco loader (dynamic script.src)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": null,
+          "statuses": [
+            200,
+            304,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "Loaded dynamically only when a Draco-compressed mesh is encountered."
+          ]
+        },
+        {
+          "id": "google-android-cmdline-tools",
+          "name": "Download Android SDK command-line tools (CI build)",
+          "method": "GET",
+          "url": "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "curl default in GitHub Actions runner"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "Android command-line tools zip archive."
+          },
+          "response_content_type": "application/zip",
+          "response_note": null,
+          "used_response_fields": [
+            "unzipped for sdkmanager to install platform/build-tools for APK build"
+          ],
+          "callers": [
+            ".github/workflows/build-and-release.yml (curl -sSL -o /tmp/cmdline-tools.zip)"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": null,
+          "statuses": [
+            200,
+            302,
+            403,
+            404,
+            500
+          ],
+          "notes": [
+            "CI-only download; runs in GitHub Actions, not on phone/app runtime."
+          ]
+        },
+        {
+          "id": "google-maven",
+          "name": "Google Maven repository for Android Gradle plugin/dependencies",
+          "method": "GET",
+          "url": "https://dl.google.com/dl/android/maven2/{group/path}/{artifact}/{version}/{artifact}-{version}.pom",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Gradle client"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "POM/XML metadata or binary AAR/JAR artifacts resolved by Gradle."
+          },
+          "response_content_type": "application/octet-stream",
+          "response_note": null,
+          "used_response_fields": [
+            "resolved by Gradle"
+          ],
+          "callers": [
+            "android/build.gradle: repositories { google() }",
+            "Gradle Android build in CI"
+          ],
+          "fallbacks": [
+            {
+              "id": "maven-central",
+              "when": "Dependency repository fallback order."
+            }
+          ],
+          "timeout_seconds": null,
+          "statuses": [
+            200,
+            302,
+            404,
+            500
+          ],
+          "notes": [
+            "Build-time dependency source only, not a runtime API call in app.py."
+          ]
+        },
+        {
+          "id": "maven-central",
+          "name": "Maven Central repository for Kotlin/Android dependencies",
+          "method": "GET",
+          "url": "https://repo1.maven.org/maven2/{group/path}/{artifact}/{version}/{artifact}-{version}.pom",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Gradle client"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "POM/XML metadata or binary AAR/JAR artifacts resolved by Gradle."
+          },
+          "response_content_type": "application/octet-stream",
+          "response_note": null,
+          "used_response_fields": [
+            "resolved by Gradle"
+          ],
+          "callers": [
+            "android/build.gradle: repositories { mavenCentral() }",
+            "Gradle Android build in CI"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": null,
+          "statuses": [
+            200,
+            302,
+            404,
+            500
+          ],
+          "notes": [
+            "Build-time dependency source only."
+          ]
+        },
+        {
+          "id": "chaquo-maven",
+          "name": "Chaquopy Python Gradle plugin repository",
+          "method": "GET",
+          "url": "https://chaquo.com/maven/{group/path}/{artifact}/{version}/{artifact}-{version}.pom",
+          "auth": {
+            "type": "none"
+          },
+          "request": {
+            "headers": {
+              "User-Agent": {
+                "type": "string",
+                "required": false,
+                "note": "Gradle client"
+              }
+            },
+            "query": {},
+            "body_kind": "none",
+            "body_fields": {},
+            "body_note": null,
+            "multipart": null
+          },
+          "response": {
+            "type": "any",
+            "required": false,
+            "note": "Maven metadata/artifacts for com.chaquo.python:gradle:16.0.0 and dependencies."
+          },
+          "response_content_type": "application/octet-stream",
+          "response_note": null,
+          "used_response_fields": [
+            "resolved by Gradle"
+          ],
+          "callers": [
+            "android/build.gradle: maven { url \"https://chaquo.com/maven\" }",
+            "Gradle Android build in CI"
+          ],
+          "fallbacks": [],
+          "timeout_seconds": null,
+          "statuses": [
+            200,
+            302,
+            404,
+            500
+          ],
+          "notes": [
+            "Build-time dependency source for embedding Python in APK."
+          ]
+        }
+      ]
+    }
+  ],
+  "native_studio": {
+    "kind": "native-studio-exe-string",
+    "source": "Strings extracted from RobloxStudioBeta.exe; index in docs/studio-reference/web-endpoints.md",
+    "status": "Unverified native strings (host/verb/auth may be implicit or legacy). Not HTTP calls made by roblox-studio-web.",
+    "verified_by_capture": [
+      "PATCH https://apis.roblox.com/assets/user-auth/v1/assets/{placeId} (multipart published true/false)",
+      "GET https://apis.roblox.com/assets/user-auth/v1/operations/{operationId}",
+      "GET https://apis.roblox.com/universes/v1/places/{placeId}/universe",
+      "GET https://develop.roblox.com/v1/universes/{universeId}/configuration",
+      "POST https://develop.roblox.com/v1/universes/{universeId}/activate and /deactivate"
+    ],
+    "groups": [
+      {
+        "name": "Publish / save a place",
+        "strings": [
+          "https://data.%1/Data/Upload.ashx?assetid=%2 (legacy; 307 -> request-error 404 in 2026 capture)",
+          "/Data/NewAsset.ashx",
+          "PATCH assets/user-auth/v1/assets/{assetId}",
+          "GET assets/user-auth/v1/operations/{id}",
+          "universes/v1/universes/create",
+          "universes/v1/places/{id}/create",
+          "universes/v1/places/{id}/universe",
+          "universes/v1/places/{placeId}/publish-status",
+          "universes/v1/user/universes/{universeId}/places",
+          "universes/v1/universes/{universeId}/places/{placeId}/remove-place",
+          "/universes/configure",
+          "/v1/universes/%s/configuration",
+          "/v2/universes/%s/configuration",
+          "/v1/universes/%s/activate",
+          "/v1/universes/%s/deactivate",
+          "/v1/universes/{universeId}/activation-eligibility",
+          "/v2/universes/canUserPublish",
+          "/v1/universes/{universeId}/permissions",
+          "/creator-queue-api/queue/v1/universes/{universeId}/publish",
+          "/places/%s/update",
+          "/places/%s/settings",
+          "/v1/places/%s",
+          "https://create.roblox.com/settings/eligibility/public-publish",
+          "Internal: PublishMediator::savePlace, PublishToRobloxWithNotesAction, SaveToRobloxWithNotesAction::saveVersionNotes, StudioPublishService"
+        ]
+      },
+      {
+        "name": "Asset upload / versions",
+        "strings": [
+          "/ide/publish/UploadExistingAsset",
+          "uploadnewasset",
+          "UploadNewImage",
+          "UploadNewMesh",
+          "UploadNewMeshPart",
+          "uploadnewanimation",
+          "UploadFromCloudEdit",
+          "/assets/user-auth/v1/assets:batchPublish",
+          "auth/v1/assets",
+          "auth/v1/assets:batchPublish",
+          "auth/v1/assets/{assetId}/versions",
+          "auth/v1/assets/{assetId}/versions/{versionId}:changeState",
+          "auth/v1/assets:multipartUpload",
+          "auth/v1/assets:multipartUploadChunkComplete",
+          "auth/v1/assets:multipartUploadComplete",
+          "/v1/assets/%lld/saved-versions",
+          "/v1/assets/%lld/published-versions",
+          "/v1/assets/%lld/latest-saved-version",
+          "/v1/assets/latest-versions",
+          "/v2/assets/{}/versions",
+          "/publish/v1/Scripts",
+          "/publish/v1/Scripts/%lld",
+          "/data/upload/json",
+          "asset-permissions-api/v1/assets/check-permissions",
+          "asset-permissions-api/v1/assets/check-actions",
+          "asset-permissions-api/v1/assets/permissions:batchRequestAccess",
+          "asset-permissions-api/v1/universes/{id}/permissions:copyInto"
+        ]
+      },
+      {
+        "name": "Team Create / version history",
+        "strings": [
+          "/v1/universes/%lld/teamcreate",
+          "/v1/universes/%lld/teamcreate/memberships",
+          "/v1/places/%s/teamcreate/active_session/members",
+          "/v1/universes/multiget/teamcreate",
+          "/v1/team-create",
+          "/v1/teamtest/places/{:d}/runninggames",
+          "/v2/teamtest/{:d}",
+          "/v1/join-team-test",
+          "cloud/v1/team-create-execution-internal/{gameId}/queued",
+          "cloud/v1/team-create-execution-internal/{executionId}",
+          "cloud/v1/team-create-execution-internal/{executionId}/ack",
+          "/universe-history/places/%lld/instances/%s/commits",
+          "/universe-history/places/%lld/asset-mappings"
+        ]
+      },
+      {
+        "name": "Other native endpoints",
+        "strings": [
+          "content-aliases-api/v1/universes/create-alias",
+          "content-aliases-api/v1/universes/update-alias",
+          "content-aliases-api/v1/universes/delete-alias",
+          "content-aliases-api/v1/universes/{}/aliases",
+          "cloud/v2/universes/{}/reviewable-content",
+          "cloud/v2/universes/{}/reviewable-content:requestReview",
+          "cloud/v2/universes/{}/reviewable-content:lease",
+          "/studio-user-settings/v1/user/studiodata/%s",
+          "/studio-user-data-api/plugin-metadata/batch",
+          "/v2/client-version/{}",
+          "/v2/client-version/{}/channel/{}",
+          "/v2/ota-version/",
+          "cloud/v2/universes/{}:generateText",
+          "cloud/v2/universes/{}/avatar-creation-tokens:batchGet",
+          "/studio-open-place/v1/openplace",
+          "/universes/removeplace",
+          "/engine-api/v1/proxy/assets",
+          "/large-file-upload-service/get-upload-permission",
+          "/large-file-upload-service/complete-part-upload",
+          "/large-file-upload-service/complete-upload",
+          "/large-file-upload-service/abort-upload",
+          "/build/upload"
+        ]
+      },
+      {
+        "name": "Unverified query/response fragments stored near strings",
+        "strings": [
+          "universeId=%s&placeId=%s",
+          "placeId=%s",
+          "universeId={}&name={}",
+          "universeId={}&name={}&type={}&targetId={}",
+          "universeId={}&oldName={}&name={}&type=1&targetId={}",
+          "groupId={}",
+          "AssetTypeId=21&TargetPlaceId=%s[&groupId=%s]",
+          "sortOrder={}&limit={}",
+          "&cursor={}",
+          "pageToken={}",
+          "GET /v2/universes/canUserPublish response: data -> UniverseId, CanPublish",
+          "/universes/v1/places/{placeId}/publish-status response: hasPublishedVersion"
+        ]
+      }
+    ]
+  }
+}
