@@ -9023,6 +9023,16 @@ local COMPAT = {
         end
         return out
     end end,
+    -- Players:GetUserThumbnailAsync(userId, type, size) -> content, isReady
+    GetUserThumbnailAsync = function(t, ref)
+        if __get_class(ref) ~= "Players" then return nil end
+        return function(self, userId, thumbType, thumbSize)
+            local kind = thumbType and thumbType.Name or "HeadShot"
+            local name = ({ HeadShot = "AvatarHeadShot", AvatarBust = "AvatarBust", AvatarThumbnail = "Avatar" })[kind] or "AvatarHeadShot"
+            local px = tonumber(string.match(thumbSize and thumbSize.Name or "", "%d+")) or 420
+            return string.format("rbxthumb://type=%s&id=%.0f&w=%d&h=%d", name, tonumber(userId) or 0, px, px), true
+        end
+    end,
     -- Players:GetPlayerFromCharacter(model) -> the Player whose Character == model (otherwise nil)
     GetPlayerFromCharacter = function(t, ref) return function(self, char)
         if char == nil then return nil end
@@ -10402,6 +10412,9 @@ end
         }
         // rbxassetid://12345 (or a bare number) -> a local proxying
         function rbxAssetIdToProxyUrl(idStr) {
+            // user avatars: the id here is a UserId, not an asset
+            const th = /^rbxthumb:\/\/type=(AvatarHeadShot|AvatarBust|Avatar)&id=(\d+)/i.exec(String(idStr || ''));
+            if (th) return '/api/user-thumb?type=' + th[1] + '&id=' + th[2];
             const m = /\d+/.exec(String(idStr || ''));
             if (!m) return null;
             return '/api/asset-proxy?id=' + m[0];

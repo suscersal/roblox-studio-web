@@ -3035,6 +3035,24 @@ _THUMB_FAIL = {}   # url -> when the last fetch failed (see api_roblox_thumb)
 _THUMB_CACHE_MAX = 400
 
 
+@flask_app.route('/api/user-thumb')
+def api_user_thumb():
+    """A user's avatar picture for rbxthumb://type=Avatar...: looked up by UserId, served through /api/roblox/thumb."""
+    kind = {'avatarheadshot': 'avatar-headshot', 'avatarbust': 'avatar-bust', 'avatar': 'avatar'}.get(
+        request.args.get('type', '').lower())
+    uid = request.args.get('id', '')
+    if not kind or not uid.isdigit():
+        return Response('bad request', status=400)
+    try:
+        d = _rbx_get_json(f'https://thumbnails.roblox.com/v1/users/{kind}?userIds={uid}&size=420x420&format=Png')
+        url = d['data'][0]['imageUrl']
+    except Exception:
+        return Response('no thumbnail', status=502)
+    if not url:
+        return Response('no thumbnail', status=404)
+    return Response(status=302, headers={'Location': '/api/roblox/thumb?u=' + _urlparse.quote(url, safe='')})
+
+
 @flask_app.route('/api/roblox/thumb')
 def api_roblox_thumb():
     """Experience icon proxy. A WebView/browser often can't open

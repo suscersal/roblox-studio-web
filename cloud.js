@@ -165,6 +165,18 @@
         return { id: String(id), name: String(name) };
     }
 
+    // Creator Store prices are in USD: quantity = significand * 10^exponent. Unknown price -> nothing is shown
+    function priceLabel(it) {
+        const p = it && (it.creatorStoreProduct || (it.asset && it.asset.creatorStoreProduct));
+        const q = p && p.purchasePrice && p.purchasePrice.quantity;
+        if (!q || q.significand === undefined) return '';
+        const v = Number(q.significand) * Math.pow(10, Number(q.exponent) || 0);
+        if (!isFinite(v)) return '';
+        const free = document.documentElement.lang === 'ru' ? 'Бесплатно' : 'Free';
+        return '<div style="font-size:12px;font-weight:600;color:' + (v ? '#ffd60a' : '#30d158') + '">' +
+            (v ? '$' + v.toFixed(2) : free) + '</div>';
+    }
+
     // On a short screen (a phone in landscape) the square cards leave room for only their pictures: switch to compact rows
     const TB_CSS = '<style>@media (max-height:520px){' +
         '#cl-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))!important;max-height:calc(100vh - 190px)!important}' +
@@ -191,7 +203,7 @@
         const thumb = '/api/toolbox/thumb/' + encodeURIComponent(i.id);
         return '<div class="cl-card" style="background:#2c2c2e;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px">' +
             '<img src="' + thumb + '" alt="" data-nolog="1" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#1d1d1f">' +
-            '<div class="cl-b"><div style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.name) + '">' + esc(i.name) + '</div>' +
+            '<div class="cl-b"><div style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.name) + '">' + esc(i.name) + '</div>' + priceLabel(it) +
             (TB.cat === 'Model'
                 ? '<button data-ins="' + esc(i.id) + '" style="background:#16a34a">' + T('tb_insert') + '</button>'
                 : (TB.cat === 'Plugin' && typeof window.rswInstallPluginAsset === 'function')
