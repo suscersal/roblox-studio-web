@@ -286,6 +286,7 @@ class MainActivity : AppCompatActivity() {
         // system WebView, no explicit flags are needed.
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (view != null && url?.startsWith("http://127.0.0.1") == true) OtaGuard.verify(this@MainActivity, view)
                 // the app page has loaded — we hand it the .rbxl we were opened with from the file manager
                 if (url != null && url.startsWith("http://127.0.0.1")) flushIncoming()
             }
@@ -416,7 +417,7 @@ class MainActivity : AppCompatActivity() {
         File(filesDir, "server_port.txt").delete()
         File(filesDir, "last_error.txt").delete()
 
-        val hotpatchPath = hotpatchDir?.absolutePath ?: ""
+        val hotpatchPath = OtaGuard.beforeStart(this, hotpatchDir)?.absolutePath ?: ""
 
         Thread {
             try {
@@ -425,6 +426,7 @@ class MainActivity : AppCompatActivity() {
                 launcher.callAttr("start_server", PORT, filesDir.absolutePath, hotpatchPath)
             } catch (e: Exception) {
                 Log.e("MainActivity", "Server start failed", e)
+                OtaGuard.serverFailed(this)
                 // bridge_launcher.py writes the full report (last output +
                 // traceback) to last_error.txt; e.message is the same text, or
                 // just "SystemExit: 1" if the launcher itself could not run.

@@ -19955,3 +19955,6 @@ document.addEventListener('click', () => setTimeout(groupPhoneMenu, 60), true);
     paint();
     new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 })();
+
+// Last line on purpose: OtaGuard.kt checks it to decide that an update works
+window.rswReady = true;

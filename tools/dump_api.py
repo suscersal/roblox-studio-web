@@ -101,21 +101,309 @@ def _mentions_request(node, attr):
     return False
 
 
-def analyze_function(node, source_lines):
-    json_vars, args_vars, files_vars, form_vars = set(), set(), set(), set()
-    for sub in ast.walk(node):
-        for target in _assign_targets(sub):
-            value = getattr(sub, 'value', None)
-            if value is None:
+def _merge_schema(a, b):
+    if a is None or a == 'any':
+        return b if b is not None else a
+    if b is None or b == 'any':
+        return a
+    if a == b:
+        return a
+    if isinstance(a, dict) and isinstance(b, dict) and a.get('type') == b.get('type') == 'object':
+        fields = dict(a.get('fields') or {})
+        for k, v in (b.get('fields') or {}).items():
+            fields[k] = _merge_schema(fields.get(k), v)
+        return {'type': 'object', 'fields': fields}
+    if isinstance(a, dict) and isinstance(b, dict) and a.get('type') == b.get('type') == 'array':
+        return {'type': 'array', 'items': _merge_schema(a.get('items'), b.get('items'))}
+    return 'any'
+
+
+def _schema_of(node, var_schemas=None, depth=0):
+    """Best-effort static schema of a response expression (JSON-friendly)."""
+    if depth > 4 or node is None:
+        return 'any'
+    if isinstance(node, ast.Dict):
+        fields = {}
+        for k, v in zip(node.keys, node.values):
+            key = _const_str(k)
+            if key is not None:
+                fields[key] = _schema_of(v, var_schemas, depth + 1)
+        return {'type': 'object', 'fields': fields}
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        items = None
+        for elt in node.elts:
+            if isinstance(elt, ast.Starred):
                 continue
-            if _mentions_request(value, 'get_json') or _mentions_request(value, 'json'):
-                json_vars.add(target)
-            if _mentions_request(value, 'args'):
-                args_vars.add(target)
-            if _mentions_request(value, 'files'):
-                files_vars.add(target)
-            if _mentions_request(value, 'form'):
-                form_vars.add(target)
+            items = _merge_schema(items, _schema_of(elt, var_schemas, depth + 1))
+        return {'type': 'array', 'items': items or 'any'}
+    if isinstance(node, ast.Constant):
+        v = node.value
+        if isinstance(v, bool):
+            return 'boolean'
+        if isinstance(v, (int, float)):
+            return 'number'
+        if isinstance(v, str):
+            return 'string'
+        if v is None:
+            return 'null'
+        return 'any'
+    if isinstance(node, ast.Name) and var_schemas and node.id in var_schemas:
+        return var_schemas[node.id]
+    if isinstance(node, ast.BoolOp):
+        out = None
+        for v in node.values:
+            out = _merge_schema(out, _schema_of(v, var_schemas, depth + 1))
+        return out or 'any'
+    if isinstance(node, ast.IfExp):
+        return _merge_schema(_schema_of(node.body, var_schemas, depth + 1),
+                             _schema_of(node.orelse, var_schemas, depth + 1))
+    if isinstance(node, ast.Call):
+        fn = _call_name(node)
+        if fn in ('int', 'float', 'len', 'round'):
+            return 'number'
+        if fn == 'bool':
+            return 'boolean'
+        if fn in ('str', 'json.dumps', '_json.dumps'):
+            return 'string'
+        if fn in ('list', 'sorted'):
+            return {'type': 'array', 'items': 'any'}
+        if fn == 'dict':
+            return {'type': 'object', 'fields': {}}
+    return 'any'
+
+
+def _iter_own_statements(node):
+    """Statements of a function, excluding nested function/class bodies."""
+    stack = list(ast.iter_child_nodes(node))
+    while stack:
+        st = stack.pop()
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(st, ast.stmt):
+            yield st
+        stack.extend(ast.iter_child_nodes(st))
+
+
+def _add_field(base, key, value):
+    if not (isinstance(base, dict) and base.get('type') == 'object'):
+        base = {'type': 'object', 'fields': {}}
+    fields = dict(base.get('fields') or {})
+    fields[key] = _merge_schema(fields.get(key), value)
+    return {'type': 'object', 'fields': fields}
+
+
+def _collect_var_schemas(node):
+    schemas = {}
+    for _ in range(3):      # propagate local dict/list variables in a few passes
+        for st in _iter_own_statements(node):
+            if isinstance(st, ast.Assign):
+                schema = _schema_of(st.value, schemas)
+                for target in st.targets:
+                    if isinstance(target, ast.Name):
+                        schemas[target.id] = _merge_schema(schemas.get(target.id), schema)
+                    elif isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+                        key = _const_str(target.slice)
+                        if key is not None:
+                            schemas[target.value.id] = _add_field(
+                                schemas.get(target.value.id), key,
+                                _schema_of(st.value, schemas))
+            elif isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name) and st.value is not None:
+                schemas[st.target.id] = _merge_schema(
+                    schemas.get(st.target.id), _schema_of(st.value, schemas))
+    return schemas
+
+
+def _classify_response_call(call, var_schemas, helper_shapes, var_responses=None):
+    """Return a list of response descriptor dicts for a call expression."""
+    fn = _call_name(call)
+    if fn == 'jsonify':
+        arg = call.args[0] if call.args else None
+        schema = _schema_of(arg, var_schemas) if arg is not None else {'type': 'object', 'fields': {}}
+        return [{'kind': 'json', 'schema': schema}]
+    if fn == '_no_cache' and call.args:
+        return _classify_response_expr(call.args[0], var_schemas, helper_shapes, var_responses)
+    if fn in helper_shapes:
+        out = []
+        for desc in helper_shapes[fn]:
+            d = dict(desc)
+            # helper returns (jsonify(...), code): a caller may pass a literal code
+            if d.get('status') == 'dynamic':
+                if fn == '_cg_fail':
+                    if len(call.args) >= 2 and isinstance(call.args[1], ast.Constant) \
+                            and isinstance(call.args[1].value, int):
+                        d['status'] = call.args[1].value
+                    elif len(call.args) < 2:
+                        d['status'] = 400
+                else:
+                    d['status'] = 200
+            out.append(d)
+        if out:
+            return out
+    if fn in ('Response', 'make_response'):
+        is_stream = bool(call.args) and isinstance(call.args[0], (ast.Call, ast.GeneratorExp, ast.Yield))
+        ctype = None
+        resp_status = None
+        for kw in call.keywords:
+            if kw.arg == 'mimetype' and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                ctype = kw.value.value
+            elif kw.arg == 'content_type' and isinstance(kw.value, ast.Constant):
+                ctype = str(kw.value.value)
+            elif kw.arg == 'status' and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, int):
+                resp_status = kw.value.value
+        first = call.args[0] if call.args else None
+        if is_stream:
+            kind = 'stream'
+        elif ctype:
+            texty = ctype.startswith('text/') or any(x in ctype for x in ('javascript', 'json', 'xml'))
+            kind = 'text' if texty else 'binary'
+        elif isinstance(first, ast.Constant) and isinstance(first.value, str):
+            kind, ctype = 'text', 'text/html'
+        elif isinstance(first, (ast.JoinedStr, ast.BinOp)):
+            kind = 'text'
+        elif isinstance(first, ast.Name) and any(x in first.id.lower() for x in ('raw', 'data', 'bytes', 'blob')):
+            kind = 'binary'
+        else:
+            kind = 'response'
+        desc = {'kind': kind, 'content_type': ctype}
+        if resp_status is not None:
+            desc['status'] = resp_status
+        return [desc]
+    if fn in ('send_from_directory', 'send_file'):
+        return [{'kind': 'file'}]
+    return []
+
+
+def _classify_response_expr(expr, var_schemas, helper_shapes, var_responses=None):
+    if expr is None:
+        return [{'kind': 'empty'}]
+    if isinstance(expr, ast.Call):
+        got = _classify_response_call(expr, var_schemas, helper_shapes, var_responses)
+        if got:
+            return got
+    if isinstance(expr, ast.Name) and var_responses and expr.id in var_responses:
+        return [dict(d) for d in var_responses[expr.id]]
+    if isinstance(expr, ast.Constant):
+        return [{'kind': 'empty' if expr.value in (None, '') else 'text'}]
+    # jsonify/Response hidden inside a conditional expression, etc.
+    found = []
+    for sub in ast.walk(expr):
+        if isinstance(sub, ast.Call):
+            got = _classify_response_call(sub, var_schemas, helper_shapes, var_responses)
+            if got:
+                found.extend(got)
+    return found or [{'kind': 'unknown'}]
+
+
+def _response_status(node):
+    if node is None:
+        return 200
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return node.value
+    return 'dynamic'
+
+
+def _collect_var_responses(node, var_schemas, helper_shapes):
+    responses = {}
+    for _ in range(2):
+        for st in _iter_own_statements(node):
+            if isinstance(st, ast.Assign):
+                descs = None
+                if isinstance(st.value, ast.Call):
+                    descs = _classify_response_call(st.value, var_schemas, helper_shapes, responses)
+                elif isinstance(st.value, ast.Name) and st.value.id in responses:
+                    descs = responses[st.value.id]
+                if descs:
+                    for target in st.targets:
+                        if isinstance(target, ast.Name):
+                            responses[target.id] = [dict(d) for d in descs]
+            elif isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name) and st.value is not None:
+                if isinstance(st.value, ast.Call):
+                    descs = _classify_response_call(st.value, var_schemas, helper_shapes, responses)
+                    if descs:
+                        responses[st.target.id] = [dict(d) for d in descs]
+    return responses
+
+
+def _dedupe_responses(responses):
+    seen, out = set(), []
+    for d in responses:
+        key = (d.get('status'), d.get('kind'), d.get('content_type'),
+               json.dumps(d.get('schema'), sort_keys=True, ensure_ascii=False))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(d)
+    return out
+
+
+def analyze_returns(node, source_lines, helper_shapes=None, is_route=True):
+    helper_shapes = helper_shapes or {}
+    var_schemas = _collect_var_schemas(node)
+    var_responses = _collect_var_responses(node, var_schemas, helper_shapes)
+    responses = []
+    for st in _iter_own_statements(node):
+        if not isinstance(st, ast.Return):
+            continue
+        value = st.value
+        has_status = False
+        status = 200
+        if isinstance(value, ast.Tuple) and value.elts:
+            payload = value.elts[0]
+            status_node = value.elts[1] if len(value.elts) > 1 else None
+            status = _response_status(status_node)
+            has_status = True
+        else:
+            payload = value
+        is_none = payload is None or (isinstance(payload, ast.Constant) and payload.value is None)
+        if is_none:
+            if not is_route:
+                continue        # helper returning None is not an HTTP response
+            descs = [{'kind': 'empty'}]
+        else:
+            descs = _classify_response_expr(payload, var_schemas, helper_shapes, var_responses)
+            if descs == [{'kind': 'unknown'}] and not is_route:
+                continue
+        for d in descs:
+            out = dict(d)
+            if has_status:
+                out['status'] = status if isinstance(status, int) else 'dynamic'
+            elif d.get('status') is None:
+                out['status'] = 200
+            out['line'] = st.lineno
+            responses.append(out)
+    return _dedupe_responses(responses)
+
+
+def _statuses_in(node):
+    status = set()
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Return) and isinstance(sub.value, ast.Tuple):
+            for elt in sub.value.elts[1:]:
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, int):
+                    status.add(elt.value)
+    return status
+
+
+def analyze_function(node, source_lines, helper_shapes=None):
+    json_vars, args_vars, files_vars, form_vars = set(), set(), set(), set()
+    for _ in range(3):
+        for sub in ast.walk(node):
+            for target in _assign_targets(sub):
+                value = getattr(sub, 'value', None)
+                if value is None:
+                    continue
+                if _mentions_request(value, 'get_json') or _mentions_request(value, 'json'):
+                    json_vars.add(target)
+                if _mentions_request(value, 'args'):
+                    args_vars.add(target)
+                if _mentions_request(value, 'files'):
+                    files_vars.add(target)
+                if _mentions_request(value, 'form'):
+                    form_vars.add(target)
+            for target in _assign_targets(sub):
+                value = getattr(sub, 'value', None)
+                if value is None:
+                    continue
 
     json_keys, query_keys, file_keys, form_keys = set(), set(), set(), set()
     any_json_dict_var = {n for n in ('body', 'data', 'src', 'payload')} & {
@@ -129,6 +417,9 @@ def analyze_function(node, source_lines):
         if s:
             bucket.add(s)
 
+    def is_json_req(expr):
+        return _mentions_request(expr, 'get_json') or _mentions_request(expr, 'json')
+
     for sub in ast.walk(node):
         # X.get('key') and X['key']
         if isinstance(sub, ast.Call):
@@ -136,37 +427,30 @@ def analyze_function(node, source_lines):
             if isinstance(fn, ast.Attribute) and fn.attr == 'get' and sub.args:
                 base = fn.value
                 name = base.id if isinstance(base, ast.Name) else None
-                if name in json_vars or name in any_json_dict_var:
+                if name in json_vars or name in any_json_dict_var or is_json_req(base):
                     add_key(json_keys, sub.args[0])
-                if name in args_vars or (
-                        isinstance(base, ast.Attribute) and base.attr == 'args'):
+                if name in args_vars or _mentions_request(base, 'args'):
                     add_key(query_keys, sub.args[0])
-                if name in files_vars:
+                if name in files_vars or _mentions_request(base, 'files'):
                     add_key(file_keys, sub.args[0])
-                if name in form_vars:
-                    add_key(form_keys, sub.args[0])
-                if isinstance(base, ast.Attribute) and base.attr == 'json':
-                    add_key(json_keys, sub.args[0])
-                if isinstance(base, ast.Attribute) and base.attr == 'files':
-                    add_key(file_keys, sub.args[0])
-                if isinstance(base, ast.Attribute) and base.attr == 'form':
+                if name in form_vars or _mentions_request(base, 'form'):
                     add_key(form_keys, sub.args[0])
         elif isinstance(sub, ast.Subscript):
             base = sub.value
             name = base.id if isinstance(base, ast.Name) else None
             sl = sub.slice
-            if name in json_vars or name in any_json_dict_var:
+            if name in json_vars or name in any_json_dict_var or is_json_req(base):
                 add_key(json_keys, sl)
-            if name in args_vars or (isinstance(base, ast.Attribute) and base.attr == 'args'):
+            if name in args_vars or _mentions_request(base, 'args'):
                 add_key(query_keys, sl)
-            if name in files_vars or (isinstance(base, ast.Attribute) and base.attr == 'files'):
+            if name in files_vars or _mentions_request(base, 'files'):
                 add_key(file_keys, sl)
-            if name in form_vars or (isinstance(base, ast.Attribute) and base.attr == 'form'):
+            if name in form_vars or _mentions_request(base, 'form'):
                 add_key(form_keys, sl)
         # 'file' in request.files
         elif isinstance(sub, ast.Compare) and any(isinstance(op, ast.In) for op in sub.ops):
             right = sub.comparators[0] if sub.comparators else None
-            if isinstance(right, ast.Attribute) and right.attr == 'files':
+            if right is not None and _mentions_request(right, 'files'):
                 add_key(file_keys, sub.left)
 
     # response keys from jsonify({...}) literals and status codes from `return ..., NNN`
@@ -174,15 +458,21 @@ def analyze_function(node, source_lines):
     for sub in ast.walk(node):
         if isinstance(sub, ast.Call) and _call_name(sub) == 'jsonify' and sub.args:
             arg = sub.args[0]
-            if isinstance(arg, ast.Dict):
-                for k in arg.keys:
-                    s = _const_str(k)
-                    if s:
-                        response_keys.add(s)
+            schema = _schema_of(arg, _collect_var_schemas(node))
+            if isinstance(schema, dict) and schema.get('type') == 'object':
+                response_keys.update(schema.get('fields') or {})
         elif isinstance(sub, ast.Return) and isinstance(sub.value, ast.Tuple):
             for elt in sub.value.elts[1:]:
                 if isinstance(elt, ast.Constant) and isinstance(elt.value, int):
                     status_codes.add(elt.value)
+
+    responses = analyze_returns(node, source_lines, helper_shapes, is_route=True)
+    for d in responses:
+        if isinstance(d.get('status'), int):
+            status_codes.add(d['status'])
+        schema = d.get('schema')
+        if isinstance(schema, dict) and schema.get('type') == 'object':
+            response_keys.update(schema.get('fields') or {})
 
     # literal upstream URLs from the function's source lines
     start, end = node.lineno - 1, getattr(node, 'end_lineno', node.lineno)
@@ -192,6 +482,7 @@ def analyze_function(node, source_lines):
         u = m.group(0).rstrip('.,;')
         urls.add(u)
 
+    kinds = sorted({d.get('kind') for d in responses if d.get('kind')})
     return {
         'json': sorted(json_keys),
         'query': sorted(query_keys),
@@ -200,17 +491,40 @@ def analyze_function(node, source_lines):
         'upstream_urls': sorted(urls),
         'response_keys': sorted(response_keys),
         'status_codes': sorted(status_codes),
+        'responses': responses,
+        'response_kinds': kinds,
     }
+
+
+def path_params(path):
+    """Flask path parameters with their converter (default: string)."""
+    out = []
+    for m in re.finditer(r'<(?:([a-zA-Z_]+):)?([a-zA-Z_][a-zA-Z0-9_]*)>', path):
+        out.append({'name': m.group(2), 'converter': m.group(1) or 'string'})
+    return out
 
 
 def collect_routes():
     source = APP.read_text(encoding='utf-8')
     source_lines = source.splitlines()
     tree = ast.parse(source)
+    funcs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    # First pass: response shapes of top-level helpers (e.g. _oc_reply, _cg_fail,
+    # _assistant_guard) so routes returning them get the real JSON keys too.
+    helper_shapes = {}
+    for node in funcs:
+        is_route = any(isinstance(d, ast.Call) and _call_name(d) in ('flask_app.route', 'app.route')
+                       for d in node.decorator_list)
+        if not is_route:
+            helper_shapes[node.name] = analyze_returns(node, source_lines, helper_shapes, is_route=False)
+    # Routes are also callable helpers (api_collab_start returns api_collab_status()).
+    for node in funcs:
+        if node.name not in helper_shapes:
+            shapes = analyze_returns(node, source_lines, helper_shapes, is_route=False)
+            if shapes:
+                helper_shapes[node.name] = shapes
     routes = []
-    for node in tree.body:
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
+    for node in funcs:
         for dec in node.decorator_list:
             if not (isinstance(dec, ast.Call) and _call_name(dec) in ('flask_app.route', 'app.route')):
                 continue
@@ -224,7 +538,7 @@ def collect_routes():
                                if isinstance(x, ast.Constant) and isinstance(x.value, str)]
             other_decs = [ast.unparse(d) for d in node.decorator_list if d is not dec]
             doc = ast.get_docstring(node) or ''
-            info = analyze_function(node, source_lines)
+            info = analyze_function(node, source_lines, helper_shapes)
             routes.append({
                 'path': path,
                 'methods': methods,
@@ -234,7 +548,10 @@ def collect_routes():
                 'summary': (doc.strip().splitlines()[0] if doc.strip() else ''),
                 'doc': doc.strip(),
                 'decorators': other_decs,
+                'path_params': path_params(path),
                 'inputs': {k: info[k] for k in ('json', 'query', 'files', 'form')},
+                'response_kinds': info['response_kinds'],
+                'responses': info['responses'],
                 'upstream_urls': info['upstream_urls'],
                 'response_keys': info['response_keys'],
                 'status_codes': info['status_codes'],
@@ -320,6 +637,39 @@ def _md_cell(text, limit=None):
     return s
 
 
+def _schema_label(schema, depth=0):
+    if isinstance(schema, str):
+        return schema
+    if not isinstance(schema, dict):
+        return 'any'
+    typ = schema.get('type')
+    if typ == 'object':
+        fields = schema.get('fields') or {}
+        if depth >= 2:
+            return '{…}' if fields else '{}'
+        parts = [f"{k}: {_schema_label(v, depth + 1)}" for k, v in fields.items()]
+        return '{' + ', '.join(parts) + '}'
+    if typ == 'array':
+        item = _schema_label(schema.get('items') or 'any', depth + 1)
+        return f'array<{item}>'
+    return str(typ or 'any')
+
+
+def _format_response(desc):
+    status = desc.get('status')
+    kind = desc.get('kind') or 'unknown'
+    ctype = desc.get('content_type')
+    if kind == 'json':
+        body = _schema_label(desc.get('schema') or 'any')
+    elif kind in ('text', 'stream', 'binary', 'response', 'file'):
+        body = kind + (f' ({ctype})' if ctype else '')
+    elif kind == 'empty':
+        body = 'empty body'
+    else:
+        body = kind
+    return f'`{status}` {body}'
+
+
 def build_markdown(data):
     out = []
     a = out.append
@@ -334,6 +684,9 @@ def build_markdown(data):
       'Exceptions are documented per endpoint below.')
     a('- Request fields listed below are **detected statically** from `request.json` / `request.args` / '
       '`request.files` usage; always check the handler and the docstring for exact semantics.')
+    a('- Response shapes are static schemas of the handler returns (`status`, kind, top-level/nested fields); '
+      '`dynamic` means the status comes from a helper or a variable. External Roblox calls are catalogued in '
+      '[roblox-api.md](roblox-api.md).')
     a('')
     a('## Summary')
     a('')
@@ -358,10 +711,17 @@ def build_markdown(data):
               + (f"; decorators: {', '.join('`' + d + '`' for d in r['decorators'])}" if r['decorators'] else ''))
             if r['client_callers']:
                 a(f"- Frontend callers: {', '.join('`' + c + '`' for c in r['client_callers'])}")
+            if r.get('path_params'):
+                a('- Path parameters: ' + ', '.join(
+                    f"`{p['name']}` ({p['converter']})" for p in r['path_params']))
             inp = r['inputs']
             for kind, label in (('json', 'JSON body'), ('query', 'Query'), ('files', 'Multipart files'), ('form', 'Form')):
                 if inp.get(kind):
                     a(f"- {label}: " + ', '.join('`' + k + '`' for k in inp[kind]))
+            if r.get('responses'):
+                a('- Responses:')
+                for desc in r['responses']:
+                    a(f"  - {_format_response(desc)}")
             if r['response_keys']:
                 a('- Detected `jsonify` keys: ' + ', '.join('`' + k + '`' for k in r['response_keys']))
             if r['status_codes']:

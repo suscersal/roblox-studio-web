@@ -128,6 +128,12 @@ object OtaUpdater {
 
             val dir = hotpatchDir(ctx)
 
+            // A version that was rolled back is not downloaded again
+            if (OtaGuard.isBad(ctx, remoteVersion)) {
+                listener.onFinished(existingHotpatchOrNull(ctx), false)
+                return
+            }
+
             // Even if the version matches but the folder doesn't exist yet (the first launch
             // after installation) — we download anyway.
             if (localVersion == remoteVersion && dir.exists()) {
@@ -244,6 +250,7 @@ object OtaUpdater {
 
         if (seenVersionCode != -1 && currentVersionCode > seenVersionCode) {
             hotpatchDir(ctx).deleteRecursively()
+            OtaGuard.reset(ctx)
             prefs.edit()
                 .remove(KEY_VERSION)
                 .putInt(KEY_APP_VERSION_CODE, currentVersionCode)

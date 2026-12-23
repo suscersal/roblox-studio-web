@@ -2023,3 +2023,13 @@ body.glass #quality-selector button.active { background: var(--accent) !importan
     body.glass.m-ui.m-panels .pad-col { margin-right: var(--drawer); }
     body.glass.m-ui #explorer *:not(input):not(.selected):not(.ic), body.glass.m-ui #explorer-header { background-color: transparent; }
 }
+
+/* start screen: no Scene/Panels switch on top of it, compact in landscape */
+body:has(#start-screen.show) #m-nav { display: none !important; }
+@media (orientation: landscape) and (max-height: 520px) {
+    #start-screen .st-side { width: 190px; }
+    #start-screen .st-logo { font-size: 14px; padding: 2px 8px 6px; }
+    #start-screen .st-nav { padding-top: 6px; padding-bottom: 6px; font-size: 13px; }
+    #start-screen .st-main { padding: 10px 14px 20px; }
+    #start-screen .st-main button, #start-screen .st-main input { min-height: 34px; height: 34px; padding-top: 0; padding-bottom: 0; font-size: 13px; }
+}
