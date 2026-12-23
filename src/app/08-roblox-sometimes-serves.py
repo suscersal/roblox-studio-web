@@ -719,6 +719,7 @@ import uuid
 _RBX_AI_URL = 'roblox://studio-assistant'
 _RBX_AI_API = 'https://apis.roblox.com//studio-assistant/v1/conversation'   # double slash: as captured
 _RBX_AI_HUB = 'realtime-signalr.roblox.com'
+_RBX_AI_HUB_SNI = 'apis.roblox.com'   # fallback TLS name; Host stays the hub
 _RBX_AI_UA = 'RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; RobloxDirectDownload)'
 
 
@@ -732,33 +733,32 @@ class _RbxWS:
     @classmethod
     def connect(cls, host, path, cookie, timeout=20):
         import socket, ssl, hashlib
-        raw = socket.create_connection((host, 443), timeout=timeout)
-        try:
-            try:
-                sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
-            except ssl.SSLError as first_tls_error:
+        errors, sock = [], None
+        for server_name, tls12 in ((host, False), (host, True), (_RBX_AI_HUB_SNI, False)):
+            raw = socket.create_connection((host, 443), timeout=timeout)
+            context = ssl.create_default_context()
+            if tls12:
                 # Some Android/OpenSSL/network combinations fail the default TLS
                 # negotiation with an EOF. Retry once with TLS 1.2 before giving up;
                 # keep certificate verification and SNI enabled on both attempts.
-                raw.close()
-                fallback_raw = socket.create_connection((host, 443), timeout=timeout)
-                fallback_context = ssl.create_default_context()
-                fallback_context.minimum_version = ssl.TLSVersion.TLSv1_2
-                fallback_context.maximum_version = ssl.TLSVersion.TLSv1_2
-                try:
-                    sock = fallback_context.wrap_socket(fallback_raw, server_hostname=host)
-                except Exception as fallback_error:
-                    fallback_raw.close()
-                    raise OSError(
-                        'TLS handshake failed (default: %s; TLS 1.2 fallback: %s)'
-                        % (first_tls_error, fallback_error)
-                    ) from fallback_error
-        except Exception:
+                context.minimum_version = ssl.TLSVersion.TLSv1_2
+                context.maximum_version = ssl.TLSVersion.TLSv1_2
             try:
-                raw.close()
-            except OSError:
-                pass
-            raise
+                sock = context.wrap_socket(raw, server_hostname=server_name)
+                break
+            except (ssl.SSLError, OSError) as exc:
+                # Some networks reset the TLS handshake when the SNI contains
+                # "signalr". The same edge routes by the HTTP Host header, and
+                # *.roblox.com covers both names, so retry with a neutral SNI.
+                errors.append('%s%s: %s' % (
+                    server_name, ' TLS1.2' if tls12 else '', exc))
+                try:
+                    raw.close()
+                except OSError:
+                    pass
+                sock = None
+        if sock is None:
+            raise OSError('TLS handshake failed (' + '; '.join(errors) + ')')
         sock.settimeout(timeout)
         key = base64.b64encode(os.urandom(16)).decode('ascii')
         request = (
