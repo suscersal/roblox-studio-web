@@ -8345,15 +8345,18 @@ def _assistant_cfg_path():
 
 
 def _assistant_load():
-    cfg = {'base_url': 'https://openrouter.ai/api/v1', 'api_key': '', 'model': ''}
+    cfg = {'base_url': 'https://openrouter.ai/api/v1', 'api_key': '', 'model': '', 'mode': 'custom'}
     try:
         with open(_assistant_cfg_path(), 'r', encoding='utf-8') as f:
             saved = json.load(f)
         for k in cfg:
-            if isinstance(saved.get(k), str):
-                cfg[k] = saved[k]
+            v = saved.get(k)
+            if isinstance(v, str):
+                cfg[k] = v
     except (OSError, ValueError):
         pass
+    if cfg['mode'] not in ('standard', 'custom'):
+        cfg['mode'] = 'custom'
     return cfg
 
 
@@ -8728,6 +8731,8 @@ def assistant_config():
             cfg['base_url'] = d['base_url'].strip()
         if isinstance(d.get('model'), str):
             cfg['model'] = d['model'].strip()
+        if isinstance(d.get('mode'), str) and d['mode'] in ('standard', 'custom'):
+            cfg['mode'] = d['mode']
         if d.get('clear_key'):
             cfg['api_key'] = ''
         elif isinstance(d.get('api_key'), str) and d['api_key'].strip():
@@ -8737,7 +8742,8 @@ def assistant_config():
         except OSError as e:
             return jsonify({'ok': False, 'error': _alang('Не удалось сохранить настройки: %s', 'Could not save settings: %s') % e}), 500
     return jsonify({'ok': True, 'base_url': cfg['base_url'], 'model': cfg['model'],
-                    'has_key': bool(cfg['api_key'])})
+                    'has_key': bool(cfg['api_key']), 'mode': cfg['mode'],
+                    'modes': ['standard', 'custom']})
 
 
 @flask_app.route('/api/assistant/models')
@@ -8793,12 +8799,77 @@ def assistant_usage():
                     'truncated': p['truncated'], 'dropped': p['dropped']})
 
 
+STANDARD_ASSISTANT_TOPICS = {
+    'ru': {
+        'open': 'Чтобы открыть место, используйте «Файл → Открыть» или загрузите .rbxl через /api/open. Для открытия места из Roblox нужен Universe ID или Place ID.',
+        'save': 'Сохранение локального файла: «Файл → Сохранить». Сохранение в облако Roblox: /api/publish с version_type Saved или Published.',
+        'publish': 'Публикация в Roblox: /api/publish (version_type=Published) через Open Cloud API-ключ или cookie-сессию Studio.',
+        'toolbox': 'Creator Store / Toolbox: /api/cloud/toolbox/search для поиска, /api/cloud/toolbox/insert для вставки модели в сцену.',
+        'plugins': 'Плагины: .lua/.luau/.rbxm файлы в папке plugins. Они выполняются во встроенном fengari без доступа к сети (HttpService отключён).',
+        'avatar': '3D-аватар: /api/roblox/avatar3d/status и /api/roblox/avatar3d/fetch — загружает Bundle из Roblox CDN.',
+        'help': 'Я стандартный (встроенный) помощник. Я отвечаю без вызова внешней нейросети. Спросите про открытие, сохранение, публикацию, Toolbox, плагины или аватары. Для разговоров с ИИ переключитесь в режим «Свой» и укажите API-ключ и base_url.',
+    },
+    'en': {
+        'open': 'To open a place, use File → Open or upload a .rbxl via /api/open. To open a Roblox place you need a Universe ID or Place ID.',
+        'save': 'Save locally: File → Save. Save to Roblox cloud: /api/publish with version_type Saved or Published.',
+        'publish': 'Publish to Roblox: /api/publish (version_type=Published) via Open Cloud API key or Studio cookie session.',
+        'toolbox': 'Creator Store / Toolbox: /api/cloud/toolbox/search to search, /api/cloud/toolbox/insert to insert a model into the scene.',
+        'plugins': 'Plugins: .lua/.luau/.rbxm files in the plugins folder. They run in the built-in fengari without network access (HttpService is disabled).',
+        'avatar': '3D avatar: /api/roblox/avatar3d/status and /api/roblox/avatar3d/fetch — loads the bundle from Roblox CDN.',
+        'help': 'I am the standard (built-in) assistant. I reply without calling an external neural network. Ask about opening, saving, publishing, Toolbox, plugins or avatars. For AI conversation switch to Custom mode and specify API key and base_url.',
+    },
+}
+
+
+def _assistant_standard_reply(message, lang):
+    """Built-in assistant: answers without any external API call."""
+    text = (message or '').lower()
+    topics = STANDARD_ASSISTANT_TOPICS.get(lang, STANDARD_ASSISTANT_TOPICS['en'])
+    # simple keyword matching
+    for key in ('опубликов', 'publish', 'опубликовать'):
+        if key in text:
+            return topics['publish']
+    for key in ('сохран', 'save'):
+        if key in text:
+            return topics['save']
+    for key in ('открыт', 'open'):
+        if key in text:
+            return topics['open']
+    for key in ('toolbox', 'toolb', 'креатор', 'creator', 'поиск', 'search'):
+        if key in text:
+            return topics['toolbox']
+    for key in ('плагин', 'plugin', 'фенгар', 'fengari'):
+        if key in text:
+            return topics['plugins']
+    for key in ('аватар', 'avatar', '3d'):
+        if key in text:
+            return topics['avatar']
+    return topics['help']
+
+
 @flask_app.route('/api/assistant/chat', methods=['POST'])
 def assistant_chat():
     deny = _assistant_guard()
     if deny:
         return deny
     cfg = _assistant_load()
+    if cfg.get('mode') == 'standard':
+        # Standard built-in assistant — no external API, no model required.
+        d = request.get_json(silent=True) or {}
+        msgs = d.get('messages') or []
+        last = ''
+        for m in reversed(msgs):
+            if isinstance(m, dict) and m.get('role') == 'user':
+                last = m.get('content', '')
+                break
+        lang = (request.headers.get('X-Lang') or '').lower()
+        reply = _assistant_standard_reply(last, lang)
+
+        def gen():
+            yield reply
+
+        return Response(gen(), mimetype='text/plain; charset=utf-8',
+                        headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
     if not cfg['model']:
         return jsonify({'ok': False, 'error': _alang('Не выбрана модель (⚙ в панели ассистента)', 'No model selected (⚙ in the assistant panel)')}), 400
         
