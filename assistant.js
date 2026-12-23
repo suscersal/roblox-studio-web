@@ -968,15 +968,34 @@
                 ''
             ];
             for (const host of response.hosts) {
+                const dns = host.dns || {};
                 lines.push('**' + host.host + '**');
-                for (const key of ['dns', 'tcp', 'tls_default', 'tls_12']) {
-                    const result = host[key];
-                    const label = key === 'tls_default' ? 'TLS default' : key === 'tls_12' ? 'TLS 1.2' : key.toUpperCase();
-                    lines.push('- ' + label + ': ' + (result.ok ? 'OK' : 'FAILED') +
-                        (result.version ? ' (' + result.version + ')' : '') +
-                        (result.ms != null ? ' · ' + result.ms + ' ms' : '') +
-                        (result.error ? ' — ' + result.error : '') +
-                        (result.addresses ? ' — ' + result.addresses.join(', ') : ''));
+                lines.push('- DNS: ' + (dns.ok ? 'OK' : 'FAILED') +
+                    (dns.addresses ? ' — ' + dns.addresses.join(', ') : '') +
+                    (dns.ms != null ? ' · ' + dns.ms + ' ms' : '') +
+                    (dns.error ? ' — ' + dns.error : '') +
+                    (dns.truncated ? ' · tested ' + dns.tested_count + '/' + dns.total_count + ' IPs' : ''));
+                for (const ip of (host.ips || [])) {
+                    const tcp = ip.tcp || {};
+                    lines.push('**' + ip.ip + ' (' + ip.family + ')**');
+                    lines.push('- TCP 443: ' + (tcp.ok ? 'OK' : 'FAILED') +
+                        (tcp.ms != null ? ' · ' + tcp.ms + ' ms' : '') +
+                        (tcp.error ? ' — ' + tcp.error : ''));
+                    const tls = ip.tls || {};
+                    for (const [key, label] of [
+                        ['default', 'TLS default'],
+                        ['tls_12', 'TLS 1.2'],
+                        ['tls_13', 'TLS 1.3'],
+                        ['default_alpn_http11', 'TLS default + ALPN http/1.1']
+                    ]) {
+                        const result = tls[key] || {};
+                        lines.push('- ' + label + ': ' + (result.ok ? 'OK' : 'FAILED') +
+                            (result.version ? ' (' + result.version + ')' : '') +
+                            (result.alpn ? ' · ALPN ' + result.alpn : '') +
+                            (result.cipher ? ' · ' + result.cipher : '') +
+                            (result.ms != null ? ' · ' + result.ms + ' ms' : '') +
+                            (result.error ? ' — ' + result.error : ''));
+                    }
                 }
                 lines.push('');
             }
