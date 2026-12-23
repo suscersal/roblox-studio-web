@@ -9341,9 +9341,9 @@ if __name__ == '__main__':
 
 @flask_app.route('/api/roblox/assistant-diagnostics')
 def api_roblox_assistant_diagnostics():
-    """Run safe, unauthenticated network checks from the app's Python runtime.
+    """Probe each resolved Roblox edge IP with consistent SNI and TLS settings.
 
-    No Roblox cookies, API keys, proxy values, or request headers are read or returned.
+    This endpoint does not read Roblox cookies, API keys, proxy values, or headers.
     """
     import os
     import platform
@@ -9354,54 +9354,123 @@ def api_roblox_assistant_diagnostics():
 
     hosts = ('www.roblox.com', _RBX_AI_HUB)
     results = []
+
+    def connect_address(address, timeout=5):
+        family, socktype, proto, sockaddr = address
+        sock = socket.socket(family, socktype, proto)
+        try:
+            sock.settimeout(timeout)
+            sock.connect(sockaddr)
+            return sock
+        except Exception:
+            sock.close()
+            raise
+
+    def tls_probe(address, host, min_version=None, max_version=None, alpn=None):
+        started = time.monotonic()
+        raw_sock = None
+        try:
+            context = ssl.create_default_context()
+            if min_version is not None:
+                context.minimum_version = min_version
+            if max_version is not None:
+                context.maximum_version = max_version
+            if alpn:
+                context.set_alpn_protocols(alpn)
+            raw_sock = connect_address(address)
+            with context.wrap_socket(raw_sock, server_hostname=host) as tls_sock:
+                return {
+                    'ok': True,
+                    'version': tls_sock.version(),
+                    'cipher': tls_sock.cipher()[0] if tls_sock.cipher() else None,
+                    'alpn': tls_sock.selected_alpn_protocol(),
+                    'ms': round((time.monotonic() - started) * 1000)
+                }
+        except Exception as exc:
+            if raw_sock:
+                try:
+                    raw_sock.close()
+                except OSError:
+                    pass
+            return {
+                'ok': False,
+                'error': '%s: %s' % (type(exc).__name__, str(exc)[:240]),
+                'ms': round((time.monotonic() - started) * 1000)
+            }
+
     for host in hosts:
-        item = {'host': host, 'dns': {'ok': False}, 'tcp': {'ok': False},
-                'tls_default': {'ok': False}, 'tls_12': {'ok': False}}
         started = time.monotonic()
         try:
-            addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-            item['dns'] = {
-                'ok': True,
-                'addresses': sorted(set(x[4][0] for x in addresses))[:8],
+            resolved = socket.getaddrinfo(
+                host, 443, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP
+            )
+            unique = []
+            seen = set()
+            for entry in resolved:
+                key = (entry[0], entry[1], entry[2], entry[4])
+                if key not in seen:
+                    seen.add(key)
+                    unique.append(entry)
+            addresses = unique[:4]
+            dns = {
+                'ok': bool(addresses),
+                'addresses': [entry[4][0] for entry in addresses],
+                'tested_count': len(addresses),
+                'total_count': len(unique),
+                'truncated': len(unique) > len(addresses),
                 'ms': round((time.monotonic() - started) * 1000)
             }
         except Exception as exc:
-            item['dns'] = {'ok': False, 'error': '%s: %s' % (type(exc).__name__, str(exc)[:240])}
+            addresses = []
+            dns = {
+                'ok': False,
+                'error': '%s: %s' % (type(exc).__name__, str(exc)[:240]),
+                'ms': round((time.monotonic() - started) * 1000)
+            }
 
-        started = time.monotonic()
-        try:
-            with socket.create_connection((host, 443), timeout=8):
-                item['tcp'] = {'ok': True, 'ms': round((time.monotonic() - started) * 1000)}
-        except Exception as exc:
-            item['tcp'] = {'ok': False, 'error': '%s: %s' % (type(exc).__name__, str(exc)[:240])}
-
-        for key, make_context in (
-            ('tls_default', ssl.create_default_context),
-            ('tls_12', lambda: _assistant_tls12_context(ssl))
-        ):
-            started = time.monotonic()
-            raw_sock = None
+        ip_results = []
+        for address in addresses:
+            ip = address[4][0]
+            tcp_started = time.monotonic()
             try:
-                context = make_context()
-                raw_sock = socket.create_connection((host, 443), timeout=8)
-                with context.wrap_socket(raw_sock, server_hostname=host) as tls_sock:
-                    item[key] = {
-                        'ok': True, 'version': tls_sock.version(),
-                        'cipher': tls_sock.cipher()[0] if tls_sock.cipher() else None,
-                        'ms': round((time.monotonic() - started) * 1000)
+                with connect_address(address):
+                    tcp = {
+                        'ok': True,
+                        'ms': round((time.monotonic() - tcp_started) * 1000)
                     }
             except Exception as exc:
-                if raw_sock:
-                    try:
-                        raw_sock.close()
-                    except OSError:
-                        pass
-                item[key] = {
+                tcp = {
                     'ok': False,
-                    'error': '%s: %s' % (type(exc).__name__, str(exc)[:300]),
-                    'ms': round((time.monotonic() - started) * 1000)
+                    'error': '%s: %s' % (type(exc).__name__, str(exc)[:240]),
+                    'ms': round((time.monotonic() - tcp_started) * 1000)
                 }
-        results.append(item)
+
+            tls = {
+                'default': tls_probe(address, host),
+                'tls_12': tls_probe(
+                    address, host,
+                    ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_2
+                ),
+                'tls_13': tls_probe(
+                    address, host,
+                    ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_3
+                ),
+                'default_alpn_http11': tls_probe(
+                    address, host, alpn=['http/1.1']
+                )
+            }
+            ip_results.append({
+                'ip': ip,
+                'family': 'IPv6' if address[0] == socket.AF_INET6 else 'IPv4',
+                'tcp': tcp,
+                'tls': tls
+            })
+
+        results.append({
+            'host': host,
+            'dns': dns,
+            'ips': ip_results
+        })
 
     proxy_names = ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy',
                    'ALL_PROXY', 'all_proxy')
@@ -9415,10 +9484,3 @@ def api_roblox_assistant_diagnostics():
         'proxy': {name.lower(): bool(os.environ.get(name)) for name in proxy_names},
         'hosts': results
     })
-
-
-def _assistant_tls12_context(ssl_module):
-    context = ssl_module.create_default_context()
-    context.minimum_version = ssl_module.TLSVersion.TLSv1_2
-    context.maximum_version = ssl_module.TLSVersion.TLSv1_2
-    return context
