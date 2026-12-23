@@ -8346,74 +8346,111 @@ _RBX_AI_UA = 'RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; Roblox
 
 
 class _RbxWS:
-    """A minimal WebSocket client (RFC 6455, standard library only) for text messages."""
+    """A small RFC 6455 WebSocket client for SignalR (standard library only)."""
 
     def __init__(self, sock, buf=b''):
         self.sock, self.buf = sock, buf
+        self.initial_messages = []
 
     @classmethod
-    def connect(cls, host, path, cookie, timeout=120):
-        import socket, ssl
-        sock = ssl.create_default_context().wrap_socket(
-            socket.create_connection((host, 443), timeout=timeout), server_hostname=host)
-        key = base64.b64encode(os.urandom(16)).decode()
-        sock.sendall(('GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
-                      'Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: %s\r\n'
-                      'Cookie: %s\r\n\r\n' % (path, host, key, _RBX_AI_UA, cookie)).encode())
-        head = b''
-        while b'\r\n\r\n' not in head:
-            part = sock.recv(4096)
-            if not part:
-                break
-            head += part
-        head, _, rest = head.partition(b'\r\n\r\n')
-        status = head.split(b'\r\n')[0]
-        if b' 101 ' not in status + b' ':
+    def connect(cls, host, path, cookie, timeout=20):
+        import socket, ssl, hashlib
+        raw = socket.create_connection((host, 443), timeout=timeout)
+        try:
+            sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+        except Exception:
+            raw.close()
+            raise
+        sock.settimeout(timeout)
+        key = base64.b64encode(os.urandom(16)).decode('ascii')
+        request = (
+            'GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+            'Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: %s\r\n'
+            'Cache-Control: no-cache\r\nPragma: no-cache\r\nCookie: %s\r\n\r\n'
+            % (path, host, key, _RBX_AI_UA, cookie)
+        )
+        try:
+            sock.sendall(request.encode('ascii'))
+            head = b''
+            while b'\r\n\r\n' not in head:
+                part = sock.recv(4096)
+                if not part:
+                    raise OSError('SignalR: server closed during WebSocket upgrade')
+                head += part
+                if len(head) > 65536:
+                    raise OSError('SignalR: oversized WebSocket upgrade response')
+            head, _, rest = head.partition(b'\r\n\r\n')
+            lines = head.decode('latin-1').split('\r\n')
+            status = lines[0] if lines else 'HTTP response missing'
+            headers = {}
+            for line in lines[1:]:
+                name, sep, value = line.partition(':')
+                if sep:
+                    headers[name.strip().lower()] = value.strip()
+            if ' 101 ' not in status + ' ':
+                raise OSError('SignalR WebSocket upgrade: ' + status)
+            expected = base64.b64encode(
+                hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode('ascii')).digest()
+            ).decode('ascii')
+            if headers.get('sec-websocket-accept') != expected:
+                raise OSError('SignalR: invalid Sec-WebSocket-Accept in upgrade response')
+            return cls(sock, rest)
+        except Exception:
             sock.close()
-            raise OSError('SignalR: ' + status.decode('latin-1'))
-        return cls(sock, rest)
+            raise
 
     def _read(self, n):
         while len(self.buf) < n:
-            part = self.sock.recv(65536)
+            part = self.sock.recv(max(4096, min(65536, n - len(self.buf))))
             if not part:
-                raise OSError('SignalR: connection closed')
+                raise OSError('SignalR: WebSocket connection closed')
             self.buf += part
         out, self.buf = self.buf[:n], self.buf[n:]
         return out
 
-    def send(self, text, opcode=1):
-        data = text.encode() if isinstance(text, str) else text
-        n, mask = len(data), os.urandom(4)
+    def send(self, payload, opcode=1):
+        data = payload.encode('utf-8') if isinstance(payload, str) else payload
+        mask = os.urandom(4)
+        n = len(data)
         if n < 126:
             head = struct.pack('!BB', 0x80 | opcode, 0x80 | n)
         elif n < 65536:
             head = struct.pack('!BBH', 0x80 | opcode, 0xFE, n)
         else:
             head = struct.pack('!BBQ', 0x80 | opcode, 0xFF, n)
-        self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+        self.sock.sendall(head + mask + masked)
 
     def recv(self):
-        msg = b''
+        message = bytearray()
         while True:
             b0, b1 = self._read(2)
-            op, n = b0 & 0x0F, b1 & 0x7F
-            if n == 126:
-                n = struct.unpack('!H', self._read(2))[0]
-            elif n == 127:
-                n = struct.unpack('!Q', self._read(8))[0]
+            opcode, size = b0 & 0x0F, b1 & 0x7F
+            if size == 126:
+                size = struct.unpack('!H', self._read(2))[0]
+            elif size == 127:
+                size = struct.unpack('!Q', self._read(8))[0]
+            if size > 16 * 1024 * 1024:
+                raise OSError('SignalR: WebSocket frame exceeds 16 MiB')
             mask = self._read(4) if b1 & 0x80 else None
-            data = self._read(n)
+            data = self._read(size)
             if mask:
                 data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
-            if op == 8:
-                raise OSError('SignalR: closed by the server')
-            if op == 9:
+            if opcode == 8:
+                try:
+                    self.send(data[:125], 8)
+                except OSError:
+                    pass
+                raise OSError('SignalR: server closed the WebSocket')
+            if opcode == 9:
                 self.send(data, 10)
-            elif op in (0, 1, 2):
-                msg += data
+                continue
+            if opcode == 10:
+                continue
+            if opcode in (0, 1, 2):
+                message.extend(data)
                 if b0 & 0x80:
-                    return msg.decode('utf-8', 'replace')
+                    return message.decode('utf-8', 'replace')
 
     def close(self):
         try:
@@ -8423,73 +8460,147 @@ class _RbxWS:
 
 
 def _rbx_ai_connect():
-    """Negotiate + WebSocket + SignalR handshake."""
-    st, data = _oc_cookie_call('POST', 'https://%s/userhub/negotiate?negotiateVersion=1' % _RBX_AI_HUB,
-                               headers={'User-Agent': _RBX_AI_UA})
-    token = data.get('connectionToken') or data.get('connectionId') if isinstance(data, dict) else None
-    if st != 200 or not token:
-        raise OSError('SignalR negotiate: HTTP %d %s' % (st, str(data)[:300]))
-    ws = _RbxWS.connect(_RBX_AI_HUB, '/userhub/?id=' + _urlparse.quote(token), _roblox_cookie())
-    ws.send('{"protocol":"json","version":1}\x1e')
-    return ws
+    """Open the SignalR userhub directly.
+
+    The captured Studio traffic supplies a negotiated connection id in its WebSocket URL,
+    but this app's POST /userhub/negotiate returns HTTP 404. Do not invent an id:
+    try the WebSocket-only (skip-negotiation) route, with and without the trailing slash.
+    """
+    cookie = _roblox_cookie()
+    if not cookie:
+        raise OSError('No Roblox session cookie')
+    errors = []
+    for path in ('/userhub/', '/userhub'):
+        ws = None
+        try:
+            ws = _RbxWS.connect(_RBX_AI_HUB, path, cookie, timeout=20)
+            ws.sock.settimeout(15)
+            ws.send('{"protocol":"json","version":1}\x1e')
+            ack = ws.recv()
+            records = [part for part in ack.split('\x1e') if part]
+            acknowledged = False
+            initial = []
+            for part in records:
+                try:
+                    item = json.loads(part)
+                except ValueError:
+                    raise OSError('SignalR handshake returned invalid JSON: ' + part[:200])
+                if item == {}:
+                    acknowledged = True
+                elif isinstance(item, dict) and item.get('error'):
+                    raise OSError('SignalR handshake: ' + str(item.get('error'))[:300])
+                else:
+                    initial.append(item)
+            if not acknowledged:
+                raise OSError('SignalR handshake did not return the expected {} acknowledgement: ' + ack[:300])
+            ws.initial_messages = initial
+            ws.sock.settimeout(120)
+            return ws
+        except Exception as exc:
+            if ws:
+                ws.close()
+            errors.append('%s: %s' % (path, exc))
+    raise OSError('Direct SignalR WebSocket connection failed; ' + ' | '.join(errors))
 
 
-def _rbx_ai_body(system, msgs, image=None):
-    """Our history -> the body of POST /conversation. The captured `system` is always empty
-    (instructions travel as <system_reminder> blocks), so we do the same."""
+def _rbx_ai_body(system, msgs, image=None, thread_id=None):
+    """Build the captured Studio Assistant request body.
+
+    thread_id stays stable for the lifetime of one chat; messageId and requestId
+    are new for each user turn. firstMessage is true for each new user turn and
+    is false only for an automatic tool-result continuation (not implemented here).
+    """
     while msgs and msgs[0]['role'] != 'user':
         msgs = msgs[1:]
+    if not msgs:
+        raise ValueError('Roblox Assistant request has no user message')
     out = [{'role': m['role'], 'content': [{'type': 'text', 'text': m['content']}]} for m in msgs]
     out[-1]['content'].append({'type': 'text', 'text': '<system_reminder>' + system + '</system_reminder>'})
     if image:
         media, _, b64 = image[5:].partition(';base64,')
         out[-1]['content'].append({'type': 'image', 'source': {'type': 'base64', 'media_type': media, 'data': b64}})
     uid = lambda: str(uuid.uuid4())
-    return {'isDebugMode': False, 'threadId': uid(), 'useAgenticMode': False, 'messageId': uid(),
-            'requestId': uid(), 'newQuotaChecking': True, 'firstMessage': True,
+    try:
+        thread_id = str(uuid.UUID(str(thread_id)))
+    except (ValueError, TypeError, AttributeError):
+        thread_id = uid()
+    return {'isDebugMode': True, 'threadId': thread_id, 'useAgenticMode': False,
+            'messageId': uid(), 'requestId': uid(), 'newQuotaChecking': True,
+            'firstMessage': True,
             'conversation': {'system': '', 'tools': [], 'messages': out,
                              'llm_config': {'parallel_tool_calls': True, 'model': 'auto',
                                             'max_tokens': 16000, 'thinking_mode': 'auto'}}}
 
 
 def _rbx_ai_events(ws, request_id):
-    """Yields this request's events in sequenceNumber order; None is a keep-alive."""
+    """Yield the current request's AssistantPlugin events in sequenceNumber order."""
     pending, want, tail = {}, 0, ''
-    deadline = time.time() + 120
-    while time.time() < deadline:
-        parts = (tail + ws.recv()).split('\x1e')
-        tail = parts.pop()
-        for part in parts:
-            m = json.loads(part) if part else {}
-            if m.get('type') == 6:
-                ws.send('{"type":6}\x1e')
-                yield None
-            elif m.get('type') == 7 or m.get('error'):
-                raise OSError('SignalR: %s' % m.get('error', 'closed'))
-            args = m.get('arguments') or []
-            if m.get('target') != 'notification' or len(args) < 2 or args[0] != 'AssistantPlugin':
+    queued = list(getattr(ws, 'initial_messages', []))
+    ws.initial_messages = []
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        if queued:
+            m = queued.pop(0)
+        else:
+            try:
+                raw = ws.recv()
+            except Exception as exc:
+                raise OSError('SignalR WebSocket receive failed: %s' % exc)
+            parts = (tail + raw).split('\x1e')
+            tail = parts.pop()
+            for part in parts:
+                if not part:
+                    continue
+                try:
+                    queued.append(json.loads(part))
+                except ValueError:
+                    raise OSError('SignalR returned invalid JSON: ' + part[:200])
+            if not queued:
                 continue
+            m = queued.pop(0)
+
+        if not isinstance(m, dict):
+            continue
+        if m.get('type') == 6:
+            ws.send('{"type":6}\x1e')
+            yield None
+            continue
+        if m.get('type') == 7 or m.get('error'):
+            raise OSError('SignalR: %s' % m.get('error', 'server closed the connection'))
+
+        args = m.get('arguments') or []
+        if m.get('type') != 1 or m.get('target') != 'notification' \
+                or len(args) < 2 or args[0] != 'AssistantPlugin':
+            continue
+        try:
             env = json.loads(args[1])
-            if env.get('requestId') == request_id:
-                pending[env.get('sequenceNumber', 0)] = env.get('event') or {}
-                deadline = time.time() + 120
+        except (TypeError, ValueError):
+            continue
+        if env.get('requestId') != request_id:
+            continue
+        try:
+            sequence = int(env.get('sequenceNumber'))
+        except (TypeError, ValueError):
+            continue
+        pending[sequence] = env.get('event') or {}
+        deadline = time.monotonic() + 120
         while want in pending:
             ev = pending.pop(want)
             want += 1
             yield ev
-            if ev.get('type') in ('message_stop', 'error', 'stream_error', 'input_token_limit_error', 'client_error'):
+            if ev.get('type') in ('message_stop', 'error', 'stream_error',
+                                  'input_token_limit_error', 'client_error'):
                 return
-    raise OSError('SignalR: timeout')
 
 
-def _rbx_ai_chat(system, msgs, image=None):
+def _rbx_ai_chat(system, msgs, image=None, thread_id=None):
     def fail(text, code=502):
         return jsonify({'ok': False, 'error': text}), code
 
     if _roblox_cookie() is None:
         return fail(_alang('Войди в аккаунт Roblox (окно «Аккаунт») или выбери другого провайдера в ⚙',
                            'Sign in to Roblox («Account» window) or pick another provider in ⚙'), 400)
-    body = _rbx_ai_body(system, msgs, image)
+    body = _rbx_ai_body(system, msgs, image, thread_id)
     ws = None
     try:
         ws = _rbx_ai_connect()      # before the POST, otherwise the first events are lost
@@ -9010,7 +9121,7 @@ def assistant_chat():
             ('data:image/jpeg;base64,', 'data:image/png;base64,', 'data:image/webp;base64,'))):
         img = None
     if base == _RBX_AI_URL:
-        return _rbx_ai_chat(system, msgs, img)
+        return _rbx_ai_chat(system, msgs, img, d.get('thread_id'))
     plain_msgs = [{'role': 'system', 'content': system}] + msgs
     img_msgs = None
     if img and msgs[-1]['role'] == 'user':
