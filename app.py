@@ -9356,7 +9356,9 @@ def api_roblox_assistant_diagnostics():
     results = []
 
     def connect_address(address, timeout=5):
-        family, socktype, proto, sockaddr = address
+        # getaddrinfo() returns a 5-tuple: family, type, proto, canonname, sockaddr.
+        # Keep sockaddr intact: IPv6 addresses contain flowinfo and scopeid too.
+        family, socktype, proto, _canonname, sockaddr = address
         sock = socket.socket(family, socktype, proto)
         try:
             sock.settimeout(timeout)
