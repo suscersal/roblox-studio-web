@@ -612,11 +612,7 @@
         const hd = el.querySelector('.rsw-plg-hd');
         const rec = { el: el, body: el.querySelector('.rsw-plg-body'), title: el.querySelector('.rsw-plg-t') };
         WIN.set(ref, rec);
-        el.querySelector('.rsw-plg-x').onclick = () => {
-            o.props.Enabled = false;
-            winUpdate(ref);
-            firePropChanged(o.P, ref, 'Enabled');
-        };
+        el.querySelector('.rsw-plg-x').onclick = () => callLua(o.P, '__close_widget', ref);   // BindToClose or Enabled = false
         let drag = null;
         hd.addEventListener('pointerdown', (e) => {
             if (e.target.classList.contains('rsw-plg-x')) return;
@@ -1237,7 +1233,35 @@ function CFm.ToEulerAnglesXYZ(c)
   local m = c.m
   return math.atan(-m[6], m[9]), math.asin(math.max(-1, math.min(1, m[3]))), math.atan(-m[2], m[1])
 end
-CFm.ToOrientation = CFm.ToEulerAnglesXYZ
+function CFm.ToOrientation(c)      -- YXZ order, the inverse of CFrame.fromOrientation
+  local m = c.m
+  return math.asin(math.max(-1, math.min(1, -m[6]))), math.atan(m[3], m[9]), math.atan(m[4], m[5])
+end
+CFm.ToEulerAnglesYXZ = CFm.ToOrientation
+function CFm.ToAxisAngle(c)
+  local m = c.m
+  local an = math.acos(math.max(-1, math.min(1, (m[1] + m[5] + m[9] - 1) / 2)))
+  if an < 1e-6 then return v3(1, 0, 0), 0 end
+  if math.pi - an < 1e-4 then
+    local x, y, z = math.sqrt(math.max(0, (m[1] + 1) / 2)), math.sqrt(math.max(0, (m[5] + 1) / 2)), math.sqrt(math.max(0, (m[9] + 1) / 2))
+    if x >= y and x >= z then if m[2] < 0 then y = -y end if m[3] < 0 then z = -z end
+    elseif y >= z then if m[2] < 0 then x = -x end if m[6] < 0 then z = -z end
+    else if m[3] < 0 then x = -x end if m[6] < 0 then y = -y end end
+    return v3(x, y, z), an
+  end
+  local k = 2 * math.sin(an)
+  return v3((m[8] - m[6]) / k, (m[3] - m[7]) / k, (m[4] - m[2]) / k), an
+end
+function CFm.Lerp(a, b, t)
+  local axis, an = (a:Inverse() * b):ToAxisAngle()
+  local x, y, z = axis.X, axis.Y, axis.Z
+  local co, si = math.cos(an * t), math.sin(an * t)
+  local u = 1 - co
+  local r = {co + x * x * u, x * y * u - z * si, x * z * u + y * si,
+    y * x * u + z * si, co + y * y * u, y * z * u - x * si,
+    z * x * u - y * si, z * y * u + x * si, co + z * z * u}
+  return cf(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Z + (b.Z - a.Z) * t, mulm(a.m, r))
+end
 local function rx(a) local c, s = math.cos(a), math.sin(a) return {1, 0, 0, 0, c, -s, 0, s, c} end
 local function ry(a) local c, s = math.cos(a), math.sin(a) return {c, 0, s, 0, 1, 0, -s, 0, c} end
 local function rz(a) local c, s = math.cos(a), math.sin(a) return {c, -s, 0, s, c, 0, 0, 0, 1} end
@@ -1329,6 +1353,25 @@ end
 DockWidgetPluginGuiInfo = {new = function(state, enabled, override, fw, fh, mw, mh)
   return setmetatable({state = state and state.Name or 'Float', enabled = enabled and true or false, fw = fw or 300, fh = fh or 250, mw = mw or 150, mh = mh or 150}, DWmt)
 end}
+-- ---------- sequences and TweenInfo (kept as plain Lua values) ----------
+local function keypointType(tname, mk)
+  local mt = {__type = tname}
+  return {new = function(a, b)
+    if type(a) == 'table' and not getmetatable(a) then return setmetatable({Keypoints = a}, mt) end
+    if b == nil then b = a end
+    return setmetatable({Keypoints = {mk(0, a), mk(1, b)}}, mt)
+  end}
+end
+NumberSequenceKeypoint = {new = function(t, v, e) return {Time = t, Value = v, Envelope = e or 0} end}
+ColorSequenceKeypoint = {new = function(t, v) return {Time = t, Value = v} end}
+NumberSequence = keypointType('NumberSequence', NumberSequenceKeypoint.new)
+ColorSequence = keypointType('ColorSequence', ColorSequenceKeypoint.new)
+NumberRange = {new = function(a, b) return setmetatable({Min = a, Max = b or a}, {__type = 'NumberRange'}) end}
+TweenInfo = {new = function(time, style, dir, rep, rev, dly)
+  return setmetatable({Time = time or 1, EasingStyle = style or Enum.EasingStyle.Quad, EasingDirection = dir or Enum.EasingDirection.Out,
+    RepeatCount = rep or 0, Reverses = rev or false, DelayTime = dly or 0}, {__type = 'TweenInfo'})
+end}
+
 Random = {new = function(seed)
   if seed then math.randomseed(seed) end
   local o = {}
@@ -1575,6 +1618,27 @@ function IM.GetPropertyChangedSignal(self, name) return getsig(rawget(self, '__r
 function IM.GetAttribute(self, n) return call('attr', {ref = rawget(self, '__ref'), n = n}) end
 function IM.SetAttribute(self, n, v) call('attr', {ref = rawget(self, '__ref'), n = n, set = true, v = v}) end
 function IM.GetAttributes(self) return call('attr', {ref = rawget(self, '__ref'), all = true}) end
+-- ---------- animation containers ----------
+local function childrenOfClass(self, cls)
+  local r = {}
+  for _, c in ipairs(self:GetChildren()) do if c:IsA(cls) then r[#r + 1] = c end end
+  return r
+end
+function IM.GetKeyframes(self) return childrenOfClass(self, 'Keyframe') end
+function IM.GetPoses(self) return childrenOfClass(self, 'Pose') end
+IM.GetSubPoses = IM.GetPoses
+local function addChild(self, child) child.Parent = self end
+local function removeChild(self, child) child.Parent = nil end
+IM.AddKeyframe, IM.AddPose, IM.AddSubPose, IM.AddMarker = addChild, addChild, addChild, addChild
+IM.RemoveKeyframe, IM.RemovePose, IM.RemoveSubPose, IM.RemoveMarker = removeChild, removeChild, removeChild, removeChild
+function IM.GetMarkers(self) return childrenOfClass(self, 'KeyframeMarker') end
+
+local closers = {}
+function IM.BindToClose(self, fn) closers[rawget(self, '__ref')] = fn end
+function __close_widget(ref)
+  if closers[ref] then spawnco(closers[ref]) else wrap(ref).Enabled = false end
+end
+
 local services = {}
 local function getService(self, name, strict)
   if services[name] then return services[name] end
@@ -1893,6 +1957,85 @@ services.CollectionService = {
   GetTagged = function(_, tag) local r = {} for i in pairs(tags[tag] or {}) do r[#r + 1] = i end return r end,
   GetTags = function(_, inst) local r = {} for t, set in pairs(tags) do if set[inst] then r[#r + 1] = t end end return r end,
 }
+do      -- TweenService
+  local ease = {}
+  ease.Linear = function(t) return t end
+  ease.Sine = function(t) return 1 - math.cos(t * math.pi / 2) end
+  ease.Quad = function(t) return t ^ 2 end
+  ease.Cubic = function(t) return t ^ 3 end
+  ease.Quart = function(t) return t ^ 4 end
+  ease.Quint = function(t) return t ^ 5 end
+  ease.Exponential = function(t) return t == 0 and 0 or 2 ^ (10 * (t - 1)) end
+  ease.Circular = function(t) return 1 - math.sqrt(1 - t * t) end
+  ease.Back = function(t) return t * t * (2.70158 * t - 1.70158) end
+  ease.Elastic = function(t) if t == 0 or t == 1 then return t end return -(2 ^ (10 * (t - 1))) * math.sin((t - 1.075) * 2 * math.pi / 0.3) end
+  local function bounceOut(t)
+    if t < 1 / 2.75 then return 7.5625 * t * t
+    elseif t < 2 / 2.75 then t = t - 1.5 / 2.75 return 7.5625 * t * t + 0.75
+    elseif t < 2.5 / 2.75 then t = t - 2.25 / 2.75 return 7.5625 * t * t + 0.9375 end
+    t = t - 2.625 / 2.75 return 7.5625 * t * t + 0.984375
+  end
+  ease.Bounce = function(t) return 1 - bounceOut(1 - t) end
+  local function value(alpha, style, dir)
+    local f = ease[style and style.Name or 'Quad'] or ease.Quad
+    local d = dir and dir.Name or 'Out'
+    alpha = math.max(0, math.min(1, alpha))
+    if d == 'In' then return f(alpha)
+    elseif d == 'Out' then return 1 - f(1 - alpha)
+    elseif alpha < 0.5 then return f(alpha * 2) / 2 end
+    return 1 - f(2 - alpha * 2) / 2
+  end
+  local function mix(a, b, t)
+    local ty = typeof(a)
+    if ty == 'number' then return a + (b - a) * t
+    elseif ty == 'boolean' then if t < 1 then return a end return b
+    elseif ty == 'CFrame' then return a:Lerp(b, t)
+    elseif ty == 'Color3' then return Color3.new(mix(a.R, b.R, t), mix(a.G, b.G, t), mix(a.B, b.B, t))
+    elseif ty == 'UDim' then return UDim.new(mix(a.Scale, b.Scale, t), mix(a.Offset, b.Offset, t))
+    elseif ty == 'UDim2' then
+      return UDim2.new(mix(a.X.Scale, b.X.Scale, t), mix(a.X.Offset, b.X.Offset, t), mix(a.Y.Scale, b.Y.Scale, t), mix(a.Y.Offset, b.Y.Offset, t))
+    end
+    return a + (b - a) * t
+  end
+  local TweenService = {GetValue = function(_, alpha, style, dir) return value(alpha, style, dir) end}
+  function TweenService:Create(inst, info, goal)
+    local tween = {Instance = inst, TweenInfo = info, Completed = Signal(), PlaybackState = Enum.PlaybackState.Begin}
+    local run, elapsed, start = 0, 0, nil
+    local function finish(state) tween.PlaybackState = state tween.Completed:Fire(state) end
+    function tween:Play()
+      if self.PlaybackState ~= Enum.PlaybackState.Paused then
+        start, elapsed = {}, 0
+        for k in pairs(goal) do start[k] = inst[k] end
+      end
+      run = run + 1
+      local mine = run
+      self.PlaybackState = Enum.PlaybackState.Playing
+      spawnco(function()
+        local one = info.Time * (info.Reverses and 2 or 1) + info.DelayTime
+        local total = info.RepeatCount < 0 and math.huge or one * (info.RepeatCount + 1)
+        while elapsed < total do
+          task.wait(0.03)
+          if mine ~= run then return end
+          elapsed = math.min(total, elapsed + 0.03)
+          local t = one > 0 and elapsed % one or 0
+          if t == 0 and elapsed > 0 then t = one end
+          t = t - info.DelayTime
+          if t >= 0 then
+            local a = info.Time > 0 and t / info.Time or 1
+            if a > 1 then a = info.Reverses and 2 - a or 1 end
+            a = value(a, info.EasingStyle, info.EasingDirection)
+            for k, v in pairs(goal) do inst[k] = mix(start[k], v, a) end
+          end
+        end
+        finish(Enum.PlaybackState.Completed)
+      end)
+    end
+    function tween:Pause() if self.PlaybackState == Enum.PlaybackState.Playing then run = run + 1 self.PlaybackState = Enum.PlaybackState.Paused end end
+    function tween:Cancel() run = run + 1 finish(Enum.PlaybackState.Cancelled) end
+    return tween
+  end
+  services.TweenService = TweenService
+end
 local function noHttp() error('HttpService requests are not supported in RbxStudio plugins', 2) end
 services.HttpService = {
   JSONEncode = function(_, v) local o = {} encode(v, o) return table.concat(o) end,
