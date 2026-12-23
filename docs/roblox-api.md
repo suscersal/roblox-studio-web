@@ -3,7 +3,7 @@
 > Generated from the curated catalogue in `tools/dump_roblox_api.py`. Do not edit by hand: edit the generator and re-run it.
 > Machine-readable copy: `docs/roblox-api.json`. Local Flask routes: [`api-dump.md`](api-dump.md).
 
-- Catalogue groups: **8**, external endpoints: **58**
+- Catalogue groups: **8**, external endpoints: **59**
 - Application base URL in local docs: `http://127.0.0.1:47182`
 - Scope: HTTP calls made by this repository at runtime, in frontend JS, standalone helper scripts, Android sources, maintenance scripts and CI. Native Roblox Studio executable strings are kept in a separate section at the end and are not counted as repository calls.
 - URLs are templates: `{...}` marks path/query placeholders, `[&...]` optional parameters. Credentials are sent only to the stated host; responses are JSON unless Content-Type says otherwise.
@@ -60,13 +60,134 @@ The assistant base URL is configurable; the frontend offers these presets (`assi
 |---|---:|
 | Publishing & place versions | 5 |
 | Account & session | 4 |
-| Assets, thumbnails & avatars | 9 |
+| Assets, thumbnails & avatars | 10 |
 | Experiences & development | 8 |
 | Open Cloud: Toolbox & experience settings | 5 |
 | Assistant (OpenAI-compatible provider) | 2 |
 | GitHub API, raw files & releases | 10 |
 | Web pages, DNS-over-HTTPS, frontend libraries & build downloads | 15 |
 | Native Studio exe strings (separate) | 98 listed strings |
+
+## Workflows — local route ↔ external endpoint
+
+Each workflow maps a local Flask route to the external endpoint IDs it calls. Workflow endpoints are the same curated endpoints listed in the groups above; they are not counted twice.
+
+### publish-save — Publish / Save a place to Roblox
+
+Upload the current scene (.rbxl) as a Published version or Saved cloud version, with Open Cloud API key first and the legacy Studio cookie session as fallback.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `POST /api/publish (api_publish)` | `opencloud-publish-place` | Key path: POST universes/v1/{universeId}/places/{placeId}/versions?versionType=Published|Saved; HTTP 200 only, body not parsed. |
+| `POST /api/publish cookie fallback (api_publish / _cookie_publish_place)` | `place-universe-resolve`, `cookie-asset-get`, `cookie-publish-patch`, `cookie-operation-poll` | Universe ID resolved if omitted; Saved does a pre-check GET assets/user-auth/v1/assets/{placeId}; multipart PATCH returns operationId; polled every 2 s up to 180 s. |
+
+### open-place — Open a Roblox place / experience
+
+Download place bytes by assetId or universe, with Open Cloud first (key) then the account cookie fallback.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `POST /api/open/place (api_open_place)` | `place-universe-resolve`, `assetdelivery-cookie`, `opencloud-asset-delivery-meta`, `opencloud-signed-cdn` | Resolves universeId for recents; cookie AssetDelivery tried first when signed in, key path second; otherwise key first, cookie fallback. |
+
+### asset-proxy-export-rbxm-mesh — Asset proxy, export and rbxm-mesh download
+
+Serve arbitrary asset bytes (/api/asset-proxy), .rbxm export (/api/asset-export) and mesh rbxm (/api/asset-rbxm-mesh) via Open Cloud asset-delivery metadata → signed CDN, cookie AssetDelivery fallback, thumbnail image for thumb=1.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `GET /api/asset-proxy?id (api_asset_proxy)` | `opencloud-asset-delivery-meta`, `opencloud-signed-cdn`, `assetdelivery-cookie`, `thumbnails-assets`, `rbxcdn-thumbnail-image` | Key path first; XML wrappers (Shirt/Pants/Texture/Decal) followed up to 2 levels; thumb=1 falls back to thumbnails-assets then rbxcdn image. |
+| `POST /api/asset-export (api_asset_export)` | `opencloud-asset-delivery-meta`, `opencloud-signed-cdn`, `assetdelivery-cookie` | Calls api_asset_proxy internally via test_request_context. |
+| `GET /api/asset-rbxm-mesh?id (api_asset_rbxm_mesh)` | `opencloud-asset-delivery-meta`, `opencloud-signed-cdn`, `assetdelivery-cookie` | Calls api_asset_proxy internally via test_request_context. |
+
+### thumbnails-doh — Thumbnails and DNS-over-HTTPS fallback
+
+Resolve thumbnail metadata (assets, user avatars, game icons), fetch the image from rbxcdn, and fall back to DoH (Cloudflare → Google IP → dns.google) when the direct CDN fetch fails.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `GET /api/roblox/thumb (api_roblox_thumb)` | `thumbnails-assets`, `thumbnails-user-avatar`, `thumbnails-games-icons`, `rbxcdn-thumbnail-image`, `doh-cloudflare`, `doh-google-ip`, `doh-google-dns` | Public Roblox thumbnails API; image fetched via _rbx_get_bytes with Referer https://www.roblox.com/ and Accept image/*, only https + *.rbxcdn2.com allowed. |
+| `GET /api/user-thumb (api_user_thumb)` | `thumbnails-user-avatar`, `rbxcdn-thumbnail-image` | 302 redirects to /api/roblox/thumb?u=<imageUrl> instead of exposing the CDN directly. |
+| `GET /api/toolbox/thumb/ (api_toolbox_thumb)` | `thumbnails-assets`, `rbxcdn-thumbnail-image` | size=150x150; SVG placeholder on failure. |
+
+### toolbox-creator-store — Toolbox / Creator Store
+
+Search and insert Creator Store assets; Open Cloud API key first, cookie fallback; insert requires the asset to start with <roblox!.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `GET /api/cloud/toolbox/search (api_cloud_toolbox_search)` | `toolbox-assets-search` | via=api-key|cookie in the local response. |
+| `GET /api/cloud/toolbox/asset/<id> (api_cloud_toolbox_asset)` | `toolbox-asset-details` | Passes Roblox JSON through verbatim. |
+| `POST /api/cloud/toolbox/insert (api_cloud_toolbox_insert)` | `opencloud-asset-delivery-meta`, `opencloud-signed-cdn`, `assetdelivery-cookie` | First attempt key AssetDelivery metadata → signed CDN; cookie fallback; requires <roblox! prefix. |
+
+### experience-settings-restart — Experience settings and restart
+
+Read/update experience name, description, visibility and device flags; restart servers (API key only).
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `GET /api/cloud/universe/<id> (api_cloud_universe)` | `cloud-v2-universe-get`, `develop-universe-configuration-get` | Key first (cloud/v2), cookie develop configuration fallback. |
+| `PATCH /api/cloud/universe/<id> (api_cloud_universe)` | `cloud-v2-universe-patch`, `develop-universe-configuration-patch`, `develop-universe-activate`, `develop-universe-deactivate` | Cookie fallback maps supported fields; unsupported fields reported in skipped[]. |
+| `POST /api/cloud/universe/<id>/restart (api_cloud_universe_restart)` | `cloud-v2-universe-restart` | API key only; local 400 when no key. |
+
+### account-experiences-studio-games — Account, experiences & studio games
+
+Signed-in account identity, user/group experiences and places, place list inside an experience, and studio games by group.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `GET /api/roblox/me (api_roblox_me)` | `users-authenticated` | Missing/invalid cookie becomes loggedIn:false rather than an error. |
+| `GET /api/roblox/experiences (api_roblox_experiences)` | `develop-user-universes`, `groups-user-roles`, `develop-group-universes`, `thumbnails-games-icons` | Up to 30 groups in parallel (6 workers), up to 3 pages each; icons fetched in chunks of 50. |
+| `GET /api/roblox/experience/places (api_roblox_experience_places)` | `develop-universes-places` | Lists places inside a universe; marks the root place. |
+| `GET /api/roblox/userid (api_roblox_userid)` | `usernames-lookup` | Frontend fetchUserIdByUsername for the avatar-by-username dialog. |
+| `GET /api/studio/games (api_studio_games)` | `games-group-games`, `raw-github-studio-games` | GroupId from studio_games.json or remote raw GitHub config; auto mode lists group universes instead. |
+| `POST /api/roblox/cookie (api_roblox_cookie_save)` | `users-authenticated`, `auth-logout-csrf` | Verifies the pasted .ROBLOSECURITY; CSRF token obtained via the logout challenge for subsequent cookie writes. |
+
+### plugins — Plugins (.lua/.luau/.rbxm, in-browser fengari)
+
+All /api/plugins* routes are local (file storage + parse_rbxl). The browser runtime executes plugins in fengari with no network — HttpService is explicitly unsupported. Only install_asset reaches Roblox for the asset bytes.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `GET/POST/DELETE /api/plugins*` |  | plugins.js runs each plugin in its own fengari state; services.HttpService.GetAsync/PostAsync/RequestAsync throw; no HTTP calls from plugins.js. |
+| `POST /api/plugins/install_asset (api_plugins_install_asset)` | `opencloud-asset-delivery-meta`, `opencloud-signed-cdn`, `assetdelivery-cookie` | Falls back to cookie AssetDelivery after the key path; requires <roblox! asset content. |
+
+### ai-assistant — AI assistant (OpenAI-compatible provider)
+
+Server-side proxy for configurable OpenAI-compatible base URL; frontend presets OpenRouter, Groq, Mistral, local Ollama and Polza.ai. Only localhost by default (RSW_ASSISTANT_ALLOW_REMOTE=1 overrides).
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `GET/POST /api/assistant/config (assistant_config)` |  | Stores base_url/api_key/model locally; returns only has_key boolean. |
+| `GET /api/assistant/models (assistant_models)` | `assistant-models` | {base_url}/models; reads first 500 model ids and context windows. |
+| `POST /api/assistant/chat (assistant_chat)` | `assistant-chat-completions` | {base_url}/chat/completions streaming SSE; retries body variants on 400/404/422; max_tokens computed from model window. |
+
+### avatars-3d — 3D avatars (avatar-3d / play-avatar)
+
+Asynchronously request a 3D avatar bundle, fetch its manifest, and download OBJ/MTL/texture parts from Roblox CDN nodes.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `GET /api/roblox/avatar3d/status (api_roblox_avatar3d_status)` | `thumbnails-avatar3d` | Polls until state=Completed; cookie required in app.py path. |
+| `GET /api/roblox/avatar3d/fetch, /api/roblox/play-avatar` | `avatar-bundle-json`, `rbxcdn-node-download` | Bundle JSON (obj/mtl/textures) from the avatar-3d imageUrl; parts downloaded from t0..t7.rbxcdn.com (8 s per node). Standalone roblox_avatar_download.py mirrors this flow. |
+
+### collab-git — Collaboration via Git (GitHub API)
+
+Sync place edits between clients through a private GitHub repository using the Contents API.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `collab setup/sync (_cg_*)` | `github-repo-get`, `github-contents-get`, `github-contents-put` | Fine-grained PAT; repo metadata, meta.json/base.rbxl, ops/<slug>.jsonl; PUT retries with fetched sha on 409/422 lost-sha conflicts. |
+
+### ota-releases-vendor-ci — OTA, releases, vendor fallbacks & CI downloads
+
+Update checks, hot-patch manifests, vendor JS auto-download, and CI-only Gradle/Android SDK/CI downloads.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `script.js _maybeShowUpdatePrompt / OtaUpdater` | `github-releases-list`, `github-release-version-json`, `github-release-asset-download` | Web: per_page=30 stable releases; Android OTA: per_page=10, version.json + verified sha256 staging. |
+| `.github/scripts/cleanup-releases.py` | `github-release-delete`, `github-tag-ref-delete` | --apply only; dry run by default. |
+| `vendor auto-download (_download_vendor_file)` | `raw-github-vendor`, `cdnjs-three`, `jsdelivr-mtlloader`, `jsdelivr-objloader`, `cdnjs-cannon`, `jsdelivr-fengari`, `gstatic-draco-decoder` | Server downloads missing vendor .js files; frontend CDN/script-tag fallbacks. |
+| `Android Gradle build (CI)` | `google-android-cmdline-tools`, `google-maven`, `maven-central`, `chaquo-maven` | Build-time only; not a runtime API call in app.py. |
 
 ## 1. Publishing & place versions
 
@@ -237,7 +358,7 @@ Place upload, Studio-session Publish/Save and place→universe resolution. See a
 - **Method:** `GET`
 - **URL template:** `https://apis.roblox.com/universes/v1/places/{placeId}/universe`
 - **Auth:** none — Public endpoint; _rbx_get_json still forwards the session cookie if one is saved.
-- **Callers:** `app.py:_resolve_place_universe (cookie publish headers / open place recents)`, `app.py:api_open_place (POST /api/open/place)`
+- **Callers:** `app.py:_resolve_place_universe (cookie publish headers / open place recents)`, `app.py:api_publish (POST /api/publish, cookie fallback when universe_id omitted)`, `app.py:api_open_place (POST /api/open/place)`
 - **Timeout:** 20 s
 - **Observed / handled HTTP statuses:** `200`, `400`, `404`, `429`, `500`
 - **Request body kind:** `none`
@@ -362,7 +483,7 @@ Asset/place bytes from Roblox CDNs, thumbnail metadata and 3D avatar bundles.
 - **Method:** `GET`
 - **URL template:** `https://assetdelivery.roblox.com/v1/asset/?id={assetId}[&version={version}]`
 - **Auth:** cookie (`Cookie: .ROBLOSECURITY`) optional — Sends .ROBLOSECURITY when saved (_roblox_headers); otherwise anonymous, which Roblox rejects with 401 since April 2025.
-- **Callers:** `app.py:_rbx_get_place_bytes_cookie`, `app.py:_rbx_get_place_bytes (opening places)`, `app.py:api_asset_proxy (fallback after key path)`, `app.py:api_cloud_toolbox_insert (fallback after key path)`, `app.py:api_open_place (POST /api/open/place)`
+- **Callers:** `app.py:_rbx_get_place_bytes_cookie`, `app.py:_rbx_get_place_bytes (opening places)`, `app.py:api_asset_proxy (fallback after key path)`, `app.py:api_cloud_toolbox_insert (POST /api/cloud/toolbox/insert fallback after key path)`, `app.py:api_plugins_install_asset (POST /api/plugins/install_asset fallback after key path)`, `app.py:api_open_place (POST /api/open/place)`, `app.py:api_asset_export (via internal /api/asset-proxy call)`, `app.py:api_asset_rbxm_mesh (via internal /api/asset-proxy call)`
 - **Timeout:** 120 s
 - **Observed / handled HTTP statuses:** `200`, `301`, `302`, `401`, `403`, `404`, `429`, `500`, `502`
 - **Request headers:**
@@ -390,7 +511,7 @@ Asset/place bytes from Roblox CDNs, thumbnail metadata and 3D avatar bundles.
 - **Method:** `GET`
 - **URL template:** `https://apis.roblox.com/asset-delivery-api/v1/assetId/{assetId}[/version/{version}]`
 - **Auth:** API key (`x-api-key`) — Open Cloud API key; permission legacy-asset:manage is required for asset bytes. Key is required for this path.
-- **Callers:** `app.py:_rbx_get_place_bytes_key`, `app.py:_rbx_get_bytes_opencloud`, `app.py:api_asset_proxy (first attempt)`, `app.py:api_cloud_toolbox_insert (first attempt)`, `app.py:api_roblox_api_key_validate (POST /api/roblox/api-key/validate)`
+- **Callers:** `app.py:_rbx_get_place_bytes_key`, `app.py:_rbx_get_bytes_opencloud`, `app.py:api_asset_proxy (first attempt)`, `app.py:api_asset_export (via internal /api/asset-proxy call)`, `app.py:api_asset_rbxm_mesh (via internal /api/asset-proxy call)`, `app.py:api_cloud_toolbox_insert (POST /api/cloud/toolbox/insert first attempt)`, `app.py:api_plugins_install_asset (POST /api/plugins/install_asset first attempt)`, `app.py:api_roblox_api_key_validate (POST /api/roblox/api-key/validate)`
 - **Timeout:** 30 s
 - **Observed / handled HTTP statuses:** `200`, `400`, `401`, `403`, `404`, `429`, `500`, `502`
 - **Request headers:**
@@ -414,7 +535,7 @@ Asset/place bytes from Roblox CDNs, thumbnail metadata and 3D avatar bundles.
 - **Method:** `GET`
 - **URL template:** `{location returned by asset-delivery-api metadata}`
 - **Auth:** none — Signed URL contains its own query signature; no x-api-key or cookie is sent.
-- **Callers:** `app.py:_rbx_get_place_bytes_key`, `app.py:_rbx_get_bytes_opencloud`, `app.py:api_asset_proxy`, `app.py:api_cloud_toolbox_insert`
+- **Callers:** `app.py:_rbx_get_place_bytes_key`, `app.py:_rbx_get_bytes_opencloud`, `app.py:api_asset_proxy`, `app.py:api_asset_export (via internal /api/asset-proxy call)`, `app.py:api_asset_rbxm_mesh (via internal /api/asset-proxy call)`, `app.py:api_cloud_toolbox_insert (POST /api/cloud/toolbox/insert)`, `app.py:api_plugins_install_asset (POST /api/plugins/install_asset)`
 - **Timeout:** 120 s
 - **Observed / handled HTTP statuses:** `200`, `206`, `403`, `404`, `500`
 - **Request headers:**
@@ -535,7 +656,7 @@ Asset/place bytes from Roblox CDNs, thumbnail metadata and 3D avatar bundles.
 - **Method:** `GET`
 - **URL template:** `https://thumbnails.roblox.com/v1/users/avatar-3d?userId={userId}`
 - **Auth:** cookie (`Cookie: .ROBLOSECURITY`) — App requires saved cookie before polling this endpoint (/api/roblox/avatar3d/status checks login).
-- **Callers:** `app.py:api_roblox_avatar3d_status (GET /api/roblox/avatar3d/status)`, `app.py:api_roblox_avatar3d_fetch / api_roblox_play_avatar (bundle URL flow)`, `roblox_avatar_download.py:fetch_avatar_bundle`
+- **Callers:** `app.py:api_roblox_avatar3d_status (GET /api/roblox/avatar3d/status)`, `roblox_avatar_download.py:fetch_avatar_bundle`
 - **Timeout:** 20 s
 - **Observed / handled HTTP statuses:** `200`, `400`, `401`, `403`, `404`, `429`, `500`
 - **Request headers:**
@@ -585,6 +706,31 @@ Asset/place bytes from Roblox CDNs, thumbnail metadata and 3D avatar bundles.
 - **Fallbacks:** none
 - **Notes:**
   - Only same-origin signed URLs returned by Roblox are usable; /api/roblox/avatar3d/fetch verifies https:// prefix.
+
+### 3.10. `rbxcdn-thumbnail-image` — Thumbnail image from rbxcdn CDN
+
+- **Method:** `GET`
+- **URL template:** `{imageUrl returned by thumbnails-assets / thumbnails-user-avatar / thumbnails-games-icons / rbxcdn CDN}`
+- **Auth:** none — No cookie or key attached by app itself; a cookie may ride along only when _rbx_get_bytes is called from api_asset_proxy / api_toolbox_thumb.
+- **Callers:** `app.py:api_roblox_thumb`, `app.py:api_user_thumb (302 to /api/roblox/thumb?u=...)`, `app.py:api_asset_proxy (thumb=1 fallback)`, `app.py:api_toolbox_thumb`
+- **Timeout:** 10 s
+- **Observed / handled HTTP statuses:** `200`, `301`, `302`, `403`, `404`, `429`, `500`
+- **Request headers:**
+  - `Referer` — string (optional; https://www.roblox.com/)
+  - `Accept` — string (optional; image/*)
+- **Request body kind:** `none`
+- **Response schema:** `any`; Content-Type `image/*`
+- **Response note:** Thumbnail image bytes (PNG/JPEG/etc. as returned by rbxcdn).
+- **Response handling:** imageUrl comes from a thumbnails API response; the app then fetches the image bytes. If direct fetch fails, _fetch_via_doh (DoH) is retried once.
+- **Used response fields:** `binary image bytes`
+- **Fallbacks:**
+  - `doh-cloudflare` — Direct rbxcdn fetch fails; Cloudflare DoH first, then Google IP DoH, then dns.google DoH.
+- **Notes:**
+  - SSRF guard: only https:// URLs on *.rbxcdn.com are allowed.
+  - Caches: _THUMB_CACHE (400 entries, Cache-Control 86400), _ASSET_THUMB_CACHE (300), _TB_THUMB_CACHE (400).
+  - _THUMB_FAIL marks a failed thumbnail for 30 s so repeated failures are cheap.
+  - Retry up to 3 times; DoH timeout 15 s; direct fetch timeout 10 s.
+  - No dedicated ep(...) record existed before; added because loading the thumbnail image itself is an external HTTP call the repository makes.
 
 ## 4. Experiences & development
 
@@ -1669,3 +1815,35 @@ Non-API HTTP calls made by the Android WebView, browser fallbacks, DoH anti-DNS-
 - `pageToken={}`
 - `GET /v2/universes/canUserPublish response: data -> UniverseId, CanPublish`
 - `/universes/v1/places/{placeId}/publish-status response: hasPublishedVersion`
+
+## Material Generator (reference only — not implemented; not repository calls)
+
+> **Not implemented in roblox-studio-web and not called by it.** Listed only as reference documentation because the Roblox Open Cloud spec exposes these Generative AI endpoints. Not counted in the endpoint/group totals.
+
+- Service: Roblox Open Cloud Material Generation (Generative AI)
+- Server: https://apis.roblox.com
+- Security: roblox-legacy-cookie (.ROBLOSECURITY), roblox-api-key (x-api-key)
+- Tags: Generative AI
+- Stability: {"x-roblox-stability": "EXPERIMENTAL", "x-roblox-engine-usability": "{apiKeyWithHttpService: false}", "firstPartyOAuthOnly": true}
+- Docs: https://create.roblox.com/docs/cloud/reference/features/generative-ai#MaterialGeneration_*
+
+Generative AI material-generation endpoints observed in the Roblox Open Cloud OpenAPI specification. roblox-studio-web does not implement a material generator and makes none of these calls. In the repository there is only an unused MaterialGenerator icon (icons.txt:252, content/studio_svg_textures/Shared/new_dict.txt:252) and Material/MaterialVariant rendering support (app.py:997-1126).
+
+| Endpoint | Method | Scope | Rate limit |
+|---|---|---|---|
+| `material-generation-generate-material-async` | `POST` | asset-generation:write | 60/min |
+| `material-generation-get-generated-material` | `POST` | asset-generation:read | 600/min |
+| `material-generation-upload-material-async` | `POST` | asset-generation:write | 60/min |
+| `material-generation-get-uploaded-material` | `POST` | asset-generation:read | 600/min |
+
+### Shared types
+
+- **GeneratedMaterial** — {colorMapUrl: string|null, normalMapUrl: string|null, metalnessMapUrl: string|null, roughnessMapUrl: string|null}
+- **TextToImagePublicError** — {errorCode: TextToImagePublicErrorCode, message: string|null}
+- **TextToImagePublicErrorCode** — `Unknown, GenerationNotEnabled, NotAuthenticated, BadRequestParamsOutOfRange, TextToImageService, TextFullyFiltered, ImageModeration, ImageFiltered, TextFilterFailed, InternalConfiguration, AccountingUserHasNoBudget, AccountingFailed, RefillFailed, MapGenerationFailed, UploadFailed, BadMimeType, OperationDoesNotExist, OperationNotComplete, QuotaExceeded`
+- **OperationStatus** — `Pending, Complete, Failed`
+
+### Notes
+
+- Not implemented in roblox-studio-web; not part of the 59 repository endpoints / 8 groups.
+- Roblox Studio (native) may call these; the repo only documents them as reference because the Open Cloud spec lists them under Generative AI.

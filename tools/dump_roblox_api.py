@@ -763,7 +763,6 @@ GROUPS.append(group(
             'https://thumbnails.roblox.com/v1/users/avatar-3d?userId={userId}',
             auth_cookie(note='App requires saved cookie before polling this endpoint (/api/roblox/avatar3d/status checks login).'),
             ['app.py:api_roblox_avatar3d_status (GET /api/roblox/avatar3d/status)',
-             'app.py:api_roblox_avatar3d_fetch / api_roblox_play_avatar (bundle URL flow)',
              'roblox_avatar_download.py:fetch_avatar_bundle'],
             headers={
                 'User-Agent': S(note='Desktop Chrome UA from ROBlox headers or standalone requests UA'),
@@ -818,6 +817,32 @@ GROUPS.append(group(
             timeout=20,
             statuses=[200, 403, 404, 500],
             notes=['Only same-origin signed URLs returned by Roblox are usable; /api/roblox/avatar3d/fetch verifies https:// prefix.'],
+        ),
+        ep(
+            'rbxcdn-thumbnail-image',
+            'Thumbnail image from rbxcdn CDN',
+            'GET',
+            '{imageUrl returned by thumbnails-assets / thumbnails-user-avatar / thumbnails-games-icons / rbxcdn CDN}',
+            auth_none(note='No cookie or key attached by app itself; a cookie may ride along only when _rbx_get_bytes is called from api_asset_proxy / api_toolbox_thumb.'),
+            ['app.py:api_roblox_thumb', 'app.py:api_user_thumb (302 to /api/roblox/thumb?u=...)', 'app.py:api_asset_proxy (thumb=1 fallback)', 'app.py:api_toolbox_thumb'],
+            headers={
+                'Referer': S(note='https://www.roblox.com/'),
+                'Accept': S(note='image/*'),
+            },
+            response=U(note='Thumbnail image bytes (PNG/JPEG/etc. as returned by rbxcdn).'),
+            content_type='image/*',
+            response_note='imageUrl comes from a thumbnails API response; the app then fetches the image bytes. If direct fetch fails, _fetch_via_doh (DoH) is retried once.',
+            used=['binary image bytes'],
+            fallbacks=[{'id': 'doh-cloudflare', 'when': 'Direct rbxcdn fetch fails; Cloudflare DoH first, then Google IP DoH, then dns.google DoH.'}],
+            timeout=10,
+            statuses=[200, 301, 302, 403, 404, 429, 500],
+            notes=[
+                'SSRF guard: only https:// URLs on *.rbxcdn.com are allowed.',
+                'Caches: _THUMB_CACHE (400 entries, Cache-Control 86400), _ASSET_THUMB_CACHE (300), _TB_THUMB_CACHE (400).',
+                '_THUMB_FAIL marks a failed thumbnail for 30 s so repeated failures are cheap.',
+                'Retry up to 3 times; DoH timeout 15 s; direct fetch timeout 10 s.',
+                'No dedicated ep(...) record existed before; added because loading the thumbnail image itself is an external HTTP call the repository makes.',
+            ],
         ),
     ],
 ))
@@ -1882,6 +1907,130 @@ GROUPS.append(group(
 ))
 
 # ---------------------------------------------------------------------------
+# Workflows — local Flask route <-> external endpoint mapping
+# ---------------------------------------------------------------------------
+
+WORKFLOWS = [
+    {
+        'id': 'publish-save',
+        'name': 'Publish / Save a place to Roblox',
+        'summary': 'Upload the current scene (.rbxl) as a Published version or Saved cloud version, with Open Cloud API key first and the legacy Studio cookie session as fallback.',
+        'steps': [
+            {'local_route': 'POST /api/publish (api_publish)', 'external': ['opencloud-publish-place'], 'note': 'Key path: POST universes/v1/{universeId}/places/{placeId}/versions?versionType=Published|Saved; HTTP 200 only, body not parsed.'},
+            {'local_route': 'POST /api/publish cookie fallback (api_publish / _cookie_publish_place)', 'external': ['place-universe-resolve', 'cookie-asset-get', 'cookie-publish-patch', 'cookie-operation-poll'], 'note': 'Universe ID resolved if omitted; Saved does a pre-check GET assets/user-auth/v1/assets/{placeId}; multipart PATCH returns operationId; polled every 2 s up to 180 s.'},
+        ],
+    },
+    {
+        'id': 'open-place',
+        'name': 'Open a Roblox place / experience',
+        'summary': 'Download place bytes by assetId or universe, with Open Cloud first (key) then the account cookie fallback.',
+        'steps': [
+            {'local_route': 'POST /api/open/place (api_open_place)', 'external': ['place-universe-resolve', 'assetdelivery-cookie', 'opencloud-asset-delivery-meta', 'opencloud-signed-cdn'], 'note': 'Resolves universeId for recents; cookie AssetDelivery tried first when signed in, key path second; otherwise key first, cookie fallback.'},
+        ],
+    },
+    {
+        'id': 'asset-proxy-export-rbxm-mesh',
+        'name': 'Asset proxy, export and rbxm-mesh download',
+        'summary': 'Serve arbitrary asset bytes (/api/asset-proxy), .rbxm export (/api/asset-export) and mesh rbxm (/api/asset-rbxm-mesh) via Open Cloud asset-delivery metadata → signed CDN, cookie AssetDelivery fallback, thumbnail image for thumb=1.',
+        'steps': [
+            {'local_route': 'GET /api/asset-proxy?id (api_asset_proxy)', 'external': ['opencloud-asset-delivery-meta', 'opencloud-signed-cdn', 'assetdelivery-cookie', 'thumbnails-assets', 'rbxcdn-thumbnail-image'], 'note': 'Key path first; XML wrappers (Shirt/Pants/Texture/Decal) followed up to 2 levels; thumb=1 falls back to thumbnails-assets then rbxcdn image.'},
+            {'local_route': 'POST /api/asset-export (api_asset_export)', 'external': ['opencloud-asset-delivery-meta', 'opencloud-signed-cdn', 'assetdelivery-cookie'], 'note': 'Calls api_asset_proxy internally via test_request_context.'},
+            {'local_route': 'GET /api/asset-rbxm-mesh?id (api_asset_rbxm_mesh)', 'external': ['opencloud-asset-delivery-meta', 'opencloud-signed-cdn', 'assetdelivery-cookie'], 'note': 'Calls api_asset_proxy internally via test_request_context.'},
+        ],
+    },
+    {
+        'id': 'thumbnails-doh',
+        'name': 'Thumbnails and DNS-over-HTTPS fallback',
+        'summary': 'Resolve thumbnail metadata (assets, user avatars, game icons), fetch the image from rbxcdn, and fall back to DoH (Cloudflare → Google IP → dns.google) when the direct CDN fetch fails.',
+        'steps': [
+            {'local_route': 'GET /api/roblox/thumb (api_roblox_thumb)', 'external': ['thumbnails-assets', 'thumbnails-user-avatar', 'thumbnails-games-icons', 'rbxcdn-thumbnail-image', 'doh-cloudflare', 'doh-google-ip', 'doh-google-dns'], 'note': 'Public Roblox thumbnails API; image fetched via _rbx_get_bytes with Referer https://www.roblox.com/ and Accept image/*, only https + *.rbxcdn2.com allowed.'},
+            {'local_route': 'GET /api/user-thumb (api_user_thumb)', 'external': ['thumbnails-user-avatar', 'rbxcdn-thumbnail-image'], 'note': '302 redirects to /api/roblox/thumb?u=<imageUrl> instead of exposing the CDN directly.'},
+            {'local_route': 'GET /api/toolbox/thumb/ (api_toolbox_thumb)', 'external': ['thumbnails-assets', 'rbxcdn-thumbnail-image'], 'note': 'size=150x150; SVG placeholder on failure.'},
+        ],
+    },
+    {
+        'id': 'toolbox-creator-store',
+        'name': 'Toolbox / Creator Store',
+        'summary': 'Search and insert Creator Store assets; Open Cloud API key first, cookie fallback; insert requires the asset to start with <roblox!.',
+        'steps': [
+            {'local_route': 'GET /api/cloud/toolbox/search (api_cloud_toolbox_search)', 'external': ['toolbox-assets-search'], 'note': 'via=api-key|cookie in the local response.'},
+            {'local_route': 'GET /api/cloud/toolbox/asset/<id> (api_cloud_toolbox_asset)', 'external': ['toolbox-asset-details'], 'note': 'Passes Roblox JSON through verbatim.'},
+            {'local_route': 'POST /api/cloud/toolbox/insert (api_cloud_toolbox_insert)', 'external': ['opencloud-asset-delivery-meta', 'opencloud-signed-cdn', 'assetdelivery-cookie'], 'note': 'First attempt key AssetDelivery metadata → signed CDN; cookie fallback; requires <roblox! prefix.'},
+        ],
+    },
+    {
+        'id': 'experience-settings-restart',
+        'name': 'Experience settings and restart',
+        'summary': 'Read/update experience name, description, visibility and device flags; restart servers (API key only).',
+        'steps': [
+            {'local_route': 'GET /api/cloud/universe/<id> (api_cloud_universe)', 'external': ['cloud-v2-universe-get', 'develop-universe-configuration-get'], 'note': 'Key first (cloud/v2), cookie develop configuration fallback.'},
+            {'local_route': 'PATCH /api/cloud/universe/<id> (api_cloud_universe)', 'external': ['cloud-v2-universe-patch', 'develop-universe-configuration-patch', 'develop-universe-activate', 'develop-universe-deactivate'], 'note': 'Cookie fallback maps supported fields; unsupported fields reported in skipped[].' },
+            {'local_route': 'POST /api/cloud/universe/<id>/restart (api_cloud_universe_restart)', 'external': ['cloud-v2-universe-restart'], 'note': 'API key only; local 400 when no key.'},
+        ],
+    },
+    {
+        'id': 'account-experiences-studio-games',
+        'name': 'Account, experiences & studio games',
+        'summary': 'Signed-in account identity, user/group experiences and places, place list inside an experience, and studio games by group.',
+        'steps': [
+            {'local_route': 'GET /api/roblox/me (api_roblox_me)', 'external': ['users-authenticated'], 'note': 'Missing/invalid cookie becomes loggedIn:false rather than an error.'},
+            {'local_route': 'GET /api/roblox/experiences (api_roblox_experiences)', 'external': ['develop-user-universes', 'groups-user-roles', 'develop-group-universes', 'thumbnails-games-icons'], 'note': 'Up to 30 groups in parallel (6 workers), up to 3 pages each; icons fetched in chunks of 50.'},
+            {'local_route': 'GET /api/roblox/experience/places (api_roblox_experience_places)', 'external': ['develop-universes-places'], 'note': 'Lists places inside a universe; marks the root place.'},
+            {'local_route': 'GET /api/roblox/userid (api_roblox_userid)', 'external': ['usernames-lookup'], 'note': 'Frontend fetchUserIdByUsername for the avatar-by-username dialog.'},
+            {'local_route': 'GET /api/studio/games (api_studio_games)', 'external': ['games-group-games', 'raw-github-studio-games'], 'note': 'GroupId from studio_games.json or remote raw GitHub config; auto mode lists group universes instead.'},
+            {'local_route': 'POST /api/roblox/cookie (api_roblox_cookie_save)', 'external': ['users-authenticated', 'auth-logout-csrf'], 'note': 'Verifies the pasted .ROBLOSECURITY; CSRF token obtained via the logout challenge for subsequent cookie writes.'},
+        ],
+    },
+    {
+        'id': 'plugins',
+        'name': 'Plugins (.lua/.luau/.rbxm, in-browser fengari)',
+        'summary': 'All /api/plugins* routes are local (file storage + parse_rbxl). The browser runtime executes plugins in fengari with no network — HttpService is explicitly unsupported. Only install_asset reaches Roblox for the asset bytes.',
+        'steps': [
+            {'local_route': 'GET/POST/DELETE /api/plugins*', 'external': [], 'note': 'plugins.js runs each plugin in its own fengari state; services.HttpService.GetAsync/PostAsync/RequestAsync throw; no HTTP calls from plugins.js.'},
+            {'local_route': 'POST /api/plugins/install_asset (api_plugins_install_asset)', 'external': ['opencloud-asset-delivery-meta', 'opencloud-signed-cdn', 'assetdelivery-cookie'], 'note': 'Falls back to cookie AssetDelivery after the key path; requires <roblox! asset content.'},
+        ],
+    },
+    {
+        'id': 'ai-assistant',
+        'name': 'AI assistant (OpenAI-compatible provider)',
+        'summary': 'Server-side proxy for configurable OpenAI-compatible base URL; frontend presets OpenRouter, Groq, Mistral, local Ollama and Polza.ai. Only localhost by default (RSW_ASSISTANT_ALLOW_REMOTE=1 overrides).',
+        'steps': [
+            {'local_route': 'GET/POST /api/assistant/config (assistant_config)', 'external': [], 'note': 'Stores base_url/api_key/model locally; returns only has_key boolean.'},
+            {'local_route': 'GET /api/assistant/models (assistant_models)', 'external': ['assistant-models'], 'note': '{base_url}/models; reads first 500 model ids and context windows.'},
+            {'local_route': 'POST /api/assistant/chat (assistant_chat)', 'external': ['assistant-chat-completions'], 'note': '{base_url}/chat/completions streaming SSE; retries body variants on 400/404/422; max_tokens computed from model window.'},
+        ],
+    },
+    {
+        'id': 'avatars-3d',
+        'name': '3D avatars (avatar-3d / play-avatar)',
+        'summary': 'Asynchronously request a 3D avatar bundle, fetch its manifest, and download OBJ/MTL/texture parts from Roblox CDN nodes.',
+        'steps': [
+            {'local_route': 'GET /api/roblox/avatar3d/status (api_roblox_avatar3d_status)', 'external': ['thumbnails-avatar3d'], 'note': 'Polls until state=Completed; cookie required in app.py path.'},
+            {'local_route': 'GET /api/roblox/avatar3d/fetch, /api/roblox/play-avatar', 'external': ['avatar-bundle-json', 'rbxcdn-node-download'], 'note': 'Bundle JSON (obj/mtl/textures) from the avatar-3d imageUrl; parts downloaded from t0..t7.rbxcdn.com (8 s per node). Standalone roblox_avatar_download.py mirrors this flow.'},
+        ],
+    },
+    {
+        'id': 'collab-git',
+        'name': 'Collaboration via Git (GitHub API)',
+        'summary': 'Sync place edits between clients through a private GitHub repository using the Contents API.',
+        'steps': [
+            {'local_route': 'collab setup/sync (_cg_*)', 'external': ['github-repo-get', 'github-contents-get', 'github-contents-put'], 'note': 'Fine-grained PAT; repo metadata, meta.json/base.rbxl, ops/<slug>.jsonl; PUT retries with fetched sha on 409/422 lost-sha conflicts.'},
+        ],
+    },
+    {
+        'id': 'ota-releases-vendor-ci',
+        'name': 'OTA, releases, vendor fallbacks & CI downloads',
+        'summary': 'Update checks, hot-patch manifests, vendor JS auto-download, and CI-only Gradle/Android SDK/CI downloads.',
+        'steps': [
+            {'local_route': 'script.js _maybeShowUpdatePrompt / OtaUpdater', 'external': ['github-releases-list', 'github-release-version-json', 'github-release-asset-download'], 'note': 'Web: per_page=30 stable releases; Android OTA: per_page=10, version.json + verified sha256 staging.'},
+            {'local_route': '.github/scripts/cleanup-releases.py', 'external': ['github-release-delete', 'github-tag-ref-delete'], 'note': '--apply only; dry run by default.'},
+            {'local_route': 'vendor auto-download (_download_vendor_file)', 'external': ['raw-github-vendor', 'cdnjs-three', 'jsdelivr-mtlloader', 'jsdelivr-objloader', 'cdnjs-cannon', 'jsdelivr-fengari', 'gstatic-draco-decoder'], 'note': 'Server downloads missing vendor .js files; frontend CDN/script-tag fallbacks.'},
+            {'local_route': 'Android Gradle build (CI)', 'external': ['google-android-cmdline-tools', 'google-maven', 'maven-central', 'chaquo-maven'], 'note': 'Build-time only; not a runtime API call in app.py.'},
+        ],
+    },
+]
+
+# ---------------------------------------------------------------------------
 # Native Studio executable strings — separate from calls made by this repo
 # ---------------------------------------------------------------------------
 
@@ -2020,6 +2169,96 @@ NATIVE_STUDIO = {
                 '/universes/v1/places/{placeId}/publish-status response: hasPublishedVersion',
             ],
         },
+    ],
+}
+
+# ---------------------------------------------------------------------------
+# Material Generator reference — Roblox Open Cloud Generative AI API.
+# NOT implemented in this repository and NOT called by it. Listed here only
+# as reference documentation; not counted in endpoints/groups.
+# ---------------------------------------------------------------------------
+
+MATERIAL_GENERATOR_REFERENCE = {
+    'kind': 'reference-uncalled',
+    'implemented': False,
+    'service': 'Roblox Open Cloud Material Generation (Generative AI)',
+    'server': 'https://apis.roblox.com',
+    'security': ['roblox-legacy-cookie (.ROBLOSECURITY)', 'roblox-api-key (x-api-key)'],
+    'tags': ['Generative AI'],
+    'stability': {
+        'x-roblox-stability': 'EXPERIMENTAL',
+        'x-roblox-engine-usability': '{apiKeyWithHttpService: false}',
+        'firstPartyOAuthOnly': True,
+    },
+    'docs': 'https://create.roblox.com/docs/cloud/reference/features/generative-ai#MaterialGeneration_*',
+    'summary': 'Generative AI material-generation endpoints observed in the Roblox Open Cloud OpenAPI specification. roblox-studio-web does not implement a material generator and makes none of these calls. In the repository there is only an unused MaterialGenerator icon (icons.txt:252, content/studio_svg_textures/Shared/new_dict.txt:252) and Material/MaterialVariant rendering support (app.py:997-1126).',
+    'endpoints': [
+        {
+            'id': 'material-generation-generate-material-async',
+            'name': 'Generate material async',
+            'method': 'POST',
+            'url': 'https://apis.roblox.com/material-generation/v2/generate-material-async',
+            'auth': {'type': 'any', 'ways': [{'type': 'cookie', 'cookie': '.ROBLOSECURITY'}, {'type': 'api-key', 'header': 'x-api-key'}]},
+            'scope': 'asset-generation:write',
+            'rate_limit': '60/min',
+            'body': {
+                'operationId': 'uuid (returned in response)',
+                'textPrompt': 'string|null',
+                'samples': 'int32|null',
+            },
+            'response': {'operationId': 'uuid', 'error': 'TextToImagePublicError|null', 'filteredText': 'string|null'},
+            'statuses': [200, 400, 401, 403, 429, 500, 503],
+            'notes': ['Starts material generation; returns an operationId to poll.'],
+        },
+        {
+            'id': 'material-generation-get-generated-material',
+            'name': 'Get generated material',
+            'method': 'POST',
+            'url': 'https://apis.roblox.com/material-generation/v2/get-generated-material',
+            'auth': {'type': 'any', 'ways': [{'type': 'cookie', 'cookie': '.ROBLOSECURITY'}, {'type': 'api-key', 'header': 'x-api-key'}]},
+            'scope': 'asset-generation:read',
+            'rate_limit': '600/min',
+            'body': {'operationId': 'uuid'},
+            'response': {'operationId': 'uuid', 'status': 'Pending|Complete|Failed', 'materials': '[GeneratedMaterial]|null', 'error': 'TextToImagePublicError|null'},
+            'statuses': [200, 400, 401, 403, 429, 500, 503],
+            'notes': ['Polls generation status until Complete or Failed.'],
+        },
+        {
+            'id': 'material-generation-upload-material-async',
+            'name': 'Upload material async',
+            'method': 'POST',
+            'url': 'https://apis.roblox.com/material-generation/v2/upload-material-async',
+            'auth': {'type': 'any', 'ways': [{'type': 'cookie', 'cookie': '.ROBLOSECURITY'}, {'type': 'api-key', 'header': 'x-api-key'}]},
+            'scope': 'asset-generation:write',
+            'rate_limit': '60/min',
+            'body': {'operationId': 'uuid', 'sampleIds': '[int32]|null'},
+            'response': {'operationId': 'uuid', 'error': 'TextToImagePublicError|null'},
+            'statuses': [200, 400, 401, 403, 429, 500, 503],
+            'notes': ['Uploads chosen generated material samples asynchronously.'],
+        },
+        {
+            'id': 'material-generation-get-uploaded-material',
+            'name': 'Get uploaded material',
+            'method': 'POST',
+            'url': 'https://apis.roblox.com/material-generation/v2/get-uploaded-material',
+            'auth': {'type': 'any', 'ways': [{'type': 'cookie', 'cookie': '.ROBLOSECURITY'}, {'type': 'api-key', 'header': 'x-api-key'}]},
+            'scope': 'asset-generation:read',
+            'rate_limit': '600/min',
+            'body': {'operationId': 'uuid'},
+            'response': {'operationId': 'uuid', 'status': 'Pending|Complete|Failed', 'materials': '[GeneratedMaterial]|null', 'error': 'TextToImagePublicError|null'},
+            'statuses': [200, 400, 401, 403, 429, 500, 503],
+            'notes': ['Polls the upload status of an operation.'],
+        },
+    ],
+    'shared_types': {
+        'GeneratedMaterial': {'colorMapUrl': 'string|null', 'normalMapUrl': 'string|null', 'metalnessMapUrl': 'string|null', 'roughnessMapUrl': 'string|null'},
+        'TextToImagePublicError': {'errorCode': 'TextToImagePublicErrorCode', 'message': 'string|null'},
+        'TextToImagePublicErrorCode': ['Unknown', 'GenerationNotEnabled', 'NotAuthenticated', 'BadRequestParamsOutOfRange', 'TextToImageService', 'TextFullyFiltered', 'ImageModeration', 'ImageFiltered', 'TextFilterFailed', 'InternalConfiguration', 'AccountingUserHasNoBudget', 'AccountingFailed', 'RefillFailed', 'MapGenerationFailed', 'UploadFailed', 'BadMimeType', 'OperationDoesNotExist', 'OperationNotComplete', 'QuotaExceeded'],
+        'OperationStatus': ['Pending', 'Complete', 'Failed'],
+    },
+    'notes': [
+        'Not implemented in roblox-studio-web; not part of the 59 repository endpoints / 8 groups.',
+        'Roblox Studio (native) may call these; the repo only documents them as reference because the Open Cloud spec lists them under Generative AI.',
     ],
 }
 
@@ -2191,6 +2430,20 @@ def build_markdown(data):
         a(f"| {g['name']} | {len(g['endpoints'])} |")
     a(f"| Native Studio exe strings (separate) | {data['counts']['native_strings']} listed strings |")
     a('')
+    a('## Workflows — local route ↔ external endpoint')
+    a('')
+    a('Each workflow maps a local Flask route to the external endpoint IDs it calls. Workflow endpoints are the same curated endpoints listed in the groups above; they are not counted twice.')
+    a('')
+    for w in data.get('workflows', []):
+        a(f"### {w['id']} — {w['name']}")
+        a('')
+        a(w['summary'])
+        a('')
+        a('| Local route | External endpoint(s) | Notes |')
+        a('|---|---|---|')
+        for step in w['steps']:
+            a(f"| `{step['local_route']}` | {', '.join('`'+x+'`' for x in step['external'])} | {step['note']} |")
+        a('')
     for gi, g in enumerate(data['groups'], 1):
         a(f"## {gi}. {g['name']}")
         a('')
@@ -2218,6 +2471,40 @@ def build_markdown(data):
         for s in ng['strings']:
             a(f'- `{s}`')
         a('')
+    mgr = data.get('material_generator_reference')
+    if mgr and not mgr.get('implemented'):
+        a('## Material Generator (reference only — not implemented; not repository calls)')
+        a('')
+        a('> **Not implemented in roblox-studio-web and not called by it.** Listed only as reference documentation because the Roblox Open Cloud spec exposes these Generative AI endpoints. Not counted in the endpoint/group totals.')
+        a('')
+        a(f"- Service: {mgr['service']}")
+        a(f"- Server: {mgr['server']}")
+        a(f"- Security: {', '.join(mgr['security'])}")
+        a(f"- Tags: {', '.join(mgr['tags'])}")
+        a(f"- Stability: {json.dumps(mgr['stability'], ensure_ascii=False)}")
+        a(f"- Docs: {mgr['docs']}")
+        a('')
+        a(mgr['summary'])
+        a('')
+        a('| Endpoint | Method | Scope | Rate limit |')
+        a('|---|---|---|---|')
+        for ep_ in mgr['endpoints']:
+            a(f"| `{ep_['id']}` | `{ep_['method']}` | {ep_['scope']} | {ep_['rate_limit']} |")
+        a('')
+        a('### Shared types')
+        a('')
+        for name, fields in mgr['shared_types'].items():
+            if isinstance(fields, dict):
+                inner = ', '.join(f'{k}: {v}' for k, v in fields.items())
+                a(f"- **{name}** — {{{inner}}}")
+            else:
+                a(f"- **{name}** — `{', '.join(fields)}`")
+        a('')
+        a('### Notes')
+        a('')
+        for n in mgr['notes']:
+            a(f'- {n}')
+        a('')
     return '\n'.join(out).rstrip() + '\n'
 
 
@@ -2236,6 +2523,8 @@ def build_json():
         'assistant_presets': ASSISTANT_PRESETS,
         'groups': GROUPS,
         'native_studio': NATIVE_STUDIO,
+        'workflows': WORKFLOWS,
+        'material_generator_reference': MATERIAL_GENERATOR_REFERENCE,
     }
 
 
