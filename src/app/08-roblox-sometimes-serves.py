@@ -734,9 +734,30 @@ class _RbxWS:
         import socket, ssl, hashlib
         raw = socket.create_connection((host, 443), timeout=timeout)
         try:
-            sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+            try:
+                sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+            except ssl.SSLError as first_tls_error:
+                # Some Android/OpenSSL/network combinations fail the default TLS
+                # negotiation with an EOF. Retry once with TLS 1.2 before giving up;
+                # keep certificate verification and SNI enabled on both attempts.
+                raw.close()
+                fallback_raw = socket.create_connection((host, 443), timeout=timeout)
+                fallback_context = ssl.create_default_context()
+                fallback_context.minimum_version = ssl.TLSVersion.TLSv1_2
+                fallback_context.maximum_version = ssl.TLSVersion.TLSv1_2
+                try:
+                    sock = fallback_context.wrap_socket(fallback_raw, server_hostname=host)
+                except Exception as fallback_error:
+                    fallback_raw.close()
+                    raise OSError(
+                        'TLS handshake failed (default: %s; TLS 1.2 fallback: %s)'
+                        % (first_tls_error, fallback_error)
+                    ) from fallback_error
         except Exception:
-            raw.close()
+            try:
+                raw.close()
+            except OSError:
+                pass
             raise
         sock.settimeout(timeout)
         key = base64.b64encode(os.urandom(16)).decode('ascii')
