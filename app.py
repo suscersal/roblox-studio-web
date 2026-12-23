@@ -9337,3 +9337,88 @@ if __name__ == '__main__':
         _crash_report(f'flask_app.run() exited with SystemExit({e.code!r})',
                       *sys.exc_info(), extra=[f'port {run_port}: {port_state}'])
         raise
+
+
+@flask_app.route('/api/roblox/assistant-diagnostics')
+def api_roblox_assistant_diagnostics():
+    """Run safe, unauthenticated network checks from the app's Python runtime.
+
+    No Roblox cookies, API keys, proxy values, or request headers are read or returned.
+    """
+    import os
+    import platform
+    import socket
+    import ssl
+    import sys
+    import time
+
+    hosts = ('www.roblox.com', _RBX_AI_HUB)
+    results = []
+    for host in hosts:
+        item = {'host': host, 'dns': {'ok': False}, 'tcp': {'ok': False},
+                'tls_default': {'ok': False}, 'tls_12': {'ok': False}}
+        started = time.monotonic()
+        try:
+            addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+            item['dns'] = {
+                'ok': True,
+                'addresses': sorted(set(x[4][0] for x in addresses))[:8],
+                'ms': round((time.monotonic() - started) * 1000)
+            }
+        except Exception as exc:
+            item['dns'] = {'ok': False, 'error': '%s: %s' % (type(exc).__name__, str(exc)[:240])}
+
+        started = time.monotonic()
+        try:
+            with socket.create_connection((host, 443), timeout=8):
+                item['tcp'] = {'ok': True, 'ms': round((time.monotonic() - started) * 1000)}
+        except Exception as exc:
+            item['tcp'] = {'ok': False, 'error': '%s: %s' % (type(exc).__name__, str(exc)[:240])}
+
+        for key, make_context in (
+            ('tls_default', ssl.create_default_context),
+            ('tls_12', lambda: _assistant_tls12_context(ssl))
+        ):
+            started = time.monotonic()
+            raw_sock = None
+            try:
+                context = make_context()
+                raw_sock = socket.create_connection((host, 443), timeout=8)
+                with context.wrap_socket(raw_sock, server_hostname=host) as tls_sock:
+                    item[key] = {
+                        'ok': True, 'version': tls_sock.version(),
+                        'cipher': tls_sock.cipher()[0] if tls_sock.cipher() else None,
+                        'ms': round((time.monotonic() - started) * 1000)
+                    }
+            except Exception as exc:
+                if raw_sock:
+                    try:
+                        raw_sock.close()
+                    except OSError:
+                        pass
+                item[key] = {
+                    'ok': False,
+                    'error': '%s: %s' % (type(exc).__name__, str(exc)[:300]),
+                    'ms': round((time.monotonic() - started) * 1000)
+                }
+        results.append(item)
+
+    proxy_names = ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy',
+                   'ALL_PROXY', 'all_proxy')
+    return jsonify({
+        'ok': True,
+        'runtime': {
+            'python': sys.version.split()[0],
+            'openssl': ssl.OPENSSL_VERSION,
+            'platform': platform.platform()
+        },
+        'proxy': {name.lower(): bool(os.environ.get(name)) for name in proxy_names},
+        'hosts': results
+    })
+
+
+def _assistant_tls12_context(ssl_module):
+    context = ssl_module.create_default_context()
+    context.minimum_version = ssl_module.TLSVersion.TLSv1_2
+    context.maximum_version = ssl_module.TLSVersion.TLSv1_2
+    return context

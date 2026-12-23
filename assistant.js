@@ -7,7 +7,7 @@
 
     const DICT = {
         en: {
-            title: '🤖 Assistant', btn_title: 'AI assistant', settings: 'Settings', clear: 'Clear chat', close: 'Close',
+            title: '🤖 Assistant', btn_title: 'AI assistant', settings: 'Settings', clear: 'Clear chat', close: 'Close', diag: 'Network diagnostics', diag_running: 'Checking DNS, TCP and TLS from this APK…', diag_failed: 'Network diagnostics failed: {msg}',
             provider: 'Provider', url_aria: 'API address', url_ph: 'API address (…/v1)',
             key_ph: 'API key (not needed for Ollama)', key_saved_ph: 'Key saved (enter a new one to replace it)',
             model_aria: 'Model', model_ph: 'Model', list: 'List', save: 'Save', clrkey: 'Remove key',
@@ -43,7 +43,7 @@
             q3: 'Simplify the code', q3p: 'Simplify and optimize the open script and explain what you changed.'
         },
         ru: {
-            title: '🤖 Ассистент', btn_title: 'ИИ-ассистент', settings: 'Настройки', clear: 'Очистить чат', close: 'Закрыть',
+            title: '🤖 Ассистент', btn_title: 'ИИ-ассистент', settings: 'Настройки', clear: 'Очистить чат', close: 'Закрыть', diag: 'Диагностика сети', diag_running: 'Проверяю DNS, TCP и TLS прямо из APK…', diag_failed: 'Ошибка диагностики сети: {msg}',
             provider: 'Провайдер', url_aria: 'Адрес API', url_ph: 'Адрес API (…/v1)',
             key_ph: 'API-ключ (не нужен для Ollama)', key_saved_ph: 'Ключ сохранён (введи новый, чтобы заменить)',
             model_aria: 'Модель', model_ph: 'Модель', list: 'Список', save: 'Сохранить', clrkey: 'Удалить ключ',
@@ -210,7 +210,7 @@
     panel.id = 'ai-panel';
     panel.setAttribute('aria-label', T('title').replace('🤖 ', ''));
     panel.innerHTML = `
-<div id="ai-head"><strong>${esc(T('title'))}</strong><span id="ai-chip"></span><button id="ai-gear" title="${esc(T('settings'))}" aria-expanded="false">⚙</button><button id="ai-clear" title="${esc(T('clear'))}">🗑</button><button id="ai-close" title="${esc(T('close'))}">✕</button></div>
+<div id="ai-head"><strong>${esc(T('title'))}</strong><span id="ai-chip"></span><button id="ai-diag" title="${esc(T('diag'))}">⌁</button><button id="ai-gear" title="${esc(T('settings'))}" aria-expanded="false">⚙</button><button id="ai-clear" title="${esc(T('clear'))}">🗑</button><button id="ai-close" title="${esc(T('close'))}">✕</button></div>
 <div id="ai-settings">
   <select id="ai-preset" aria-label="${esc(T('provider'))}">${PRESETS.map((p, i) => `<option value="${i}">${esc(p[0])}</option>`).join('')}</select>
   <input id="ai-url" aria-label="${esc(T('url_aria'))}" placeholder="${esc(T('url_ph'))}">
@@ -953,6 +953,40 @@
 
     $('ai-close').onclick = () => panel.classList.remove('open');
     $('ai-gear').onclick = () => { const o = $('ai-settings').classList.toggle('open'); $('ai-gear').setAttribute('aria-expanded', o); };
+    $('ai-diag').onclick = async () => {
+        const button = $('ai-diag');
+        button.disabled = true;
+        addMsg('assistant', T('diag_running'));
+        try {
+            const response = await jget('/api/roblox/assistant-diagnostics');
+            if (!response.ok) throw new Error(response.error || ('HTTP ' + response.status));
+            const lines = [
+                '**Python:** ' + response.runtime.python,
+                '**OpenSSL:** ' + response.runtime.openssl,
+                '**Platform:** ' + response.runtime.platform,
+                '**Proxy variables configured:** ' + Object.values(response.proxy).some(Boolean),
+                ''
+            ];
+            for (const host of response.hosts) {
+                lines.push('**' + host.host + '**');
+                for (const key of ['dns', 'tcp', 'tls_default', 'tls_12']) {
+                    const result = host[key];
+                    const label = key === 'tls_default' ? 'TLS default' : key === 'tls_12' ? 'TLS 1.2' : key.toUpperCase();
+                    lines.push('- ' + label + ': ' + (result.ok ? 'OK' : 'FAILED') +
+                        (result.version ? ' (' + result.version + ')' : '') +
+                        (result.ms != null ? ' · ' + result.ms + ' ms' : '') +
+                        (result.error ? ' — ' + result.error : '') +
+                        (result.addresses ? ' — ' + result.addresses.join(', ') : ''));
+                }
+                lines.push('');
+            }
+            addMsg('assistant', lines.join('\n'));
+        } catch (error) {
+            addMsg('assistant', T('diag_failed', { msg: error && error.message || error }), 'err');
+        } finally {
+            button.disabled = false;
+        }
+    };
     $('ai-clear').onclick = () => { history.length = 0; rbxThreadId = newRbxThreadId(); showEmpty(); updateMeter(); };
     $('ai-send').onclick = () => send();
     $('ai-input').addEventListener('keydown', e => {
