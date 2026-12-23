@@ -1495,10 +1495,17 @@ def _collab_track(kind):
 
 @flask_app.before_request
 def _collab_gate():
-    """While the room is on: writing and /api/collab/* — only locally or with a code."""
+    """Writing is allowed only from this device, or from the network with the code of an active room.
+    RSW_ALLOW_REMOTE=1 lifts the restriction while no room is on."""
     c = _collab
-    if not c['on'] or not request.path.startswith('/api/'):
+    if not request.path.startswith('/api/'):
         return None
+    if not c['on']:
+        if (request.method in ('GET', 'HEAD', 'OPTIONS') or _collab_is_local()
+                or os.environ.get('RSW_ALLOW_REMOTE') == '1'):
+            return None
+        return jsonify({'ok': False, 'error': _alang('Изменения разрешены только с этого устройства. Включите комнату',
+                                                     'Changes are allowed only from this device. Turn on a room')}), 403
     is_collab = request.path.startswith('/api/collab/')
     if request.method in ('GET', 'HEAD', 'OPTIONS') and not (
             is_collab and request.path != '/api/collab/status'):
