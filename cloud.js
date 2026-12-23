@@ -178,7 +178,10 @@
     }
 
     // On a short screen (a phone in landscape) the square cards leave room for only their pictures: switch to compact rows
-    const TB_CSS = '<style>@media (max-height:520px){' +
+    const TB_CSS = '<style>#modal-content:has(#cl-grid){width:min(960px,96vw)!important;max-width:96vw!important}' +
+        '#cl-det{display:none;gap:12px;background:#2c2c2e;border-radius:10px;padding:10px;margin-bottom:8px;max-height:34vh;overflow:auto}' +
+        '#cl-det img{width:min(140px,30%,24vh);aspect-ratio:1;object-fit:cover;border-radius:8px;align-self:flex-start}' +
+        '#cl-grid.free .cl-card[data-paid]{display:none!important}.cl-card img{cursor:pointer}</style><style>@media (max-height:520px){' +
         '#cl-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))!important;max-height:calc(100vh - 190px)!important}' +
         '#cl-grid .cl-card{flex-direction:row!important;align-items:center}' +
         '#cl-grid .cl-card img{width:56px!important;flex:0 0 56px}' +
@@ -190,18 +193,37 @@
             '<select id="cl-cat" style="flex:0 0 auto;width:auto">' + CATS.map(c =>
                 '<option value="' + c + '"' + (c === TB.cat ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>' +
             '<input id="cl-q" placeholder="' + esc(T('tb_q')) + '" value="' + esc(TB.q) + '" style="flex:1;min-width:140px">' +
-            '<button id="cl-go" style="background:#0a84ff">' + T('tb_go') + '</button></div>' +
+            '<button id="cl-go" style="background:#0a84ff">' + T('tb_go') + '</button>' +
+            '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cl-free" style="width:auto">' + (ru() ? 'Только бесплатные' : 'Free only') + '</label></div>' +
             '<p id="cl-msg" style="min-height:1.2em;margin:6px 0;font-size:13px;color:#fca5a5"></p>' +
-            '<div id="cl-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;max-height:50vh;overflow:auto"></div>' +
+            '<div id="cl-det"></div>' +
+            '<div id="cl-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;max-height:60vh;overflow:auto"></div>' +
             '<div class="modal-row" style="margin-top:8px"><button id="cl-more" style="display:none">' + T('tb_more') + '</button>' +
             '<button id="cl-x">' + T('close') + '</button></div>' +
             '<p id="cl-hint" style="opacity:.7;font-size:12px;margin:6px 0 0">' + T('tb_hint') + '</p>';
+    }
+    function ru() { return document.documentElement.lang === 'ru'; }
+    async function tbDetails(card) {
+        const id = card.dataset.id, box = $('cl-det');
+        box.style.display = 'flex';
+        box.dataset.id = id;
+        box.innerHTML = '…';
+        const r = await call('GET', '/api/cloud/toolbox/asset/' + id);
+        if (box.dataset.id !== id) return;      // another card was tapped meanwhile
+        const d = (r.ok && r.data) || {}, a = d.asset || d, cr = d.creator || a.creator || {};
+        const act = card.querySelector('button');
+        box.innerHTML = '<img alt="" src="/api/toolbox/thumb/' + esc(id) + '"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">' +
+            '<b>' + esc(a.displayName || a.name || card.querySelector('.cl-b div').textContent) + '</b>' +
+            '<span style="opacity:.7;font-size:12px">ID ' + esc(id) + (cr.name ? ' · ' + esc(cr.name) : '') + '</span>' +
+            '<span style="font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere">' + esc(r.ok ? (a.description || '—') : (r.error || T('err'))) + '</span>' +
+            (act ? act.outerHTML : '') + '</div>';
     }
     function tbCard(it) {
         const i = itemInfo(it);
         if (!i.id) return '';
         const thumb = '/api/toolbox/thumb/' + encodeURIComponent(i.id);
-        return '<div class="cl-card" style="background:#2c2c2e;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px">' +
+        const paid = priceLabel(it).indexOf('$') >= 0;
+        return '<div class="cl-card" data-id="' + esc(i.id) + '"' + (paid ? ' data-paid="1"' : '') + ' style="background:#2c2c2e;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px">' +
             '<img src="' + thumb + '" alt="" data-nolog="1" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#1d1d1f">' +
             '<div class="cl-b"><div style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.name) + '">' + esc(i.name) + '</div>' + priceLabel(it) +
             (TB.cat === 'Model'
@@ -248,9 +270,10 @@
         $('cl-go').onclick = () => { TB.q = $('cl-q').value.trim(); TB.cat = $('cl-cat').value; tbSearch(false); };
         $('cl-q').onkeydown = e => { if (e.key === 'Enter') $('cl-go').click(); };
         $('cl-more').onclick = () => tbSearch(true);
-        $('cl-grid').onclick = e => {
+        $('cl-free').onchange = e => $('cl-grid').classList.toggle('free', e.target.checked);
+        $('cl-det').onclick = $('cl-grid').onclick = e => {
             const b = e.target.closest('button');
-            if (!b) return;
+            if (!b) { const c = e.target.closest('.cl-card'); if (c) tbDetails(c); return; }
             if (b.dataset.ins) tbInsert(b.dataset.ins, b);
             else if (b.dataset.plg) { b.disabled = true; window.rswInstallPluginAsset(b.dataset.plg, b.dataset.name).then(() => { b.disabled = false; }); }
             else if (b.dataset.cp) {
