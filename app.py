@@ -8334,6 +8334,196 @@ except OSError:   # no file (an old build) — the editor works without the assi
     ASSISTANT_JS = '/* assistant.js not found */'
 
 
+# ---------- Roblox Studio Assistant (docs/studio-reference/assistant-api.md) ----------
+# An internal, undocumented API: it uses the account session from «Account», the request
+# goes over HTTP and the answer arrives over the SignalR userhub WebSocket. It may break at any time.
+import uuid
+
+_RBX_AI_URL = 'roblox://studio-assistant'
+_RBX_AI_API = 'https://apis.roblox.com//studio-assistant/v1/conversation'   # double slash: as captured
+_RBX_AI_HUB = 'realtime-signalr.roblox.com'
+_RBX_AI_UA = 'RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; RobloxDirectDownload)'
+
+
+class _RbxWS:
+    """A minimal WebSocket client (RFC 6455, standard library only) for text messages."""
+
+    def __init__(self, sock, buf=b''):
+        self.sock, self.buf = sock, buf
+
+    @classmethod
+    def connect(cls, host, path, cookie, timeout=120):
+        import socket, ssl
+        sock = ssl.create_default_context().wrap_socket(
+            socket.create_connection((host, 443), timeout=timeout), server_hostname=host)
+        key = base64.b64encode(os.urandom(16)).decode()
+        sock.sendall(('GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+                      'Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: %s\r\n'
+                      'Cookie: %s\r\n\r\n' % (path, host, key, _RBX_AI_UA, cookie)).encode())
+        head = b''
+        while b'\r\n\r\n' not in head:
+            part = sock.recv(4096)
+            if not part:
+                break
+            head += part
+        head, _, rest = head.partition(b'\r\n\r\n')
+        status = head.split(b'\r\n')[0]
+        if b' 101 ' not in status + b' ':
+            sock.close()
+            raise OSError('SignalR: ' + status.decode('latin-1'))
+        return cls(sock, rest)
+
+    def _read(self, n):
+        while len(self.buf) < n:
+            part = self.sock.recv(65536)
+            if not part:
+                raise OSError('SignalR: connection closed')
+            self.buf += part
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def send(self, text, opcode=1):
+        data = text.encode() if isinstance(text, str) else text
+        n, mask = len(data), os.urandom(4)
+        if n < 126:
+            head = struct.pack('!BB', 0x80 | opcode, 0x80 | n)
+        elif n < 65536:
+            head = struct.pack('!BBH', 0x80 | opcode, 0xFE, n)
+        else:
+            head = struct.pack('!BBQ', 0x80 | opcode, 0xFF, n)
+        self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def recv(self):
+        msg = b''
+        while True:
+            b0, b1 = self._read(2)
+            op, n = b0 & 0x0F, b1 & 0x7F
+            if n == 126:
+                n = struct.unpack('!H', self._read(2))[0]
+            elif n == 127:
+                n = struct.unpack('!Q', self._read(8))[0]
+            mask = self._read(4) if b1 & 0x80 else None
+            data = self._read(n)
+            if mask:
+                data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+            if op == 8:
+                raise OSError('SignalR: closed by the server')
+            if op == 9:
+                self.send(data, 10)
+            elif op in (0, 1, 2):
+                msg += data
+                if b0 & 0x80:
+                    return msg.decode('utf-8', 'replace')
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def _rbx_ai_connect():
+    """Negotiate + WebSocket + SignalR handshake."""
+    st, data = _oc_cookie_call('POST', 'https://%s/userhub/negotiate?negotiateVersion=1' % _RBX_AI_HUB,
+                               headers={'User-Agent': _RBX_AI_UA})
+    token = data.get('connectionToken') or data.get('connectionId') if isinstance(data, dict) else None
+    if st != 200 or not token:
+        raise OSError('SignalR negotiate: HTTP %d %s' % (st, str(data)[:300]))
+    ws = _RbxWS.connect(_RBX_AI_HUB, '/userhub/?id=' + _urlparse.quote(token), _roblox_cookie())
+    ws.send('{"protocol":"json","version":1}\x1e')
+    return ws
+
+
+def _rbx_ai_body(system, msgs, image=None):
+    """Our history -> the body of POST /conversation. The captured `system` is always empty
+    (instructions travel as <system_reminder> blocks), so we do the same."""
+    while msgs and msgs[0]['role'] != 'user':
+        msgs = msgs[1:]
+    out = [{'role': m['role'], 'content': [{'type': 'text', 'text': m['content']}]} for m in msgs]
+    out[-1]['content'].append({'type': 'text', 'text': '<system_reminder>' + system + '</system_reminder>'})
+    if image:
+        media, _, b64 = image[5:].partition(';base64,')
+        out[-1]['content'].append({'type': 'image', 'source': {'type': 'base64', 'media_type': media, 'data': b64}})
+    uid = lambda: str(uuid.uuid4())
+    return {'isDebugMode': False, 'threadId': uid(), 'useAgenticMode': False, 'messageId': uid(),
+            'requestId': uid(), 'newQuotaChecking': True, 'firstMessage': True,
+            'conversation': {'system': '', 'tools': [], 'messages': out,
+                             'llm_config': {'parallel_tool_calls': True, 'model': 'auto',
+                                            'max_tokens': 16000, 'thinking_mode': 'auto'}}}
+
+
+def _rbx_ai_events(ws, request_id):
+    """Yields this request's events in sequenceNumber order; None is a keep-alive."""
+    pending, want, tail = {}, 0, ''
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        parts = (tail + ws.recv()).split('\x1e')
+        tail = parts.pop()
+        for part in parts:
+            m = json.loads(part) if part else {}
+            if m.get('type') == 6:
+                ws.send('{"type":6}\x1e')
+                yield None
+            elif m.get('type') == 7 or m.get('error'):
+                raise OSError('SignalR: %s' % m.get('error', 'closed'))
+            args = m.get('arguments') or []
+            if m.get('target') != 'notification' or len(args) < 2 or args[0] != 'AssistantPlugin':
+                continue
+            env = json.loads(args[1])
+            if env.get('requestId') == request_id:
+                pending[env.get('sequenceNumber', 0)] = env.get('event') or {}
+                deadline = time.time() + 120
+        while want in pending:
+            ev = pending.pop(want)
+            want += 1
+            yield ev
+            if ev.get('type') in ('message_stop', 'error', 'stream_error', 'input_token_limit_error', 'client_error'):
+                return
+    raise OSError('SignalR: timeout')
+
+
+def _rbx_ai_chat(system, msgs, image=None):
+    def fail(text, code=502):
+        return jsonify({'ok': False, 'error': text}), code
+
+    if _roblox_cookie() is None:
+        return fail(_alang('Войди в аккаунт Roblox (окно «Аккаунт») или выбери другого провайдера в ⚙',
+                           'Sign in to Roblox («Account» window) or pick another provider in ⚙'), 400)
+    body = _rbx_ai_body(system, msgs, image)
+    ws = None
+    try:
+        ws = _rbx_ai_connect()      # before the POST, otherwise the first events are lost
+        st, data = _oc_cookie_call('POST', _RBX_AI_API, body=body, headers={
+            'User-Agent': _RBX_AI_UA, 'Requester': 'Client', 'PlayerCount': '0',
+            'Roblox-Place-Id': '0', 'Roblox-Universe-Id': '0'})
+        if not 200 <= st < 300:
+            raise OSError('HTTP %d: %s' % (st, str(data)[:500]))
+    except Exception as e:
+        if ws:
+            ws.close()
+        return fail('Roblox Assistant: %s' % e)
+    msg_err = _alang('\n\n[Ошибка Roblox Assistant: %s]', '\n\n[Roblox Assistant error: %s]')
+
+    def gen():
+        try:
+            for ev in _rbx_ai_events(ws, body['requestId']):
+                kind = (ev or {}).get('type')
+                delta = (ev or {}).get('delta') or {}
+                if delta.get('type') == 'text_delta':
+                    yield delta.get('text', '')
+                elif ev is None or delta.get('type') == 'thinking_delta':
+                    yield '\x1f'
+                elif kind and 'error' in kind:
+                    yield msg_err % json.dumps(ev, ensure_ascii=False)[:300]
+        except Exception as e:
+            yield msg_err % e
+        finally:
+            ws.close()
+
+    return Response(gen(), mimetype='text/plain; charset=utf-8',
+                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+
 def _assistant_cfg_path():
     p = os.environ.get('RSW_ASSISTANT_CONFIG')
     if p:
@@ -8345,7 +8535,7 @@ def _assistant_cfg_path():
 
 
 def _assistant_load():
-    cfg = {'base_url': 'https://openrouter.ai/api/v1', 'api_key': '', 'model': ''}
+    cfg = {'base_url': _RBX_AI_URL, 'api_key': '', 'model': 'auto'}
     try:
         with open(_assistant_cfg_path(), 'r', encoding='utf-8') as f:
             saved = json.load(f)
@@ -8599,7 +8789,7 @@ def _ai_remember_windows(base, j):
 
 def _ai_window(cfg):
     """The selected model's window in tokens or None if the provider doesn't report it."""
-    if not cfg.get('model'):
+    if not cfg.get('model') or cfg['base_url'] == _RBX_AI_URL:
         return None
     base = cfg['base_url'].rstrip('/')
     key = (base, cfg['model'])
@@ -8746,6 +8936,8 @@ def assistant_models():
     if deny:
         return deny
     cfg = _assistant_load()
+    if cfg['base_url'] == _RBX_AI_URL:
+        return jsonify({'ok': True, 'models': ['auto'], 'contexts': {}})
     try:
         with _assistant_http(cfg['base_url'].rstrip('/') + '/models', cfg['api_key'], timeout=30) as resp:
             j = json.loads(resp.read().decode('utf-8', 'replace'))
@@ -8799,7 +8991,7 @@ def assistant_chat():
     if deny:
         return deny
     cfg = _assistant_load()
-    if not cfg['model']:
+    if not cfg['model'] and cfg['base_url'] != _RBX_AI_URL:
         return jsonify({'ok': False, 'error': _alang('Не выбрана модель (⚙ в панели ассистента)', 'No model selected (⚙ in the assistant panel)')}), 400
         
     d = request.get_json(silent=True) or {}
@@ -8817,6 +9009,8 @@ def assistant_chat():
     if not (isinstance(img, str) and len(img) < 6000000 and img.startswith(
             ('data:image/jpeg;base64,', 'data:image/png;base64,', 'data:image/webp;base64,'))):
         img = None
+    if base == _RBX_AI_URL:
+        return _rbx_ai_chat(system, msgs, img)
     plain_msgs = [{'role': 'system', 'content': system}] + msgs
     img_msgs = None
     if img and msgs[-1]['role'] == 'user':

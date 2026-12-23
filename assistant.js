@@ -92,6 +92,7 @@
     const HDR = { 'X-Lang': L };
 
     const PRESETS = [
+        ['Roblox Assistant', 'roblox://studio-assistant'],
         ['OpenRouter', 'https://openrouter.ai/api/v1'],
         ['Groq', 'https://api.groq.com/openai/v1'],
         ['Mistral', 'https://api.mistral.ai/v1'],
