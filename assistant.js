@@ -185,6 +185,25 @@
     const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const $ = id => document.getElementById(id);
     const history = [];
+    function newRbxThreadId() {
+        const c = window.crypto;
+        try {
+            if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+        } catch (e) { /* use the fallback below */ }
+        const b = new Uint8Array(16);
+        try {
+            if (c && typeof c.getRandomValues === 'function') c.getRandomValues(b);
+            else throw new Error('crypto unavailable');
+        } catch (e) {
+            for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+        }
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+        return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' +
+            h.slice(16, 20) + '-' + h.slice(20);
+    }
+    let rbxThreadId = newRbxThreadId();
     let busy = false;
 
     const panel = document.createElement('div');
@@ -812,7 +831,7 @@
             for (let attempt = 0; attempt < 2 && !shown(acc); attempt++) {   // the free router sometimes returns an empty reply — try again
                 const resp = await fetch('/api/assistant/chat', {
                     method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, HDR),
-                    body: JSON.stringify({ messages: history, ctx: await buildContext(), image: shot || undefined })
+                    body: JSON.stringify({ messages: history, thread_id: rbxThreadId, ctx: await buildContext(), image: shot || undefined })
                 });
                 if (!resp.ok || (resp.headers.get('content-type') || '').includes('application/json')) {
                     const j = await resp.json().catch(() => ({}));
@@ -934,7 +953,7 @@
 
     $('ai-close').onclick = () => panel.classList.remove('open');
     $('ai-gear').onclick = () => { const o = $('ai-settings').classList.toggle('open'); $('ai-gear').setAttribute('aria-expanded', o); };
-    $('ai-clear').onclick = () => { history.length = 0; showEmpty(); updateMeter(); };
+    $('ai-clear').onclick = () => { history.length = 0; rbxThreadId = newRbxThreadId(); showEmpty(); updateMeter(); };
     $('ai-send').onclick = () => send();
     $('ai-input').addEventListener('keydown', e => {
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
