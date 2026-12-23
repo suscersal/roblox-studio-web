@@ -384,74 +384,470 @@ def _statuses_in(node):
     return status
 
 
-def analyze_function(node, source_lines, helper_shapes=None):
-    json_vars, args_vars, files_vars, form_vars = set(), set(), set(), set()
-    for _ in range(3):
-        for sub in ast.walk(node):
-            for target in _assign_targets(sub):
-                value = getattr(sub, 'value', None)
+BUCKETS = ('json', 'query', 'files', 'form', 'headers')
+_MISSING = object()
+_BUILTIN_CONV = {'int': 'integer', 'float': 'number', 'bool': 'boolean', 'str': 'string'}
+_ANN_TYPES = {'dict': 'object', 'list': 'array', 'tuple': 'array', 'set': 'array',
+              'str': 'string', 'int': 'integer', 'float': 'number', 'bool': 'boolean'}
+
+
+def _merge_input_type(a, b):
+    a, b = a or 'any', b or 'any'
+    if a == 'any':
+        return b
+    if b == 'any':
+        return a
+    if a == b:
+        return a
+    if {a, b} == {'integer', 'number'}:
+        return 'number'
+    return 'any'
+
+
+def _type_from_value(v):
+    if isinstance(v, bool):
+        return 'boolean'
+    if isinstance(v, int):
+        return 'integer'
+    if isinstance(v, float):
+        return 'number'
+    if isinstance(v, str):
+        return 'string'
+    if isinstance(v, list):
+        return 'array'
+    if isinstance(v, dict):
+        return 'object'
+    return 'any'
+
+
+def _literal(node, depth=0):
+    """Small JSON-able literal (for defaults); returns (ok, value)."""
+    if depth > 3 or node is None:
+        return False, None
+    if isinstance(node, ast.Constant):
+        v = node.value
+        if v is None or isinstance(v, (bool, int, float, str)):
+            return True, v
+        return False, None
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) \
+            and isinstance(node.operand, ast.Constant) \
+            and isinstance(node.operand.value, (int, float)) \
+            and not isinstance(node.operand.value, bool):
+        return True, -node.operand.value
+    if isinstance(node, (ast.List, ast.Tuple)):
+        out = []
+        for e in node.elts:
+            ok, v = _literal(e, depth + 1)
+            if not ok:
+                return False, None
+            out.append(v)
+        return True, out
+    if isinstance(node, ast.Dict):
+        out = {}
+        for k, v in zip(node.keys, node.values):
+            if k is None:
+                return False, None
+            ok1, kk = _literal(k, depth + 1)
+            ok2, vv = _literal(v, depth + 1)
+            if not ok1 or not ok2 or not isinstance(kk, str):
+                return False, None
+            out[kk] = vv
+        return True, out
+    return False, None
+
+
+def _keys_for(node, lits):
+    """String field names from a literal or a variable bound to string literals."""
+    if isinstance(node, ast.Name):
+        vals = lits.get(node.id)
+        if vals:
+            return sorted(v for v in vals if isinstance(v, str))
+        return []
+    ok, v = _literal(node)
+    if ok and isinstance(v, str):
+        return [v]
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+        out = set()
+        for v in node.values:
+            out.update(_keys_for(v, lits))
+        return sorted(out)
+    return []
+
+
+def _expr_origin(node, env):
+    """Set of request data buckets an expression reads from (json/query/files/form/headers)."""
+    if node is None:
+        return None
+    if isinstance(node, ast.Name):
+        return set(env[node.id]) if node.id in env else None
+    if isinstance(node, ast.BoolOp):
+        out = set()
+        for v in node.values:
+            o = _expr_origin(v, env)
+            if o:
+                out |= o
+        return out or None
+    if isinstance(node, ast.IfExp):
+        out = set()
+        for v in (node.body, node.orelse):
+            o = _expr_origin(v, env)
+            if o:
+                out |= o
+        return out or None
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
+            and node.value.id == 'request':
+        if node.attr == 'json':
+            return {'json'}
+        return {'args': {'query'}, 'files': {'files'}, 'form': {'form'},
+                'headers': {'headers'}}.get(node.attr)
+    if isinstance(node, ast.Call):
+        fn = _call_name(node)
+        if fn in ('request.get_json', 'request.json'):
+            return {'json'}
+        if fn in ('dict', 'list') and node.args:
+            return _expr_origin(node.args[0], env)
+    if isinstance(node, ast.Await) and node.value is not None:
+        return _expr_origin(node.value, env)
+    return None
+
+
+def _type_name_of_expr(node, tenv):
+    if isinstance(node, ast.Name):
+        if node.id in tenv:
+            return tenv[node.id]
+        return _BUILTIN_CONV.get(node.id)
+    if isinstance(node, ast.Attribute):
+        return _BUILTIN_CONV.get(node.attr)
+    if isinstance(node, ast.Call):
+        return _BUILTIN_CONV.get(_call_name(node))
+    return None
+
+
+def _nested_defs(func):
+    """Function definitions directly inside this function scope (not inside each other)."""
+    out = {}
+    stack = list(func.body)
+    while stack:
+        st = stack.pop()
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            out[st.name] = st
+            continue
+        if isinstance(st, ast.ClassDef):
+            continue
+        stack.extend(ast.iter_child_nodes(st))
+    return out
+
+
+def _all_nested_defs(func):
+    out = []
+    stack = list(func.body)
+    while stack:
+        st = stack.pop()
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            out.append(st)
+            stack.extend(st.body)
+        elif isinstance(st, ast.ClassDef):
+            continue
+        else:
+            stack.extend(ast.iter_child_nodes(st))
+    return out
+
+
+class InputCollector:
+    """Collects structured request fields for one route, following helper calls."""
+
+    def __init__(self, helpers, parents):
+        self.helpers = helpers
+        self.parents = parents
+        self.fields = {b: {} for b in BUCKETS}
+        self.active = set()
+
+    def record(self, bucket, name, typ='any', default=_MISSING, required=False, note=None):
+        if not isinstance(name, str) or not name:
+            return
+        base = self.fields.setdefault(bucket, {})
+        if typ in (None, 'any'):
+            if bucket in ('query', 'form', 'headers', 'path'):
+                typ = 'string'
+            elif bucket == 'files':
+                typ = 'file'
+            else:
+                typ = 'any'
+        cur = base.get(name)
+        if cur is None:
+            meta = {'type': typ, 'required': bool(required)}
+            if default is not _MISSING:
+                meta['default'] = default
+            if note:
+                meta['note'] = note
+            base[name] = meta
+            return
+        cur['type'] = _merge_input_type(cur['type'], typ)
+        cur['required'] = cur['required'] and bool(required)
+        if 'default' not in cur and default is not _MISSING:
+            cur['default'] = default
+        if note and not cur.get('note'):
+            cur['note'] = note
+
+    def _hint(self, node):
+        """Type/default from the immediate parent expression (default, int(), == const, or []...)."""
+        typ, default = 'any', _MISSING
+        cur = node
+        for _ in range(5):
+            par = self.parents.get(id(cur))
+            if par is None:
+                break
+            if isinstance(par, ast.BoolOp) and isinstance(par.op, ast.Or) \
+                    and any(v is cur for v in par.values):
+                for v in par.values:
+                    if v is cur:
+                        continue
+                    ok, val = _literal(v)
+                    if ok and val is not None:
+                        if default is _MISSING:
+                            default = val
+                        typ = _merge_input_type(typ, _type_from_value(val))
+                cur = par
+                continue
+            if isinstance(par, ast.Call):
+                fn = _call_name(par)
+                if fn in _BUILTIN_CONV and cur in par.args:
+                    typ = _merge_input_type(typ, _BUILTIN_CONV[fn])
+                elif fn == 'isinstance' and len(par.args) >= 2 and cur is par.args[0]:
+                    ann = par.args[1]
+                    if isinstance(ann, ast.Name):
+                        typ = _merge_input_type(typ, _ANN_TYPES.get(ann.id, 'any'))
+                    elif isinstance(ann, ast.Tuple):
+                        for e in ann.elts:
+                            if isinstance(e, ast.Name):
+                                typ = _merge_input_type(typ, _ANN_TYPES.get(e.id, 'any'))
+                break
+            if isinstance(par, ast.Compare):
+                parts = [par.left] + list(par.comparators)
+                if any(o is cur for o in parts):
+                    for o in parts:
+                        if o is cur:
+                            continue
+                        ok, val = _literal(o)
+                        if ok and val is not None:
+                            typ = _merge_input_type(typ, _type_from_value(val))
+                break
+            if isinstance(par, (ast.If, ast.While, ast.UnaryOp)) or \
+                    (isinstance(par, ast.BoolOp) and isinstance(par.op, ast.And)):
+                typ = _merge_input_type(typ, 'boolean')
+                break
+            break
+        return typ, default
+
+    def _record_get(self, call, env, lits, tenv):
+        base = _expr_origin(call.func.value, env)
+        if not base or not call.args:
+            return
+        names = _keys_for(call.args[0], lits)
+        if not names:
+            return
+        default = _MISSING
+        if len(call.args) >= 2:
+            ok, val = _literal(call.args[1])
+            if ok:
+                default = val
+        typ = 'any'
+        for kw in call.keywords:
+            if kw.arg == 'default':
+                ok, val = _literal(kw.value)
+                if ok and default is _MISSING:
+                    default = val
+            elif kw.arg == 'type':
+                t = _type_name_of_expr(kw.value, tenv)
+                if t:
+                    typ = _merge_input_type(typ, t)
+        ht, hd = self._hint(call)
+        if hd is not _MISSING and default is _MISSING:
+            default = hd
+        typ = _merge_input_type(typ, ht)
+        for bucket in base:
+            for name in names:
+                self.record(bucket, name, typ, default, required=False)
+
+    def _record_subscript(self, sub, env, lits):
+        base = _expr_origin(sub.value, env)
+        if not base:
+            return
+        names = _keys_for(sub.slice, lits)
+        if not names:
+            return
+        typ, default = self._hint(sub)
+        for bucket in base:
+            for name in names:
+                self.record(bucket, name, typ, default, required=True)
+
+    def _record_membership(self, comp, env, lits):
+        parts = [comp.left] + list(comp.comparators)
+        for i, op in enumerate(comp.ops):
+            if not isinstance(op, (ast.In, ast.NotIn)):
+                continue
+            if i + 1 >= len(parts):
+                break
+            left, right = parts[i], parts[i + 1]
+            base = _expr_origin(right, env)
+            names = _keys_for(left, lits)
+            if not base or not names:
+                continue
+            for bucket in base:
+                for name in names:
+                    self.record(bucket, name, 'any', _MISSING, required=False)
+
+    def _build_env(self, func, seed):
+        env = {k: set(v) for k, v in (seed or {}).items()}
+        for _ in range(4):
+            for st in _iter_own_statements(func):
+                if isinstance(st, ast.Assign):
+                    o = _expr_origin(st.value, env)
+                    if o:
+                        for t in st.targets:
+                            if isinstance(t, ast.Name):
+                                env.setdefault(t.id, set()).update(o)
+                elif isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name):
+                    o = _expr_origin(st.value, env)
+                    if o:
+                        env.setdefault(st.target.id, set()).update(o)
+        return env
+
+    def _build_lits(self, func, seed_lits, seed_tenv):
+        lits = {k: set(v) for k, v in (seed_lits or {}).items()}
+        tenv = dict(seed_tenv or {})
+        for _ in range(3):
+            for st in _iter_own_statements(func):
+                targets, value = [], None
+                if isinstance(st, ast.Assign):
+                    targets, value = st.targets, st.value
+                elif isinstance(st, ast.AnnAssign) and st.value is not None:
+                    targets, value = [st.target], st.value
                 if value is None:
                     continue
-                if _mentions_request(value, 'get_json') or _mentions_request(value, 'json'):
-                    json_vars.add(target)
-                if _mentions_request(value, 'args'):
-                    args_vars.add(target)
-                if _mentions_request(value, 'files'):
-                    files_vars.add(target)
-                if _mentions_request(value, 'form'):
-                    form_vars.add(target)
-            for target in _assign_targets(sub):
-                value = getattr(sub, 'value', None)
-                if value is None:
+                ok, val = _literal(value)
+                tv = _type_name_of_expr(value, tenv)
+                for t in targets:
+                    if not isinstance(t, ast.Name):
+                        continue
+                    if ok and isinstance(val, str):
+                        lits.setdefault(t.id, set()).add(val)
+                    elif isinstance(value, ast.Name) and value.id in lits:
+                        lits.setdefault(t.id, set()).update(lits[value.id])
+                    if tv:
+                        tenv[t.id] = tv
+        return lits, tenv
+
+    def _bind_and_scan(self, func, call, caller_env, caller_lits, caller_tenv,
+                       closure=False):
+        if id(func) in self.active:
+            return
+        start_env = {k: set(v) for k, v in caller_env.items()} if closure else {}
+        start_lits = {k: set(v) for k, v in caller_lits.items()} if closure else {}
+        start_tenv = dict(caller_tenv) if closure else {}
+        params = list(getattr(func.args, 'posonlyargs', [])) + list(func.args.args)
+        params = [a.arg for a in params]
+        defaults = list(func.args.defaults)
+        first_default = len(params) - len(defaults)
+        args = list(call.args) if call is not None else []
+        kwmap = {}
+        if call is not None:
+            kwmap = {kw.arg: kw.value for kw in call.keywords if kw.arg}
+        star = any(isinstance(a, ast.Starred) for a in args)
+        if star:
+            args = []
+        for i, pname in enumerate(params):
+            arg_node = args[i] if i < len(args) else kwmap.get(pname)
+            if arg_node is None:
+                if 0 <= i - first_default < len(defaults):
+                    arg_node = defaults[i - first_default]
+                else:
                     continue
+            o = _expr_origin(arg_node, caller_env)
+            if o:
+                start_env.setdefault(pname, set()).update(o)
+            ks = _keys_for(arg_node, caller_lits)
+            if ks:
+                start_lits.setdefault(pname, set()).update(ks)
+            ok, val = _literal(arg_node)
+            if ok and isinstance(val, str):
+                start_lits.setdefault(pname, set()).add(val)
+            tv = _type_name_of_expr(arg_node, caller_tenv)
+            if tv:
+                start_tenv[pname] = tv
+        self.active.add(id(func))
+        try:
+            self._scan_scope(func, start_env, start_lits, start_tenv)
+        finally:
+            self.active.discard(id(func))
 
-    json_keys, query_keys, file_keys, form_keys = set(), set(), set(), set()
-    any_json_dict_var = {n for n in ('body', 'data', 'src', 'payload')} & {
-        t.id for sub in ast.walk(node) if isinstance(sub, (ast.Assign, ast.AnnAssign))
-        for t in ((sub.targets if isinstance(sub, ast.Assign) else [sub.target]))
-        if isinstance(t, ast.Name)
-    }
+    def _scan_scope(self, func, seed_env, seed_lits, seed_tenv):
+        env = self._build_env(func, seed_env)
+        lits, tenv = self._build_lits(func, seed_lits, seed_tenv)
+        nested = _nested_defs(func)
+        for node in _iter_scope_nodes(func):
+            if isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Attribute) and node.func.attr == 'get':
+                    self._record_get(node, env, lits, tenv)
+                if isinstance(node.func, ast.Name):
+                    cname = node.func.id
+                    if cname in nested:
+                        self._bind_and_scan(nested[cname], node, env, lits, tenv, closure=True)
+                    elif cname in self.helpers:
+                        self._bind_and_scan(self.helpers[cname], node, env, lits, tenv,
+                                            closure=False)
+            elif isinstance(node, ast.Subscript):
+                self._record_subscript(node, env, lits)
+            elif isinstance(node, ast.Compare):
+                self._record_membership(node, env, lits)
 
-    def add_key(bucket, key_node):
-        s = _const_str(key_node)
-        if s:
-            bucket.add(s)
+    def scan_route(self, route_node):
+        self._scan_scope(route_node, {}, {}, {})
 
-    def is_json_req(expr):
-        return _mentions_request(expr, 'get_json') or _mentions_request(expr, 'json')
+    def scan_decorator(self, dec):
+        if not isinstance(dec, ast.Call):
+            return
+        name = _call_name(dec)
+        func = self.helpers.get(name)
+        if func is None:
+            return
+        self._bind_and_scan(func, dec, {}, {}, {}, closure=False)
+        for sub in _all_nested_defs(func):
+            if id(sub) not in self.active:
+                self._scan_scope(sub, {}, {}, {})
 
-    for sub in ast.walk(node):
-        # X.get('key') and X['key']
-        if isinstance(sub, ast.Call):
-            fn = sub.func
-            if isinstance(fn, ast.Attribute) and fn.attr == 'get' and sub.args:
-                base = fn.value
-                name = base.id if isinstance(base, ast.Name) else None
-                if name in json_vars or name in any_json_dict_var or is_json_req(base):
-                    add_key(json_keys, sub.args[0])
-                if name in args_vars or _mentions_request(base, 'args'):
-                    add_key(query_keys, sub.args[0])
-                if name in files_vars or _mentions_request(base, 'files'):
-                    add_key(file_keys, sub.args[0])
-                if name in form_vars or _mentions_request(base, 'form'):
-                    add_key(form_keys, sub.args[0])
-        elif isinstance(sub, ast.Subscript):
-            base = sub.value
-            name = base.id if isinstance(base, ast.Name) else None
-            sl = sub.slice
-            if name in json_vars or name in any_json_dict_var or is_json_req(base):
-                add_key(json_keys, sl)
-            if name in args_vars or _mentions_request(base, 'args'):
-                add_key(query_keys, sl)
-            if name in files_vars or _mentions_request(base, 'files'):
-                add_key(file_keys, sl)
-            if name in form_vars or _mentions_request(base, 'form'):
-                add_key(form_keys, sl)
-        # 'file' in request.files
-        elif isinstance(sub, ast.Compare) and any(isinstance(op, ast.In) for op in sub.ops):
-            right = sub.comparators[0] if sub.comparators else None
-            if right is not None and _mentions_request(right, 'files'):
-                add_key(file_keys, sub.left)
+    def scan_globals(self, path):
+        """before_request hooks that read request data for every API route."""
+        if path.startswith('/api/') and '_collab_gate' in self.helpers:
+            self._bind_and_scan(self.helpers['_collab_gate'], None, {}, {}, {}, closure=False)
+            self.record('headers', 'X-Collab-Token', 'string', required=False,
+                        note='collaboration room code; required for remote writes and '
+                             '/api/collab/* while a room is active')
+
+    def result(self):
+        return {b: dict(sorted(self.fields.get(b, {}).items())) for b in BUCKETS}
+
+
+def _iter_scope_nodes(func):
+    """All AST nodes in a function scope, skipping nested function bodies."""
+    stack = list(func.body)
+    while stack:
+        st = stack.pop()
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        yield st
+        stack.extend(ast.iter_child_nodes(st))
+
+
+def analyze_function(node, source_lines, helper_shapes=None, helpers=None, parents=None,
+                     route=True):
+    helpers = helpers or {}
+    parents = parents or {}
+    collector = InputCollector(helpers, parents)
+    if route:
+        collector.scan_route(node)
+    else:
+        collector._scan_scope(node, {}, {}, {})
 
     # response keys from jsonify({...}) literals and status codes from `return ..., NNN`
     response_keys, status_codes = set(), set()
@@ -484,10 +880,8 @@ def analyze_function(node, source_lines, helper_shapes=None):
 
     kinds = sorted({d.get('kind') for d in responses if d.get('kind')})
     return {
-        'json': sorted(json_keys),
-        'query': sorted(query_keys),
-        'files': sorted(file_keys),
-        'form': sorted(form_keys),
+        'inputs': collector.result(),
+        'collector': collector,
         'upstream_urls': sorted(urls),
         'response_keys': sorted(response_keys),
         'status_codes': sorted(status_codes),
@@ -509,6 +903,11 @@ def collect_routes():
     source_lines = source.splitlines()
     tree = ast.parse(source)
     funcs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    helpers = {n.name: n for n in funcs}
+    parents = {}
+    for par in ast.walk(tree):
+        for ch in ast.iter_child_nodes(par):
+            parents[id(ch)] = par
     # First pass: response shapes of top-level helpers (e.g. _oc_reply, _cg_fail,
     # _assistant_guard) so routes returning them get the real JSON keys too.
     helper_shapes = {}
@@ -538,7 +937,12 @@ def collect_routes():
                                if isinstance(x, ast.Constant) and isinstance(x.value, str)]
             other_decs = [ast.unparse(d) for d in node.decorator_list if d is not dec]
             doc = ast.get_docstring(node) or ''
-            info = analyze_function(node, source_lines, helper_shapes)
+            info = analyze_function(node, source_lines, helper_shapes, helpers, parents)
+            collector = info['collector']
+            for d in node.decorator_list:
+                if d is not dec and isinstance(d, ast.Call):
+                    collector.scan_decorator(d)
+            collector.scan_globals(path)
             routes.append({
                 'path': path,
                 'methods': methods,
@@ -549,7 +953,7 @@ def collect_routes():
                 'doc': doc.strip(),
                 'decorators': other_decs,
                 'path_params': path_params(path),
-                'inputs': {k: info[k] for k in ('json', 'query', 'files', 'form')},
+                'inputs': collector.result(),
                 'response_kinds': info['response_kinds'],
                 'responses': info['responses'],
                 'upstream_urls': info['upstream_urls'],
@@ -682,8 +1086,14 @@ def build_markdown(data):
     a(f"- Route decorators: **{data['counts']['route_decorators']}**, unique paths: **{data['counts']['unique_paths']}**")
     a('- Response envelope: JSON `{"ok": true/false, ...}`, errors use HTTP 4xx/5xx with `error`. '
       'Exceptions are documented per endpoint below.')
-    a('- Request fields listed below are **detected statically** from `request.json` / `request.args` / '
-      '`request.files` usage; always check the handler and the docstring for exact semantics.')
+    a('- Request fields are extracted **statically** from `request.get_json()` / `request.args` / '
+      '`request.files` / `request.form` / `request.headers` usage, including fields read inside helper '
+      'functions (e.g. `_ai_prepare`, `_collab_touch`, `_alang`). `type`, `default` and `required` are '
+      'inferred from literals, defaults, conversions and checks; `required` is heuristic (direct indexing '
+      'with no guard), so always check the handler and docstring for exact semantics.')
+    a('- Headers: `X-Lang` (`ru`/`en`) selects the language of server messages where `_alang` is used; '
+      '`X-Collab-Id` / `X-Collab-Name` identify a collaboration peer; `X-Collab-Token` is the room code '
+      'required for remote (non-localhost) writes and `/api/collab/*` while a room is active.')
     a('- Response shapes are static schemas of the handler returns (`status`, kind, top-level/nested fields); '
       '`dynamic` means the status comes from a helper or a variable. External Roblox calls are catalogued in '
       '[roblox-api.md](roblox-api.md).')
@@ -715,9 +1125,12 @@ def build_markdown(data):
                 a('- Path parameters: ' + ', '.join(
                     f"`{p['name']}` ({p['converter']})" for p in r['path_params']))
             inp = r['inputs']
-            for kind, label in (('json', 'JSON body'), ('query', 'Query'), ('files', 'Multipart files'), ('form', 'Form')):
+            for kind, label in (('json', 'JSON body'), ('query', 'Query'), ('files', 'Multipart files'),
+                                ('form', 'Form'), ('headers', 'Headers')):
                 if inp.get(kind):
-                    a(f"- {label}: " + ', '.join('`' + k + '`' for k in inp[kind]))
+                    a(f'- {label}:')
+                    for name, meta in inp[kind].items():
+                        a(f"  - {_format_field(name, meta)}")
             if r.get('responses'):
                 a('- Responses:')
                 for desc in r['responses']:

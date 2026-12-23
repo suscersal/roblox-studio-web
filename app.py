@@ -7861,7 +7861,27 @@ def api_lighting():
         b = num(lpr.get('Brightness'), 1.0)
         if b <= 0:
             continue
+        # beam direction for SpotLight/SurfaceLight: the Face normal turned by the part (and Attachment)
+        direction = None
+        if c != 'PointLight':
+            face = lpr.get('Face', 5)
+            normals = {0: (1, 0, 0), 1: (0, 1, 0), 2: (0, 0, 1), 3: (-1, 0, 0), 4: (0, -1, 0), 5: (0, 0, -1)}
+            names = {'Right': 0, 'Top': 1, 'Back': 2, 'Left': 3, 'Bottom': 4, 'Front': 5}
+            v = normals.get(names.get(str(face).split('.')[-1], face), (0, 0, -1))
+            chain = [anc, pmap.get(anc)] if r2c.get(anc) == 'Attachment' else [anc]
+            for part in chain:
+                pc = props.get(part, {}).get('CFrame')
+                if isinstance(pc, dict):
+                    m = get_rot_matrix(pc)
+                    v = tuple(m[i] * v[0] + m[i + 1] * v[1] + m[i + 2] * v[2] for i in (0, 3, 6))
+            direction = list(v)
+        angle = num(lpr.get('Angle'), 90.0)
+        flat = props.get(anc, {}).get('Size') or props.get(anc, {}).get('size')
+        if c == 'PointLight' and isinstance(flat, dict) and num(flat.get('y'), 9.0) <= 0.6 \
+                and min(num(flat.get('x'), 0.0), num(flat.get('z'), 0.0)) >= 1:
+            direction, angle = [0, -1, 0], 60.0    # a flat lamp panel: a soft ray downwards
         lights.append({'ref': r, 'x': pos[0], 'y': pos[1], 'z': pos[2], 'b': b,
+                       'dir': direction, 'angle': angle,
                        'range': num(lpr.get('Range'), 8.0),
                        'color': _rgb01(lpr.get('Color')) or [1.0, 1.0, 1.0]})
         if len(lights) >= MAX_MAP_LIGHTS:

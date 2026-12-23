@@ -2008,11 +2008,51 @@
         // Map lamps: one glow sprite per lamp. Lamps are split into three buckets by Range (spot size),
         // each bucket is ONE THREE.Points: no more than 3 draw calls at any number of lamps.
         let glowObjs = [];
+        // Light beams of SpotLight/SurfaceLight: see-through cones, all merged into one mesh (1 draw call).
+        // Additive blending, so the fade to black at the far end reads as fading to nothing.
+        function addLampBeams(L) {
+            if (currentQuality === 'low') return;
+            const pos = [], col = [], SEG = 14;
+            const vis = 0.035 + 0.06 * (1 - _dayFactor);
+            for (const l of L) {
+                if (!l.dir) continue;
+                const d = new THREE.Vector3().fromArray(l.dir).normalize();
+                const u = new THREE.Vector3(0, 1, 0);
+                if (Math.abs(d.y) > 0.9) u.set(1, 0, 0);
+                u.cross(d).normalize();
+                const w = new THREE.Vector3().crossVectors(d, u);
+                const len = Math.min(l.range, 14);
+                const rad = len * Math.tan(Math.min(l.angle, 120) * Math.PI / 360);
+                const k = vis * Math.max(0.4, Math.min(1.5, l.b / 2));
+                const rim = i => {
+                    const a = i / SEG * Math.PI * 2, c = Math.cos(a) * rad, s = Math.sin(a) * rad;
+                    return [l.x + d.x * len + u.x * c + w.x * s, l.y + d.y * len + u.y * c + w.y * s, l.z + d.z * len + u.z * c + w.z * s];
+                };
+                for (let i = 0; i < SEG; i++) {
+                    pos.push(l.x, l.y, l.z, ...rim(i), ...rim(i + 1));
+                    col.push(l.color[0] * k, l.color[1] * k, l.color[2] * k, 0, 0, 0, 0, 0, 0);
+                }
+            }
+            if (!pos.length) return;
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+            const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+                vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending, fog: false,
+            }));
+            mesh.renderOrder = 4;
+            mesh.raycast = () => { };   // a beam must not catch taps meant for parts
+            scene.add(mesh);
+            glowObjs.push(mesh);
+        }
+
         function rebuildMapGlow() {
             for (const g of glowObjs) { scene.remove(g); g.geometry.dispose(); g.material.dispose(); }
             glowObjs = [];
             const L = mapLighting && mapLighting.lights;
-            if (!L || !L.length) return;   // 3 draw calls at most, so it is drawn on every preset (on low the lamps used to be invisible)
+            if (!L || !L.length) return;
+            addLampBeams(L);   // 3 draw calls at most, so it is drawn on every preset (on low the lamps used to be invisible)
             if (!_glowTex) {
                 const c = document.createElement('canvas');
                 c.width = c.height = 64;
