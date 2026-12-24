@@ -63,12 +63,12 @@ jobs:
           echo "$CHANGED"
 
           # Files that NEVER require a full build (documentation, README, etc.)
-          IGNORE_REGEX='^(README\.md|\.github/.*\.md|docs/.*|\.gitignore|LICENSE)$'
+          IGNORE_REGEX='^(README\.md|\.github/.*\.md|docs/.*|tests/.*|tools/.*|screenshots/.*|vendor/.*|content/.*|AGENTS\.md|\.gitignore|LICENSE)$'
 
           # "Hot" paths — what goes into scripts/sync-android-python.sh
           # and doesn't require rebuilding native code. icons.txt/icons/ are not
           # included — see the explanation above the job.
-          HOT_REGEX='^(app\.py|rbxl_parser\.py|index\.html|style\.css|script\.js|assistant\.js|collab\.js|cloud\.js|plugins\.js|class_metadata\.py)$'
+          HOT_REGEX='^(src/.*|app\.py|rbxl_parser\.py|index\.html|style\.css|script\.js|assistant\.js|collab\.js|cloud\.js|plugins\.js|class_metadata\.py)$'
 
           # We remove from the change list files that don't affect the build at all
           NON_IGNORED=$(echo "$CHANGED" | grep -Ev "$IGNORE_REGEX" || true)
@@ -225,6 +225,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # app.py / script.js are assembled from src/ — don't ship a stale build
+      - name: Check that built files match src/
+        run: python3 tools/build.py --check
 
       - name: Sync Python sources into the Android project
         run: bash scripts/sync-android-python.sh
