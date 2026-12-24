@@ -1,10 +1,14 @@
-/* Material Generator: «🎨» in the top bar. Native Roblox Material Generator via Open Cloud
+/* Material Generator: a button in the top bar. Native Roblox Material Generator via Open Cloud
    Generative AI (material-generation/v2, API key first, then account cookie) with a local
    procedural fallback. Creates/updates a MaterialVariant under MaterialService and assigns
    it to the selected Part. The API key/cookie stay on the server; the server side is the
    /api/material/* block in app.py. A self-contained file modelled on cloud.js. */
 (function () {
     'use strict';
+
+    // toolbar icon: a brick wall and a magic wand
+    const ICON = '<svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true" style="vertical-align:middle">'
+        + '<rect x="3" y="15" width="46" height="46" rx="4" fill="#efe3d3"/><path fill="#c8593a" d="M5 17h20v12H5zm22 0h20v12H27zM5 31h9v13H5zm11 0h20v13H16zm22 0h9v13h-9zM5 46h20v13H5zm22 0h20v13H27z"/><path stroke="#fff" stroke-width="12" stroke-linecap="round" d="M26 40 49 17"/><path stroke="#2d2f36" stroke-width="7" stroke-linecap="round" d="M26 40 49 17"/><path stroke="#fff" stroke-width="7" stroke-linecap="round" d="M44 22l5-5"/><g fill="#ffcc33" stroke="#2d2f36" stroke-width="1.5" stroke-linejoin="round"><path d="M52 1l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M32 3l2 4 4 2-4 2-2 4-2-4-4-2 4-2zM58 28l1.5 3.500 3.500 1.500-3.500 1.500L58 38l-1.500-3.500L53 33l3.500-1.500z"/></g></svg>';
 
     const DICT = {
         ru: {
@@ -514,7 +518,7 @@
     if (bar) {
         const b = document.createElement('button');
         b.className = 'm-keep';
-        b.textContent = '🎨';
+        b.innerHTML = ICON;
         b.title = T('btn_title');
         b.setAttribute('aria-label', T('btn_title'));
         b.onclick = openMaterialDialog;
