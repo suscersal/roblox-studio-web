@@ -345,8 +345,9 @@
     }
 
     async function pollGenerated(seq, op, started) {
+        let last = '';
         while (alive(seq)) {
-            if (Date.now() - started > 240000) { failBusy(T('gen_timeout')); return; }
+            if (Date.now() - started > 240000) { failBusy(T('gen_timeout') + ' ' + last); return; }
             const sec = Math.max(0, Math.round((Date.now() - started) / 1000));
             sayMsg(T('gen_wait', { s: sec }) + (S.via ? ' · ' + viaText(S.via) : ''), true);
             await sleep(sec < 2 ? 900 : 1500);
@@ -355,6 +356,7 @@
             if (!alive(seq)) return;
             if (!r.ok) { failBusy(r.error || T('gen_failed')); return; }
             const d = r.data || {};
+            last = JSON.stringify({ status: d.status, error: d.error, keys: Object.keys(d) }).slice(0, 300);
             const st = String(d.status || '').toLowerCase();
             if (st === 'complete') {
                 const mats = Array.isArray(d.materials) ? d.materials.filter(x => x && typeof x === 'object') : [];
