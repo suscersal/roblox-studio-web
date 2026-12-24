@@ -21,7 +21,7 @@ APP = ROOT / 'app.py'
 BASE_URL = 'http://127.0.0.1:47182'   # PORT in app.py (may shift by a few ports if busy)
 
 JS_FILES = ('script.js', 'cloud.js', 'collab.js', 'assistant.js', 'plugins.js',
-            'script-pathfinding.js', 'index.html')
+            'material.js', 'script-pathfinding.js', 'index.html')
 
 GROUP_ORDER = (
     'Publishing',
@@ -41,7 +41,7 @@ GROUP_ORDER = (
 
 def classify(path):
     if (path in ('/', '/style.css', '/script.js', '/collab.js', '/cloud.js',
-                 '/plugins.js', '/assistant.js')
+                 '/plugins.js', '/assistant.js', '/material.js')
             or path.startswith(('/vendor/', '/icons/'))):
         return 'Static & Frontend'
     if path.startswith('/api/publish'):
@@ -62,6 +62,8 @@ def classify(path):
     if path.startswith(('/api/open', '/api/new', '/api/save', '/api/browse',
                         '/api/recents', '/api/export', '/api/import')):
         return 'Files & Places'
+    if path.startswith('/api/material'):
+        return 'Scene & Assets'
     if path.startswith(('/api/asset', '/api/cache', '/api/union_mesh')):
         return 'Scene & Assets'
     if path.startswith(('/api/all_instances', '/api/scripts', '/api/gui_tree', '/api/tree',

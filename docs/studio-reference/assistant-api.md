@@ -7,8 +7,9 @@ the HTTP schemas below were verified from the captured requests/responses, and t
 captured SignalR frames. Where a path is only visible in plugin strings it is marked as such.
 
 > **This is an internal Studio API, not a public or Open Cloud API.** It relies on the Studio session cookie
-> (`.ROBLOSECURITY`), is undocumented by Roblox and can change without notice. Nothing in `roblox-studio-web`
-> calls these endpoints; this page exists as reference ground truth for the assistant and for future
+> (`.ROBLOSECURITY`), is undocumented by Roblox and can change without notice. `roblox-studio-web` implements only a
+> text/thinking subset of `POST /studio-assistant/v1/conversation` plus the userhub SignalR stream (`POST /api/assistant/chat`,
+> preset `roblox://studio-assistant`); the other endpoints and tools on this page remain reference ground truth for future
 > compatibility work. Never copy real cookie/CSRF values into docs, logs or commits.
 
 ## 1. Endpoints

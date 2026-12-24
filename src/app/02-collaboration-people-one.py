@@ -46,7 +46,7 @@ def _collab_who():
 
 
 def _collab_push(typ, ref=None, name='', cls='', prop='', n=1, undo=None, redo=None,
-                 who=None, remote=False):
+                 who=None, remote=False, coalesce=True):
     """Appends an operation to the log (call under _collab_cond). remote=True — the edit
     came through git from another author (who): we write it to our own log, but don't send it back."""
     c = _collab
@@ -58,7 +58,7 @@ def _collab_push(typ, ref=None, name='', cls='', prop='', n=1, undo=None, redo=N
     last = c['ops'][-1] if c['ops'] else None
     # consecutive edits of the SAME property by one person within 5 s — one entry
     # (an input field / script autosave): undo stays the very first old value
-    if (typ == 'set' and not remote and last and last['type'] == 'set' and cid and last['byId'] == cid
+    if (coalesce and typ == 'set' and not remote and last and last['type'] == 'set' and cid and last['byId'] == cid
             and last['ref'] == ref and last['prop'] == prop and time.time() - last['t'] < 5):
         c['rev'] += 1
         last.update(rev=c['rev'], t=time.time(), redo=redo)
@@ -109,9 +109,26 @@ def _collab_apply(parsed, acts):
             parsed['referent_to_class'][a[1]] = a[2]
             parsed['parent_map'][a[1]] = a[3]
             parsed['props'][a[1]] = _copy.deepcopy(a[4])
+            if a[2] == 'MaterialService' and a[3] == -1:
+                sr = parsed.get('service_refs')
+                if not isinstance(sr, set):
+                    sr = set(sr or ())
+                    parsed['service_refs'] = sr
+                sr.add(a[1])
+            elif a[2] == 'MaterialVariant':
+                types_map = globals().get('_MAT_VARIANT_TYPES')
+                pt = parsed.get('prop_types')
+                if isinstance(types_map, dict) and (pt is None or isinstance(pt, dict)):
+                    if pt is None:
+                        pt = parsed['prop_types'] = {}
+                    for prop_name, type_id in types_map.items():
+                        pt[('MaterialVariant', prop_name)] = type_id
         elif k == 'rm':
             for d in ('referent_to_class', 'parent_map', 'props'):
                 parsed[d].pop(a[1], None)
+            sr = parsed.get('service_refs')
+            if isinstance(sr, set):
+                sr.discard(a[1])
         elif k == 'parent':
             if a[1] in parsed['referent_to_class']:
                 parsed['parent_map'][a[1]] = a[2]

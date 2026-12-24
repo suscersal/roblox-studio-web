@@ -821,6 +821,22 @@ def _asset_url_num(value):
     return m.group() if m else None
 
 
+_MATERIAL_LOCAL_MAP_RE = _re.compile(
+    r'^localmat:[0-9a-f]{16}:(?:color|normal|metalness|roughness)$')
+
+
+def _material_map_ref(value):
+    """MaterialVariant texture: 'rbxassetid://123' -> '123', while a local fallback map
+    'localmat:<token>:<kind>' stays a string (the hex token has digits, so _asset_url_num
+    would cut a wrong numeric id out of it)."""
+    if not value:
+        return None
+    s = str(value).strip()
+    if _MATERIAL_LOCAL_MAP_RE.match(s):
+        return s
+    return _asset_url_num(s)
+
+
 # The parts of an R6 character that clothing lies on (Shirt/Pants from sibling
 # children of the same Model): shirt — torso and arms, pants — torso and legs
 # (in the 585x559 template arms/legs lie in the same rectangles,
@@ -1004,10 +1020,10 @@ def build_all_scene_objects():
         vp = parsed['props'].get(vref, {})
         material_variants[(vp.get('Name'), vp.get('BaseMaterial'))] = {
             'name': vp.get('Name'),
-            'colorMap': _asset_url_num(vp.get('ColorMap')),
-            'normalMap': _asset_url_num(vp.get('NormalMap')),
-            'roughnessMap': _asset_url_num(vp.get('RoughnessMap')),
-            'metalnessMap': _asset_url_num(vp.get('MetalnessMap')),
+            'colorMap': _material_map_ref(vp.get('ColorMap')),
+            'normalMap': _material_map_ref(vp.get('NormalMap')),
+            'roughnessMap': _material_map_ref(vp.get('RoughnessMap')),
+            'metalnessMap': _material_map_ref(vp.get('MetalnessMap')),
             'studsPerTile': safe_float(vp.get('StudsPerTile', 10.0), 10.0) or 10.0,
         }
 

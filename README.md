@@ -27,6 +27,7 @@
 - **Скрипты и Play:** редактор Lua, запуск скриптов и GUI (Lua VM fengari), физика и управление персонажем — экспериментально
 - **Расширения:** плагины `.lua` / `.luau` / `.rbxm`, Toolbox, ИИ-ассистент, совместная работа по коду комнаты
 - **Облако:** открытие и публикация мест через Roblox
+- **Материалы:** генератор материалов Roblox (Open Cloud Generative AI), локальный procedural fallback и применение MaterialVariant к выбранному Part — [как пользоваться](docs/material-generator.md)
 - **Интерфейс:** стиль macOS, горизонтальная раскладка для телефона, эффект стекла, русский и английский
 - **Android:** приложение с обновлениями по воздуху и откатом неудачного обновления
 
@@ -51,6 +52,7 @@ A Roblox Studio clone built with **Flask + Three.js** and a custom binary `.rbxl
 - **Scripts & Play:** Lua editor, script and GUI execution (fengari Lua VM), physics and character controls — experimental
 - **Extensions:** `.lua` / `.luau` / `.rbxm` plugins, Toolbox, AI assistant, room-code collaboration
 - **Cloud:** open and publish places through Roblox
+- **Materials:** Roblox Material Generator (Open Cloud Generative AI), local procedural fallback and applying a MaterialVariant to the selected Part — [how to use](docs/material-generator.md) (Russian)
 - **Interface:** macOS style, landscape phone layout, glass effect, English and Russian
 - **Android:** app with over-the-air updates and rollback of a failed update
 

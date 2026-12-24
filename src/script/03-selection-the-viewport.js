@@ -1190,16 +1190,24 @@
         function getTiledTexture(id, rx, ry, srgb) {
             const key = id + '_' + rx.toFixed(2) + '_' + ry.toFixed(2) + (srgb ? 's' : 'l');
             if (_tiledTexCache[key]) return _tiledTexCache[key];
+            const localMap = /^localmat:([0-9a-f]{16}):(color|normal|metalness|roughness)$/.exec(String(id || ''));
+            const url = localMap
+                ? '/api/material/map-file/' + localMap[1] + '/' + localMap[2] + '.png'
+                : '/api/asset-proxy?id=' + encodeURIComponent(id);
             let resolveTiled;
             _trackLoad(new Promise((res) => { resolveTiled = res; }));
-            const tex = new THREE.TextureLoader().load('/api/asset-proxy?id=' + id, (l) => {
+            const tex = new THREE.TextureLoader().load(url, (l) => {
                 l.wrapS = l.wrapT = THREE.RepeatWrapping;
                 l.repeat.set(rx, ry);
                 if (srgb) l.encoding = THREE.sRGBEncoding;
                 l.anisotropy = renderer.capabilities.getMaxAnisotropy();
                 l.needsUpdate = true;
                 resolveTiled();
-            }, undefined, () => { logLuaOutput('warn', t('warn_texture_failed', { id })); reportAssetFailure(id); resolveTiled(); });
+            }, undefined, () => {
+                logLuaOutput('warn', t('warn_texture_failed', { id }));
+                if (!localMap) reportAssetFailure(id);
+                resolveTiled();
+            });
             _tiledTexCache[key] = tex;
             return tex;
         }

@@ -1,0 +1,527 @@
+/* Material Generator: «🎨» in the top bar. Native Roblox Material Generator via Open Cloud
+   Generative AI (material-generation/v2, API key first, then account cookie) with a local
+   procedural fallback. Creates/updates a MaterialVariant under MaterialService and assigns
+   it to the selected Part. The API key/cookie stay on the server; the server side is the
+   /api/material/* block in app.py. A self-contained file modelled on cloud.js. */
+(function () {
+    'use strict';
+
+    const DICT = {
+        ru: {
+            btn_title: 'Материалы (Material Generator)',
+            title: '🎨 Материалы (Material Generator)',
+            hint: 'Родной генератор Roblox (Open Cloud Generative AI): нужен API-ключ с правами asset-generation:write и asset-generation:read или вход в аккаунт. API экспериментальный и может быть не включён для аккаунта — тогда используйте локальную генерацию.',
+            local_hint: 'Локальные карты (localmat:…) сохраняются во временный кэш и работают только в этом редакторе — Roblox Studio их не отрисует.',
+            quality_hint: 'Текстуры MaterialVariant видны при включённом качестве High (текстуры в настройках качества).',
+            part_sel: 'Выбранный Part: #{ref}',
+            part_none: 'Выберите Part в сцене (в Explorer или кликом по сцене).',
+            prompt: 'Описание материала (промпт)',
+            prompt_ph: 'Например: старая деревянная доска с трещинами',
+            samples: 'Сэмплы',
+            name: 'Имя MaterialVariant',
+            base: 'BaseMaterial',
+            studs: 'StudsPerTile',
+            gen: 'Сгенерировать (Roblox)',
+            local: 'Локально',
+            upload: 'Загрузить в Roblox',
+            apply: 'Применить к выбранному Part',
+            close: 'Закрыть',
+            err: 'Ошибка',
+            sample_n: 'Вариант {i}',
+            sample_sel: 'Выбран вариант {i} из {n}. Загрузите его в Roblox, чтобы применить.',
+            map_color: 'Color',
+            map_normal: 'Normal',
+            map_metalness: 'Metalness',
+            map_roughness: 'Roughness',
+            no_map: 'нет карты',
+            gen_start: 'Запускаю генерацию в Roblox…',
+            gen_wait: 'Генерация материала в Roblox… ({s} с)',
+            gen_done: '✅ Готово: вариантов — {n}. Выберите вариант и загрузите его в Roblox.',
+            gen_empty: 'Roblox не вернул материалы — попробуйте ещё раз.',
+            gen_failed: 'Генерация материала не удалась.',
+            gen_timeout: 'Roblox слишком долго не отвечает — попробуйте ещё раз или локальную генерацию.',
+            local_start: 'Генерирую локальные карты…',
+            local_done: '✅ Локальные карты готовы. Можно применить к выбранному Part.',
+            local_failed: 'Локальная генерация не удалась.',
+            upload_start: 'Загружаю материал в Roblox…',
+            upload_wait: 'Загрузка в Roblox… ({s} с)',
+            upload_done: '✅ Материал загружен в Roblox. Можно применить.',
+            upload_failed: 'Не удалось загрузить материал в Roblox.',
+            upload_timeout: 'Roblox слишком долго не отвечает на загрузку — попробуйте ещё раз.',
+            apply_start: 'Создаю MaterialVariant и применяю…',
+            apply_done: '✅ MaterialVariant применён',
+            apply_failed: 'Не удалось применить материал.',
+            need_prompt: 'Введите промпт (до 1000 символов).',
+            need_part: 'Сначала выберите Part в сцене.',
+            need_upload: 'Сначала сгенерируйте и загрузите материал (или локальные карты).',
+            need_studs: 'StudsPerTile должен быть числом от 0.1 до 1000.',
+            need_name: 'Имя материала — до 100 символов.',
+            via_api: 'через API-ключ',
+            via_cookie: 'через вход в аккаунт (cookie)',
+            sample_wait: 'Загружаю превью карт…',
+        },
+        en: {
+            btn_title: 'Materials (Material Generator)',
+            title: '🎨 Materials (Material Generator)',
+            hint: 'Native Roblox generator (Open Cloud Generative AI): an API key with asset-generation:write and asset-generation:read or an account login is required. The API is experimental and may be disabled for an account — use local generation then.',
+            local_hint: 'Local maps (localmat:…) are saved in a temporary cache and work only in this editor — Roblox Studio will not render them.',
+            quality_hint: 'MaterialVariant textures are visible with High quality (textures enabled in quality settings).',
+            part_sel: 'Selected Part: #{ref}',
+            part_none: 'Select a Part in the scene (in Explorer or by clicking the scene).',
+            prompt: 'Material description (prompt)',
+            prompt_ph: 'For example: an old wooden plank with cracks',
+            samples: 'Samples',
+            name: 'MaterialVariant name',
+            base: 'BaseMaterial',
+            studs: 'StudsPerTile',
+            gen: 'Generate (Roblox)',
+            local: 'Local',
+            upload: 'Upload to Roblox',
+            apply: 'Apply to selected Part',
+            close: 'Close',
+            err: 'Error',
+            sample_n: 'Variant {i}',
+            sample_sel: 'Variant {i} of {n} selected. Upload it to Roblox to apply.',
+            map_color: 'Color',
+            map_normal: 'Normal',
+            map_metalness: 'Metalness',
+            map_roughness: 'Roughness',
+            no_map: 'no map',
+            gen_start: 'Starting generation in Roblox…',
+            gen_wait: 'Generating material in Roblox… ({s} s)',
+            gen_done: '✅ Done: {n} variant(s). Pick a variant and upload it to Roblox.',
+            gen_empty: 'Roblox returned no materials — try again.',
+            gen_failed: 'Material generation failed.',
+            gen_timeout: 'Roblox is taking too long — try again or use local generation.',
+            local_start: 'Generating local maps…',
+            local_done: '✅ Local maps are ready. You can apply them to the selected Part.',
+            local_failed: 'Local generation failed.',
+            upload_start: 'Uploading the material to Roblox…',
+            upload_wait: 'Uploading to Roblox… ({s} s)',
+            upload_done: '✅ Material uploaded to Roblox. Ready to apply.',
+            upload_failed: 'Could not upload the material to Roblox.',
+            upload_timeout: 'Roblox is taking too long to upload — try again.',
+            apply_start: 'Creating MaterialVariant and applying…',
+            apply_done: '✅ MaterialVariant applied',
+            apply_failed: 'Could not apply the material.',
+            need_prompt: 'Enter a prompt (up to 1000 characters).',
+            need_part: 'Select a Part in the scene first.',
+            need_upload: 'Generate and upload a material first (or use local maps).',
+            need_studs: 'StudsPerTile must be a number from 0.1 to 1000.',
+            need_name: 'The material name must be up to 100 characters.',
+            via_api: 'via API key',
+            via_cookie: 'via account login (cookie)',
+            sample_wait: 'Loading map previews…',
+        },
+    };
+    const BASES = [
+        [256, 'Plastic'], [272, 'SmoothPlastic'], [288, 'Neon'], [512, 'Wood'], [528, 'WoodPlanks'],
+        [784, 'Marble'], [788, 'Basalt'], [800, 'Slate'], [804, 'CrackedLava'], [816, 'Concrete'],
+        [820, 'Limestone'], [832, 'Granite'], [836, 'Pavement'], [848, 'Brick'], [864, 'Pebble'],
+        [880, 'Cobblestone'], [896, 'Rock'], [912, 'Sandstone'], [1040, 'CorrodedMetal'],
+        [1056, 'DiamondPlate'], [1072, 'Foil'], [1088, 'Metal'], [1280, 'Grass'], [1284, 'LeafyGrass'],
+        [1296, 'Sand'], [1312, 'Fabric'], [1328, 'Snow'], [1344, 'Mud'], [1360, 'Ground'],
+        [1376, 'Asphalt'], [1392, 'Salt'], [1536, 'Ice'], [1552, 'Glacier'], [1568, 'Glass'],
+        [1584, 'ForceField'],
+    ];
+    const KINDS = ['color', 'normal', 'metalness', 'roughness'];
+    const MAP_FIELDS = [
+        ['color', ['colorMapUrl', 'colorMap', 'ColorMap', 'color']],
+        ['normal', ['normalMapUrl', 'normalMap', 'NormalMap', 'normal']],
+        ['metalness', ['metalnessMapUrl', 'metalnessMap', 'MetalnessMap', 'metalness']],
+        ['roughness', ['roughnessMapUrl', 'roughnessMap', 'RoughnessMap', 'roughness']],
+    ];
+
+    function lang() {
+        try { if (typeof LANG !== 'undefined' && DICT[LANG]) return LANG; } catch (e) { /* LANG is not declared yet */ }
+        return 'en';
+    }
+    function T(k, v) {
+        let s = (DICT[lang()] || DICT.en)[k] || DICT.en[k] || k;
+        if (v) for (const x in v) s = s.split('{' + x + '}').join(v[x]);
+        return s;
+    }
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const $ = id => document.getElementById(id);
+    function say(msg, type) { try { notify(msg, type); } catch (e) { console.log(msg); } }
+    async function call(method, url, body) {
+        try {
+            const opts = { method: method, headers: { 'Content-Type': 'application/json', 'X-Lang': lang() } };
+            if (body !== undefined) opts.body = JSON.stringify(body);
+            const r = await fetch(url, opts);
+            const js = await r.json();
+            if (!js || typeof js !== 'object') return { ok: false, error: r.status + ' ' + T('err') };
+            return js;
+        } catch (e) {
+            return { ok: false, error: String(e) };
+        }
+    }
+    const viaText = v => v === 'api-key' ? T('via_api') : v === 'cookie' ? T('via_cookie') : '';
+    const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+    function selectedPartRef() {
+        try {
+            const r = (typeof selectedRef !== 'undefined') ? selectedRef : null;
+            if (r === null || r === undefined) return null;
+            const n = parseInt(r, 10);
+            return isFinite(n) && n >= 0 ? n : null;
+        } catch (e) { return null; }
+    }
+    function updatePartLine() {
+        const el = $('mt-part');
+        if (!el) return;
+        const ref = selectedPartRef();
+        el.textContent = ref === null ? T('part_none') : T('part_sel', { ref: ref });
+        el.style.color = ref === null ? '#fca5a5' : '#9ca3af';
+    }
+    function mapsFromMaterial(m) {
+        const out = {};
+        for (const pair of MAP_FIELDS) {
+            const kind = pair[0];
+            let v = '';
+            for (const k of pair[1]) {
+                if (m && m[k] !== null && m[k] !== undefined && m[k] !== '') { v = String(m[k]); break; }
+            }
+            out[kind] = v;
+        }
+        return out;
+    }
+
+    function shell() {
+        const baseOpts = BASES.map(b => '<option value="' + b[0] + '"' + (b[0] === 256 ? ' selected' : '') + '>' +
+            esc(b[1]) + ' (' + b[0] + ')</option>').join('');
+        const tiles = KINDS.map(k => '<div style="min-width:0">' +
+            '<div style="position:relative;aspect-ratio:1;background:#1d1d1f;border-radius:6px;overflow:hidden;display:flex;align-items:center;justify-content:center">' +
+            '<img id="mt-img-' + k + '" data-nolog="1" alt="" style="width:100%;height:100%;object-fit:cover;display:none">' +
+            '<span id="mt-ph-' + k + '" style="font-size:11px;opacity:.55;position:absolute;padding:4px;text-align:center">—</span>' +
+            '</div><div style="font-size:11px;margin-top:3px;opacity:.8">' + T('map_' + k) + '</div></div>').join('');
+        return '<style>#modal-content:has(#mt-prompt){width:min(800px,96vw)!important;max-width:96vw!important;max-height:92vh;overflow:auto}' +
+            '#mt-previews img{background:#111}#mt-msg{min-height:1.2em;margin:6px 0;font-size:13px}</style>' +
+            '<h3>' + T('title') + '</h3>' +
+            '<p style="opacity:.72;font-size:12px;margin:4px 0 8px">' + T('hint') + '</p>' +
+            '<p id="mt-part" style="font-size:12px;margin:4px 0 8px"></p>' +
+            '<label>' + T('prompt') + '<textarea id="mt-prompt" rows="2" maxlength="1000" placeholder="' + esc(T('prompt_ph')) +
+            '" style="width:100%;box-sizing:border-box;resize:vertical;background:#1c1c1e;color:inherit;border:1px solid #3a3a3c;border-radius:6px;padding:6px"></textarea></label>' +
+            '<div class="modal-row" style="gap:6px;flex-wrap:wrap;align-items:flex-end">' +
+            '<label style="flex:0 0 auto">' + T('samples') + '<select id="mt-samples-count" style="width:auto"><option value="1">1</option>' +
+            '<option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></label>' +
+            '<label style="flex:1;min-width:130px">' + T('base') + '<select id="mt-base" style="width:100%">' + baseOpts + '</select></label>' +
+            '<label style="flex:0 0 95px">' + T('studs') + '<input id="mt-studs" type="number" min="0.1" max="1000" step="0.5" value="10" style="width:100%"></label>' +
+            '<label style="flex:1;min-width:140px">' + T('name') + '<input id="mt-name" maxlength="100" value="GeneratedMaterial" style="width:100%"></label>' +
+            '</div>' +
+            '<div class="modal-row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' +
+            '<button id="mt-gen" class="blue">' + T('gen') + '</button>' +
+            '<button id="mt-local">' + T('local') + '</button>' +
+            '<button id="mt-upload" class="blue">' + T('upload') + '</button>' +
+            '</div>' +
+            '<p id="mt-msg" style="color:#9ca3af"></p>' +
+            '<div id="mt-samples" class="modal-row" style="gap:6px;flex-wrap:wrap;margin:4px 0 6px"></div>' +
+            '<div id="mt-previews" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">' + tiles + '</div>' +
+            '<p id="mt-local-warn" style="display:none;font-size:12px;color:#fbbf24;margin:6px 0 0">' + T('local_hint') + '</p>' +
+            '<p style="font-size:11px;opacity:.6;margin:4px 0 0">' + T('quality_hint') + '</p>' +
+            '<div class="modal-row" style="margin-top:8px">' +
+            '<button id="mt-apply" class="green">' + T('apply') + '</button>' +
+            '<button id="mt-close">' + T('close') + '</button></div>';
+    }
+
+    const S = {
+        seq: 0, busy: false, mode: '', operationId: '', uploadOpId: '', via: '',
+        materials: [], sampleIndex: 0, maps: null, local: false, uploaded: false,
+    };
+    const PREVIEW_CACHE = {};
+
+    function alive(seq) {
+        if (seq !== S.seq) return false;
+        const ov = $('modal-overlay');
+        return !!(ov && ov.classList.contains('show') && $('mt-msg'));
+    }
+    function sayMsg(text, ok) {
+        const m = $('mt-msg');
+        if (!m) return;
+        m.style.color = ok ? '#9ca3af' : '#fca5a5';
+        m.textContent = text || '';
+    }
+    function updateButtons() {
+        if (!$('mt-msg')) return;
+        const ref = selectedPartRef();
+        const ready = !!(S.local || S.uploaded) && !!S.maps;
+        const b = S.busy;
+        $('mt-gen').disabled = b;
+        $('mt-local').disabled = b;
+        $('mt-upload').disabled = b || !S.materials.length || S.uploaded;
+        $('mt-apply').disabled = b || !ready || ref === null;
+        $('mt-close').disabled = false;
+        const sc = $('mt-samples');
+        if (sc) sc.querySelectorAll('button').forEach(x => { x.disabled = b; });
+    }
+    function endBusy() { S.busy = false; S.mode = ''; updateButtons(); }
+    function failBusy(msg) { endBusy(); sayMsg(msg || T('err'), false); }
+    function localWarn() {
+        const el = $('mt-local-warn');
+        if (el) el.style.display = S.local ? 'block' : 'none';
+    }
+    function renderSamples() {
+        const box = $('mt-samples');
+        if (!box) return;
+        box.innerHTML = S.materials.map((m, i) =>
+            '<button data-i="' + i + '" class="' + (i === S.sampleIndex ? 'blue' : '') + '">' +
+            esc(T('sample_n', { i: i + 1 })) + '</button>').join('');
+    }
+
+    function directMapUrl(raw) {
+        const s = String(raw || '').trim();
+        if (!s) return null;
+        let m = /^localmat:[0-9a-f]{16}:(color|normal|metalness|roughness)$/.exec(s);
+        if (m) return '/api/material/map-file/' + s.slice(9, 25) + '/' + m[1] + '.png';
+        if (s.indexOf('/api/material/map-file/') === 0) return s;
+        m = /^rbxassetid:\/\/(\d+)$/.exec(s);
+        if (m) return '/api/asset-proxy?id=' + m[1];
+        if (/^\d{1,30}$/.test(s)) return '/api/asset-proxy?id=' + s;
+        return null;
+    }
+    async function resolvePreview(raw) {
+        const direct = directMapUrl(raw);
+        if (direct) return direct;
+        const s = String(raw || '').trim();
+        if (!/^https:\/\//i.test(s)) return null;
+        if (!PREVIEW_CACHE[s]) {
+            PREVIEW_CACHE[s] = (async () => {
+                const r = await call('POST', '/api/material/preview', { url: s });
+                if (!r.ok || !r.url) { delete PREVIEW_CACHE[s]; return null; }
+                return r.url;
+            })();
+        }
+        return await PREVIEW_CACHE[s];
+    }
+    async function renderPreviews(maps, seq) {
+        for (const kind of KINDS) {
+            const img = $('mt-img-' + kind), ph = $('mt-ph-' + kind);
+            if (!img || !ph) continue;
+            img.style.display = 'none';
+            img.removeAttribute('src');
+            ph.style.display = 'block';
+            const raw = maps && maps[kind];
+            ph.textContent = raw ? '…' : T('no_map');
+            if (!raw) continue;
+            const url = await resolvePreview(raw);
+            if (seq !== S.seq) return;
+            const img2 = $('mt-img-' + kind), ph2 = $('mt-ph-' + kind);
+            if (!img2 || !ph2) return;
+            if (!url) { ph2.textContent = T('no_map'); continue; }
+            img2.onload = () => { img2.style.display = 'block'; ph2.style.display = 'none'; };
+            img2.onerror = () => { img2.style.display = 'none'; img2.removeAttribute('src'); ph2.style.display = 'block'; ph2.textContent = T('no_map'); };
+            img2.src = url;
+        }
+    }
+
+    function resetResult(seq) {
+        S.operationId = ''; S.uploadOpId = ''; S.via = '';
+        S.materials = []; S.sampleIndex = 0; S.maps = null;
+        S.local = false; S.uploaded = false;
+        if ($('mt-samples')) $('mt-samples').innerHTML = '';
+        localWarn();
+        renderPreviews(null, seq);
+    }
+    function selectSample(i) {
+        if (i < 0 || i >= S.materials.length) return;
+        S.sampleIndex = i;
+        S.uploaded = false; S.local = false;
+        S.maps = mapsFromMaterial(S.materials[i]);
+        localWarn(); renderSamples(); updateButtons();
+        const seq = S.seq;
+        sayMsg(T('sample_sel', { i: i + 1, n: S.materials.length }) +
+            (S.via ? ' · ' + viaText(S.via) : ''), true);
+        renderPreviews(S.maps, seq);
+    }
+    function promptValue() {
+        const el = $('mt-prompt');
+        const p = el ? el.value.trim() : '';
+        if (!p || p.length > 1000) { sayMsg(T('need_prompt'), false); return null; }
+        return p;
+    }
+
+    async function pollGenerated(seq, op, started) {
+        while (alive(seq)) {
+            if (Date.now() - started > 240000) { failBusy(T('gen_timeout')); return; }
+            const sec = Math.max(0, Math.round((Date.now() - started) / 1000));
+            sayMsg(T('gen_wait', { s: sec }) + (S.via ? ' · ' + viaText(S.via) : ''), true);
+            await sleep(sec < 2 ? 900 : 1500);
+            if (!alive(seq)) return;
+            const r = await call('POST', '/api/material/status', { operationId: op });
+            if (!alive(seq)) return;
+            if (!r.ok) { failBusy(r.error || T('gen_failed')); return; }
+            const d = r.data || {};
+            const st = String(d.status || '').toLowerCase();
+            if (st === 'complete') {
+                const mats = Array.isArray(d.materials) ? d.materials.filter(x => x && typeof x === 'object') : [];
+                if (!mats.length) { failBusy(T('gen_empty')); return; }
+                S.materials = mats; S.sampleIndex = 0; S.busy = false; S.mode = '';
+                selectSample(0);
+                sayMsg(T('gen_done', { n: mats.length }) + (S.via ? ' · ' + viaText(S.via) : ''), true);
+                return;
+            }
+            if (st === 'failed') {
+                const e = d.error;
+                const msg = (e && typeof e === 'object' && e.message) ? String(e.message)
+                    : (typeof e === 'string' ? e : '');
+                failBusy(msg || T('gen_failed'));
+                return;
+            }
+        }
+    }
+    async function doGenerate() {
+        if (S.busy) return;
+        const prompt = promptValue();
+        if (!prompt) return;
+        const countEl = $('mt-samples-count');
+        const samples = countEl ? (parseInt(countEl.value, 10) || 2) : 2;
+        const seq = S.seq;
+        resetResult(seq);
+        S.busy = true; S.mode = 'gen'; updateButtons();
+        sayMsg(T('gen_start'), true);
+        const r = await call('POST', '/api/material/generate', { prompt: prompt, samples: samples });
+        if (!alive(seq)) return;
+        if (!r.ok || !r.data || !r.data.operationId) { failBusy(r.error || T('gen_failed')); return; }
+        S.operationId = String(r.data.operationId);
+        S.via = r.via || '';
+        await pollGenerated(seq, S.operationId, Date.now());
+    }
+    async function doLocal() {
+        if (S.busy) return;
+        const prompt = promptValue();
+        if (!prompt) return;
+        const seq = S.seq;
+        resetResult(seq);
+        S.busy = true; S.mode = 'local'; updateButtons();
+        sayMsg(T('local_start'), true);
+        const r = await call('POST', '/api/material/local', { prompt: prompt });
+        if (!alive(seq)) return;
+        if (!r.ok || !r.data || !r.data.maps) { failBusy(r.error || T('local_failed')); return; }
+        S.local = true; S.maps = r.data.maps; S.busy = false; S.mode = '';
+        localWarn(); updateButtons();
+        sayMsg(T('local_done'), true);
+        renderPreviews(S.maps, seq);
+    }
+    async function doUpload() {
+        if (S.busy || S.uploaded || !S.operationId || !S.materials.length) return;
+        const idx = S.sampleIndex;
+        const seq = S.seq;
+        S.busy = true; S.mode = 'upload'; updateButtons();
+        sayMsg(T('upload_start'), true);
+        const r = await call('POST', '/api/material/upload', { operationId: S.operationId, sampleIds: [idx] });
+        if (!alive(seq)) return;
+        if (!r.ok || !r.data || !r.data.operationId) { failBusy(r.error || T('upload_failed')); return; }
+        S.uploadOpId = String(r.data.operationId);
+        const started = Date.now();
+        while (alive(seq)) {
+            if (Date.now() - started > 180000) { failBusy(T('upload_timeout')); return; }
+            const sec = Math.max(0, Math.round((Date.now() - started) / 1000));
+            sayMsg(T('upload_wait', { s: sec }), true);
+            await sleep(sec < 2 ? 900 : 1500);
+            if (!alive(seq)) return;
+            const ur = await call('POST', '/api/material/upload-status', { operationId: S.uploadOpId });
+            if (!alive(seq)) return;
+            if (!ur.ok) { failBusy(ur.error || T('upload_failed')); return; }
+            const d = ur.data || {};
+            const st = String(d.status || '').toLowerCase();
+            if (st === 'complete') {
+                const mats = Array.isArray(d.materials) ? d.materials.filter(x => x && typeof x === 'object') : [];
+                if (!mats.length) { failBusy(T('upload_failed')); return; }
+                const maps = mapsFromMaterial(mats[0]);
+                let bad = false, any = false;
+                for (const kind of KINDS) {
+                    const v = String(maps[kind] || '').trim();
+                    maps[kind] = v;
+                    if (!v) continue;
+                    any = true;
+                    if (/^\d{1,30}$/.test(v)) maps[kind] = 'rbxassetid://' + v;
+                    else if (!/^rbxassetid:\/\/\d+$/.test(v)) bad = true;
+                }
+                if (bad || !any) { failBusy(T('upload_failed')); return; }
+                S.uploaded = true; S.local = false; S.maps = maps;
+                S.busy = false; S.mode = '';
+                localWarn(); updateButtons();
+                sayMsg(T('upload_done') + (S.via ? ' · ' + viaText(S.via) : ''), true);
+                renderPreviews(S.maps, seq);
+                return;
+            }
+            if (st === 'failed') {
+                const e = d.error;
+                const msg = (e && typeof e === 'object' && e.message) ? String(e.message)
+                    : (typeof e === 'string' ? e : '');
+                failBusy(msg || T('upload_failed'));
+                return;
+            }
+        }
+    }
+    async function doApply() {
+        if (S.busy) return;
+        const ref = selectedPartRef();
+        if (ref === null) { updatePartLine(); sayMsg(T('need_part'), false); return; }
+        if (!(S.local || S.uploaded) || !S.maps) { sayMsg(T('need_upload'), false); return; }
+        const nameEl = $('mt-name');
+        const name = ((nameEl ? nameEl.value : '').trim() || 'GeneratedMaterial');
+        if (name.length > 100) { sayMsg(T('need_name'), false); return; }
+        const baseEl = $('mt-base'), studsEl = $('mt-studs');
+        const base = baseEl ? parseInt(baseEl.value, 10) : 256;
+        const studs = studsEl ? parseFloat(studsEl.value) : NaN;
+        if (!isFinite(studs) || studs < 0.1 || studs > 1000) { sayMsg(T('need_studs'), false); return; }
+        const seq = S.seq;
+        S.busy = true; S.mode = 'apply'; updateButtons();
+        sayMsg(T('apply_start'), true);
+        const r = await call('POST', '/api/material/apply', {
+            ref: ref, name: name, baseMaterial: isFinite(base) ? base : 256,
+            studsPerTile: studs, maps: S.maps,
+        });
+        if (seq !== S.seq) return;
+        if (!r.ok) { failBusy(r.error || T('apply_failed')); return; }
+        S.busy = false; S.mode = ''; S.seq++;
+        try { if (typeof closeModal === 'function') closeModal(); } catch (e) { /* ok */ }
+        say(T('apply_done') + (r.name ? ' (' + r.name + ')' : ''));
+        try {
+            if (typeof loadTree === 'function') await loadTree();
+            else if (typeof reloadScene === 'function') await reloadScene();
+            if (typeof selectRef === 'function') await selectRef(ref);
+        } catch (e) { console.log('material refresh: ' + e); }
+        try {
+            if (typeof qualitySettings !== 'undefined' && !qualitySettings.textures) say(T('quality_hint'), 'warn');
+        } catch (e) { /* ok */ }
+    }
+
+    function openMaterialDialog() {
+        S.seq++;
+        S.busy = false; S.mode = ''; S.operationId = ''; S.uploadOpId = ''; S.via = '';
+        S.materials = []; S.sampleIndex = 0; S.maps = null; S.local = false; S.uploaded = false;
+        showModal(shell());
+        updatePartLine();
+        localWarn();
+        renderSamples();
+        renderPreviews(null, S.seq);
+        updateButtons();
+        $('mt-close').onclick = () => { S.seq++; S.busy = false; try { closeModal(); } catch (e) { /* ok */ } };
+        $('mt-gen').onclick = doGenerate;
+        $('mt-local').onclick = doLocal;
+        $('mt-upload').onclick = doUpload;
+        $('mt-apply').onclick = doApply;
+        $('mt-samples').onclick = e => {
+            const b = e.target.closest('button[data-i]');
+            if (b && !S.busy) selectSample(parseInt(b.dataset.i, 10));
+        };
+        $('mt-prompt').onkeydown = e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') doGenerate(); };
+    }
+
+    const bar = document.getElementById('toolbar-top');
+    if (bar) {
+        const b = document.createElement('button');
+        b.className = 'm-keep';
+        b.textContent = '🎨';
+        b.title = T('btn_title');
+        b.setAttribute('aria-label', T('btn_title'));
+        b.onclick = openMaterialDialog;
+        const anchor = bar.querySelector('#account-btn')
+            || bar.querySelector('button[onclick^="showAccountDialog"]')
+            || bar.querySelector('button[onclick^="showPublishDialog"]');
+        if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(b, anchor.nextSibling);
+        else bar.appendChild(b);
+    }
+})();

@@ -4,8 +4,8 @@
   "source": "app.py",
   "base_url": "http://127.0.0.1:47182",
   "counts": {
-    "route_decorators": 102,
-    "unique_paths": 100,
+    "route_decorators": 113,
+    "unique_paths": 111,
     "groups": 12
   },
   "groups": [
@@ -18,7 +18,7 @@
             "POST"
           ],
           "handler": "api_publish",
-          "line": 5556,
+          "line": 5596,
           "summary": "Publishing to Roblox. Open Cloud first (POST universes/{id}/places/{id}/versions, an API key is needed),",
           "doc": "Publishing to Roblox. Open Cloud first (POST universes/{id}/places/{id}/versions, an API key is needed),\nthen the fallback through the account session (the same PATCH assets/user-auth/v1/assets/{placeId}\nmultipart upload + operation polling that Roblox Studio uses). The cookie path is unofficial\n(Roblox asks to move to Open Cloud) and works for both Published (`published:true`) and Saved\n(`published:false`, not rolled out to players); a Universe ID is not required from the caller\n(it is resolved for headers when omitted).\nPreviously the file lying on DISK (state['file_path']) was sent: edits not saved with the «Save» button\ndidn't get into the publication, and for a new project without a file publishing didn't work at all. Now\nthe CURRENT scene is sent: it is serialized into a temporary .rbxl (the local file is not touched).",
           "decorators": [],
@@ -77,7 +77,7 @@
                 }
               },
               "status": 500,
-              "line": 5613
+              "line": 5653
             },
             {
               "kind": "json",
@@ -92,7 +92,7 @@
                 }
               },
               "status": 200,
-              "line": 5610
+              "line": 5650
             },
             {
               "kind": "json",
@@ -107,7 +107,7 @@
                 }
               },
               "status": 200,
-              "line": 5608
+              "line": 5648
             },
             {
               "kind": "json",
@@ -121,7 +121,7 @@
                 }
               },
               "status": 200,
-              "line": 5593
+              "line": 5633
             },
             {
               "kind": "json",
@@ -133,7 +133,7 @@
                 }
               },
               "status": 400,
-              "line": 5582
+              "line": 5622
             }
           ],
           "upstream_urls": [],
@@ -166,7 +166,7 @@
             "GET"
           ],
           "handler": "api_browse",
-          "line": 5833,
+          "line": 5873,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -209,7 +209,7 @@
                 }
               },
               "status": 400,
-              "line": 5857
+              "line": 5897
             },
             {
               "kind": "json",
@@ -225,7 +225,7 @@
                 }
               },
               "status": 200,
-              "line": 5855
+              "line": 5895
             }
           ],
           "upstream_urls": [],
@@ -250,7 +250,7 @@
             "POST"
           ],
           "handler": "api_export_rbxm",
-          "line": 5672,
+          "line": 5712,
           "summary": "Export of selected objects (with all descendants) to a binary .rbxm.",
           "doc": "Export of selected objects (with all descendants) to a binary .rbxm.\n\nGET  ?refs=1,2,3&name=model.rbxm — an ordinary browser download (like\n/api/save/download: blob URLs don't work in Android WebView).\nPOST {refs: [...], path: \"...\"} — writes the file to the server's disk; this is how\nAndroid puts the file into the private folder before exporting via SAF.",
           "decorators": [],
@@ -303,7 +303,7 @@
               "kind": "binary",
               "content_type": "application/octet-stream",
               "status": 200,
-              "line": 5711
+              "line": 5751
             },
             {
               "kind": "json",
@@ -317,7 +317,7 @@
                 }
               },
               "status": 200,
-              "line": 5708
+              "line": 5748
             },
             {
               "kind": "json",
@@ -329,7 +329,7 @@
                 }
               },
               "status": 500,
-              "line": 5707
+              "line": 5747
             },
             {
               "kind": "json",
@@ -341,7 +341,7 @@
                 }
               },
               "status": 400,
-              "line": 5702
+              "line": 5742
             },
             {
               "kind": "json",
@@ -353,7 +353,7 @@
                 }
               },
               "status": 400,
-              "line": 5694
+              "line": 5734
             }
           ],
           "upstream_urls": [],
@@ -379,7 +379,7 @@
             "POST"
           ],
           "handler": "api_import_rbxm",
-          "line": 5794,
+          "line": 5834,
           "summary": "Import of an .rbxm by a path on the server's disk (Android: Kotlin has already copied",
           "doc": "Import of an .rbxm by a path on the server's disk (Android: Kotlin has already copied\nthe file chosen via SAF into the app's private folder).",
           "decorators": [
@@ -441,7 +441,7 @@
                 }
               },
               "status": 200,
-              "line": 5802
+              "line": 5842
             },
             {
               "kind": "json",
@@ -453,7 +453,7 @@
                 }
               },
               "status": 500,
-              "line": 5802
+              "line": 5842
             },
             {
               "kind": "json",
@@ -465,7 +465,7 @@
                 }
               },
               "status": 400,
-              "line": 5802
+              "line": 5842
             },
             {
               "kind": "json",
@@ -479,7 +479,7 @@
                 }
               },
               "status": 200,
-              "line": 5802
+              "line": 5842
             },
             {
               "kind": "json",
@@ -491,7 +491,7 @@
                 }
               },
               "status": 400,
-              "line": 5800
+              "line": 5840
             }
           ],
           "upstream_urls": [],
@@ -521,7 +521,7 @@
             "POST"
           ],
           "handler": "api_import_rbxm_cancel",
-          "line": 5787,
+          "line": 5827,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -563,7 +563,7 @@
                 }
               },
               "status": 200,
-              "line": 5789
+              "line": 5829
             }
           ],
           "upstream_urls": [],
@@ -583,7 +583,7 @@
             "POST"
           ],
           "handler": "api_import_rbxm_confirm",
-          "line": 5774,
+          "line": 5814,
           "summary": "Confirmation of importing a model with scripts: {token}. The file is already in _PENDING_IMPORTS.",
           "doc": "Confirmation of importing a model with scripts: {token}. The file is already in _PENDING_IMPORTS.",
           "decorators": [
@@ -641,7 +641,7 @@
                 }
               },
               "status": 200,
-              "line": 5781
+              "line": 5821
             },
             {
               "kind": "json",
@@ -653,7 +653,7 @@
                 }
               },
               "status": 500,
-              "line": 5781
+              "line": 5821
             },
             {
               "kind": "json",
@@ -665,7 +665,7 @@
                 }
               },
               "status": 400,
-              "line": 5781
+              "line": 5821
             },
             {
               "kind": "json",
@@ -679,7 +679,7 @@
                 }
               },
               "status": 200,
-              "line": 5781
+              "line": 5821
             },
             {
               "kind": "json",
@@ -691,7 +691,7 @@
                 }
               },
               "status": 404,
-              "line": 5779
+              "line": 5819
             }
           ],
           "upstream_urls": [],
@@ -722,7 +722,7 @@
             "POST"
           ],
           "handler": "api_import_rbxm_upload",
-          "line": 5807,
+          "line": 5847,
           "summary": "Import of an .rbxm chosen with an ordinary <input type=file> (see /api/open/upload).",
           "doc": "Import of an .rbxm chosen with an ordinary <input type=file> (see /api/open/upload).",
           "decorators": [
@@ -785,7 +785,7 @@
                 }
               },
               "status": 200,
-              "line": 5824
+              "line": 5864
             },
             {
               "kind": "json",
@@ -797,7 +797,7 @@
                 }
               },
               "status": 500,
-              "line": 5824
+              "line": 5864
             },
             {
               "kind": "json",
@@ -809,7 +809,7 @@
                 }
               },
               "status": 400,
-              "line": 5824
+              "line": 5864
             },
             {
               "kind": "json",
@@ -823,7 +823,7 @@
                 }
               },
               "status": 200,
-              "line": 5824
+              "line": 5864
             },
             {
               "kind": "json",
@@ -835,7 +835,7 @@
                 }
               },
               "status": 500,
-              "line": 5822
+              "line": 5862
             },
             {
               "kind": "json",
@@ -847,7 +847,7 @@
                 }
               },
               "status": 400,
-              "line": 5816
+              "line": 5856
             }
           ],
           "upstream_urls": [],
@@ -877,7 +877,7 @@
             "POST"
           ],
           "handler": "api_new",
-          "line": 4113,
+          "line": 4153,
           "summary": "A new scene = the Baseplate template (see _load_baseplate_into_state); if",
           "doc": "A new scene = the Baseplate template (see _load_baseplate_into_state); if\nit for some reason failed to load — an empty scene, as before:\ncreates it in the server's memory (without a file on disk) — the set of\nstandard top-level Roblox services, as in a new place.\nNeeded so that features like importing an Instance (for example, a 3D avatar)\nwork even without a previously opened .rbxl — previously PUT\n/api/instance silently failed with ok:false if state['parsed']\nwas None, and the object stayed only visual in the viewport, not\ngetting into either Explorer or the saved file. save_rbxl can\nrebuild the binary completely even without _raw_chunks/_raw_data\n(see the \"from scratch\" branch in save_rbxl), so Save/Save As afterwards\nworks as usual — the path just has to be chosen when saving.",
           "decorators": [
@@ -932,7 +932,7 @@
                 }
               },
               "status": 200,
-              "line": 4161
+              "line": 4201
             },
             {
               "kind": "json",
@@ -945,7 +945,7 @@
                 }
               },
               "status": 200,
-              "line": 4129
+              "line": 4169
             }
           ],
           "upstream_urls": [],
@@ -967,7 +967,7 @@
             "POST"
           ],
           "handler": "api_open",
-          "line": 2572,
+          "line": 2612,
           "summary": "",
           "doc": "",
           "decorators": [
@@ -1028,7 +1028,7 @@
                 }
               },
               "status": 400,
-              "line": 2583
+              "line": 2623
             },
             {
               "kind": "json",
@@ -1040,7 +1040,7 @@
                 }
               },
               "status": 200,
-              "line": 2581
+              "line": 2621
             }
           ],
           "upstream_urls": [],
@@ -1063,7 +1063,7 @@
             "POST"
           ],
           "handler": "api_open_place",
-          "line": 3173,
+          "line": 3213,
           "summary": "Download a place from Roblox by Place ID and open it in the editor.",
           "doc": "Download a place from Roblox by Place ID and open it in the editor.\nBody: {place_id, version?}. The account sign-in is used first\n(as in Studio), if there is none or it didn't work — the Open Cloud key.\nThe result is opened the same way as /api/open/upload; publishing\nback is the ordinary /api/publish.",
           "decorators": [
@@ -1134,7 +1134,7 @@
                 }
               },
               "status": 400,
-              "line": 3239
+              "line": 3279
             },
             {
               "kind": "json",
@@ -1150,7 +1150,7 @@
                 }
               },
               "status": 200,
-              "line": 3235
+              "line": 3275
             },
             {
               "kind": "json",
@@ -1162,7 +1162,7 @@
                 }
               },
               "status": 502,
-              "line": 3212
+              "line": 3252
             },
             {
               "kind": "json",
@@ -1175,7 +1175,7 @@
                 }
               },
               "status": 502,
-              "line": 3199
+              "line": 3239
             }
           ],
           "upstream_urls": [
@@ -1206,7 +1206,7 @@
             "POST"
           ],
           "handler": "api_open_upload",
-          "line": 2588,
+          "line": 2628,
           "summary": "Opening an .rbxl/.rbxlx chosen through an ORDINARY system file",
           "doc": "Opening an .rbxl/.rbxlx chosen through an ORDINARY system file\nmanager (<input type=file> on the frontend, see pickRbxlFileForOpen() in\nindex.html) — used everywhere except the Android APK with the SAF bridge (there\nKotlin already puts the file into the app's private storage and passes\nthe ordinary /api/open a real path on disk).\n\nUnlike /api/open, a path on the SERVER's disk for a file chosen by\nthe user doesn't exist here in principle — the browser hands over only\nBYTES (this applies to desktop too: the server and the browser tab are physically\nnot required to be the same machine). So we save to a temporary file\nand parse it as usual.",
           "decorators": [
@@ -1261,7 +1261,7 @@
                 }
               },
               "status": 400,
-              "line": 2642
+              "line": 2682
             },
             {
               "kind": "json",
@@ -1274,7 +1274,7 @@
                 }
               },
               "status": 200,
-              "line": 2636
+              "line": 2676
             },
             {
               "kind": "json",
@@ -1286,7 +1286,7 @@
                 }
               },
               "status": 500,
-              "line": 2615
+              "line": 2655
             },
             {
               "kind": "json",
@@ -1298,7 +1298,7 @@
                 }
               },
               "status": 400,
-              "line": 2607
+              "line": 2647
             }
           ],
           "upstream_urls": [],
@@ -1323,7 +1323,7 @@
             "GET"
           ],
           "handler": "api_recents",
-          "line": 2560,
+          "line": 2600,
           "summary": "Recently opened: local files (existing ones only) and places from Roblox.",
           "doc": "Recently opened: local files (existing ones only) and places from Roblox.",
           "decorators": [],
@@ -1364,7 +1364,7 @@
                 }
               },
               "status": 200,
-              "line": 2567
+              "line": 2607
             }
           ],
           "upstream_urls": [],
@@ -1385,7 +1385,7 @@
             "POST"
           ],
           "handler": "api_recents_remove",
-          "line": 2541,
+          "line": 2581,
           "summary": "Remove an entry from «recent» (the ⋮ item on a card). The file itself is not deleted,",
           "doc": "Remove an entry from «recent» (the ⋮ item on a card). The file itself is not deleted,\nexcept the internal copy of a download in recent_files/.",
           "decorators": [],
@@ -1438,7 +1438,7 @@
                 }
               },
               "status": 200,
-              "line": 2556
+              "line": 2596
             },
             {
               "kind": "json",
@@ -1450,7 +1450,7 @@
                 }
               },
               "status": 500,
-              "line": 2555
+              "line": 2595
             },
             {
               "kind": "json",
@@ -1462,7 +1462,7 @@
                 }
               },
               "status": 400,
-              "line": 2547
+              "line": 2587
             }
           ],
           "upstream_urls": [],
@@ -1486,7 +1486,7 @@
             "POST"
           ],
           "handler": "api_save",
-          "line": 5396,
+          "line": 5436,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -1529,7 +1529,7 @@
                 }
               },
               "status": 500,
-              "line": 5427
+              "line": 5467
             },
             {
               "kind": "json",
@@ -1541,7 +1541,7 @@
                 }
               },
               "status": 200,
-              "line": 5424
+              "line": 5464
             },
             {
               "kind": "json",
@@ -1553,7 +1553,7 @@
                 }
               },
               "status": 400,
-              "line": 5403
+              "line": 5443
             }
           ],
           "upstream_urls": [],
@@ -1577,7 +1577,7 @@
             "GET"
           ],
           "handler": "api_save_download",
-          "line": 5622,
+          "line": 5662,
           "summary": "Saving \"as\" through an ordinary browser download (the native",
           "doc": "Saving \"as\" through an ordinary browser download (the native\ndownload manager of the OS/browser) instead of a home-grown explorer over the\nSERVER's file system (see /api/browse below) — that path made no sense at all\nwhenever the server and the browser tab are physically not\none machine (primarily the mobile case). We write to a\ntemporary file on the server's disk (as the Android branch of\nsaving via SAF already does), read the bytes into memory and return them as an\nattachment, deleting the temporary file immediately.",
           "decorators": [],
@@ -1616,7 +1616,7 @@
               "kind": "binary",
               "content_type": "application/octet-stream",
               "status": 200,
-              "line": 5657
+              "line": 5697
             },
             {
               "kind": "json",
@@ -1628,7 +1628,7 @@
                 }
               },
               "status": 500,
-              "line": 5650
+              "line": 5690
             },
             {
               "kind": "json",
@@ -1640,7 +1640,7 @@
                 }
               },
               "status": 400,
-              "line": 5633
+              "line": 5673
             }
           ],
           "upstream_urls": [],
@@ -1670,7 +1670,7 @@
             "DELETE"
           ],
           "handler": "api_roblox_api_key",
-          "line": 6077,
+          "line": 6117,
           "summary": "Managing the Open Cloud API key from the UI — the user enters it",
           "doc": "Managing the Open Cloud API key from the UI — the user enters it\nthemselves (see showRobloxApiKeyDialog in index.html), the key is saved to\ndisk locally (the same folder as roblox_auth.json) and never\ngoes anywhere except direct requests to apis.roblox.com in\n_rbx_get_bytes_opencloud. GET returns only the fact that a key exists and its\nlast 4 characters for recognition — the key itself is not returned.",
           "decorators": [],
@@ -1714,7 +1714,7 @@
                 }
               },
               "status": 500,
-              "line": 6112
+              "line": 6152
             },
             {
               "kind": "json",
@@ -1726,7 +1726,7 @@
                 }
               },
               "status": 200,
-              "line": 6110
+              "line": 6150
             },
             {
               "kind": "json",
@@ -1738,7 +1738,7 @@
                 }
               },
               "status": 400,
-              "line": 6107
+              "line": 6147
             },
             {
               "kind": "json",
@@ -1749,7 +1749,7 @@
                 }
               },
               "status": 200,
-              "line": 6099
+              "line": 6139
             },
             {
               "kind": "json",
@@ -1763,7 +1763,7 @@
                 }
               },
               "status": 200,
-              "line": 6093
+              "line": 6133
             },
             {
               "kind": "json",
@@ -1775,7 +1775,7 @@
                 }
               },
               "status": 200,
-              "line": 6092
+              "line": 6132
             }
           ],
           "upstream_urls": [],
@@ -1801,7 +1801,7 @@
             "POST"
           ],
           "handler": "api_roblox_api_key_validate",
-          "line": 6116,
+          "line": 6156,
           "summary": "A real check of the saved key — previously the only way to",
           "doc": "A real check of the saved key — previously the only way to\nfind out that a key is broken/lacks the needed scope was to wait until\nsomething in the game stopped loading, and read 502 from\n/api/asset-proxy after the fact. We fire the same Open Cloud metadata request\n(without downloading the CDN file itself — no point moving bytes just for\na check), with the test ID from the request body if there is one (we usually take\nthe first real asset found in the scene on the frontend — so the\ncheck covers what will really be needed in the game), otherwise just\nthe number 1 (the main thing is to tell a 401/403 about the KEY apart from an error about a\nspecific asset).",
           "decorators": [],
@@ -1845,7 +1845,7 @@
                 }
               },
               "status": 502,
-              "line": 6153
+              "line": 6193
             },
             {
               "kind": "json",
@@ -1858,7 +1858,7 @@
                 }
               },
               "status": 200,
-              "line": 6151
+              "line": 6191
             },
             {
               "kind": "json",
@@ -1872,7 +1872,7 @@
                 }
               },
               "status": 200,
-              "line": 6145
+              "line": 6185
             },
             {
               "kind": "json",
@@ -1884,7 +1884,7 @@
                 }
               },
               "status": 200,
-              "line": 6142
+              "line": 6182
             },
             {
               "kind": "json",
@@ -1897,7 +1897,7 @@
                 }
               },
               "status": 200,
-              "line": 6129
+              "line": 6169
             }
           ],
           "upstream_urls": [
@@ -1920,12 +1920,85 @@
           ]
         },
         {
+          "path": "/api/roblox/assistant-diagnostics",
+          "methods": [
+            "GET"
+          ],
+          "handler": "api_roblox_assistant_diagnostics",
+          "line": 10243,
+          "summary": "Probe each resolved Roblox edge IP with consistent SNI and TLS settings.",
+          "doc": "Probe each resolved Roblox edge IP with consistent SNI and TLS settings.\n\nThis endpoint does not read Roblox cookies, API keys, proxy values, or headers.",
+          "decorators": [],
+          "path_params": [],
+          "inputs": {
+            "json": {},
+            "query": {},
+            "files": {},
+            "form": {},
+            "headers": {
+              "X-Collab-Token": {
+                "type": "string",
+                "required": false,
+                "default": "",
+                "note": "collaboration room code; required for remote writes and /api/collab/* while a room is active"
+              },
+              "X-Lang": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              }
+            }
+          },
+          "response_kinds": [
+            "json"
+          ],
+          "responses": [
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "runtime": {
+                    "type": "object",
+                    "fields": {
+                      "python": "any",
+                      "openssl": "any",
+                      "platform": "any"
+                    }
+                  },
+                  "proxy": "any",
+                  "hosts": {
+                    "type": "array",
+                    "items": "any"
+                  }
+                }
+              },
+              "status": 200,
+              "line": 10379
+            }
+          ],
+          "upstream_urls": [],
+          "response_keys": [
+            "hosts",
+            "ok",
+            "proxy",
+            "runtime"
+          ],
+          "status_codes": [
+            200
+          ],
+          "client_callers": [
+            "assistant.js"
+          ]
+        },
+        {
           "path": "/api/roblox/auth-status",
           "methods": [
             "GET"
           ],
           "handler": "api_roblox_auth_status",
-          "line": 5909,
+          "line": 5949,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -1963,7 +2036,7 @@
                 }
               },
               "status": 200,
-              "line": 5910
+              "line": 5950
             }
           ],
           "upstream_urls": [],
@@ -1984,7 +2057,7 @@
             "POST"
           ],
           "handler": "api_roblox_cookie_save",
-          "line": 5914,
+          "line": 5954,
           "summary": "Sign-in on desktop (on Android the WebView signs in, see RobloxLoginActivity).",
           "doc": "Sign-in on desktop (on Android the WebView signs in, see RobloxLoginActivity).\nBody: {cookie}: the .ROBLOSECURITY value (with or without the prefix). The cookie is\nverified with a request to Roblox and saved to roblox_auth.json (0600);\nit is NOT returned in the response. Only from the local machine: the cookie gives\nfull access to the account, and the server listens on 0.0.0.0.",
           "decorators": [],
@@ -2029,7 +2102,7 @@
                 }
               },
               "status": 200,
-              "line": 5950
+              "line": 5990
             },
             {
               "kind": "json",
@@ -2041,7 +2114,7 @@
                 }
               },
               "status": 400,
-              "line": 5949
+              "line": 5989
             },
             {
               "kind": "json",
@@ -2053,7 +2126,7 @@
                 }
               },
               "status": 403,
-              "line": 5921
+              "line": 5961
             }
           ],
           "upstream_urls": [
@@ -2080,7 +2153,7 @@
             "GET"
           ],
           "handler": "api_roblox_experience_places",
-          "line": 3154,
+          "line": 3194,
           "summary": "Places inside an Experience (many have one — then the client opens it right away).",
           "doc": "Places inside an Experience (many have one — then the client opens it right away).",
           "decorators": [],
@@ -2129,7 +2202,7 @@
                 }
               },
               "status": 200,
-              "line": 3168
+              "line": 3208
             },
             {
               "kind": "json",
@@ -2141,7 +2214,7 @@
                 }
               },
               "status": 502,
-              "line": 3164
+              "line": 3204
             },
             {
               "kind": "json",
@@ -2153,7 +2226,7 @@
                 }
               },
               "status": 400,
-              "line": 3158
+              "line": 3198
             }
           ],
           "upstream_urls": [
@@ -2179,7 +2252,7 @@
             "GET"
           ],
           "handler": "api_roblox_experiences",
-          "line": 2765,
+          "line": 2805,
           "summary": "The account's Experiences list — like Studio's start screen (My Recent",
           "doc": "The account's Experiences list — like Studio's start screen (My Recent\nExperiences). develop.roblox.com/v1/user/universes (sign-in is required;\nan Open Cloud key doesn't work for it) + icons from\nthumbnails.roblox.com. We return up to 150, newest changes first.\n?archived=1 — the Archive section (archived experiences).",
           "decorators": [],
@@ -2223,7 +2296,7 @@
                 }
               },
               "status": 200,
-              "line": 2829
+              "line": 2869
             },
             {
               "kind": "json",
@@ -2236,7 +2309,7 @@
                 }
               },
               "status": "dynamic",
-              "line": 2799
+              "line": 2839
             },
             {
               "kind": "json",
@@ -2249,7 +2322,7 @@
                 }
               },
               "status": 401,
-              "line": 2772
+              "line": 2812
             }
           ],
           "upstream_urls": [
@@ -2277,7 +2350,7 @@
             "POST"
           ],
           "handler": "api_roblox_logout",
-          "line": 5954,
+          "line": 5994,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2315,7 +2388,7 @@
                 }
               },
               "status": 500,
-              "line": 5961
+              "line": 6001
             },
             {
               "kind": "json",
@@ -2326,7 +2399,7 @@
                 }
               },
               "status": 200,
-              "line": 5959
+              "line": 5999
             }
           ],
           "upstream_urls": [],
@@ -2348,7 +2421,7 @@
             "GET"
           ],
           "handler": "api_roblox_me",
-          "line": 8093,
+          "line": 9000,
           "summary": "The nickname/ID of the account that is signed in (the .ROBLOSECURITY cookie).",
           "doc": "The nickname/ID of the account that is signed in (the .ROBLOSECURITY cookie).\nNo cookie or it has gone stale — loggedIn=False (the client then draws\nthe standard Roblox «noob» instead of the player's avatar).",
           "decorators": [],
@@ -2387,7 +2460,7 @@
                 }
               },
               "status": 200,
-              "line": 8109
+              "line": 9016
             },
             {
               "kind": "json",
@@ -2402,7 +2475,7 @@
                 }
               },
               "status": 200,
-              "line": 8104
+              "line": 9011
             },
             {
               "kind": "json",
@@ -2414,7 +2487,7 @@
                 }
               },
               "status": 200,
-              "line": 8098
+              "line": 9005
             }
           ],
           "upstream_urls": [
@@ -2441,7 +2514,7 @@
             "GET"
           ],
           "handler": "api_roblox_thumb",
-          "line": 3057,
+          "line": 3097,
           "summary": "Experience icon proxy. A WebView/browser often can't open",
           "doc": "Experience icon proxy. A WebView/browser often can't open\ntr.rbxcdn.com itself (blocking, the app has no VPN), although the server\nreaches Roblox — so we serve the picture from our own origin.\nOnly https hosts *.rbxcdn.com are allowed (SSRF protection).",
           "decorators": [],
@@ -2480,25 +2553,25 @@
               "kind": "binary",
               "content_type": null,
               "status": 200,
-              "line": 3112
+              "line": 3152
             },
             {
               "kind": "text",
               "content_type": null,
               "status": 502,
-              "line": 3105
+              "line": 3145
             },
             {
               "kind": "text",
               "content_type": "text/html",
               "status": 502,
-              "line": 3077
+              "line": 3117
             },
             {
               "kind": "text",
               "content_type": "text/html",
               "status": 400,
-              "line": 3069
+              "line": 3109
             }
           ],
           "upstream_urls": [
@@ -2520,7 +2593,7 @@
             "GET"
           ],
           "handler": "api_roblox_userid",
-          "line": 4862,
+          "line": 4902,
           "summary": "Get a User ID by nickname via the official Roblox API.",
           "doc": "Get a User ID by nickname via the official Roblox API.\nRequires .ROBLOSECURITY (authorization).",
           "decorators": [],
@@ -2564,7 +2637,7 @@
                 }
               },
               "status": 404,
-              "line": 4897
+              "line": 4937
             },
             {
               "kind": "json",
@@ -2578,7 +2651,7 @@
                 }
               },
               "status": 200,
-              "line": 4890
+              "line": 4930
             },
             {
               "kind": "json",
@@ -2590,7 +2663,7 @@
                 }
               },
               "status": 502,
-              "line": 4885
+              "line": 4925
             },
             {
               "kind": "json",
@@ -2603,7 +2676,7 @@
                 }
               },
               "status": 401,
-              "line": 4870
+              "line": 4910
             },
             {
               "kind": "json",
@@ -2615,7 +2688,7 @@
                 }
               },
               "status": 400,
-              "line": 4867
+              "line": 4907
             }
           ],
           "upstream_urls": [
@@ -2646,7 +2719,7 @@
             "GET"
           ],
           "handler": "api_studio_games",
-          "line": 2906,
+          "line": 2946,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -2689,7 +2762,7 @@
                 }
               },
               "status": 200,
-              "line": 2978
+              "line": 3018
             }
           ],
           "upstream_urls": [
@@ -2723,7 +2796,7 @@
             "GET"
           ],
           "handler": "api_cloud_toolbox_asset",
-          "line": 6344,
+          "line": 6384,
           "summary": "Creator Store asset details: GET toolbox-service/v2/assets/{id}.",
           "doc": "Creator Store asset details: GET toolbox-service/v2/assets/{id}.",
           "decorators": [],
@@ -2769,7 +2842,7 @@
                 }
               },
               "status": 200,
-              "line": 6354
+              "line": 6394
             },
             {
               "kind": "json",
@@ -2781,7 +2854,7 @@
                 }
               },
               "status": 502,
-              "line": 6353
+              "line": 6393
             },
             {
               "kind": "json",
@@ -2793,7 +2866,7 @@
                 }
               },
               "status": 400,
-              "line": 6347
+              "line": 6387
             }
           ],
           "upstream_urls": [],
@@ -2817,7 +2890,7 @@
             "POST"
           ],
           "handler": "api_cloud_toolbox_insert",
-          "line": 6359,
+          "line": 6399,
           "summary": "Inserting a model from the Creator Store into the scene: download (Open Cloud Asset Delivery by key first,",
           "doc": "Inserting a model from the Creator Store into the scene: download (Open Cloud Asset Delivery by key first,\nthen AssetDelivery with the account session) -> a binary .rbxm -> import_rbxm (like «Import .rbxm»).\nBody: {assetId, parent}.",
           "decorators": [
@@ -2880,7 +2953,7 @@
                 }
               },
               "status": 200,
-              "line": 6397
+              "line": 6437
             },
             {
               "kind": "json",
@@ -2892,7 +2965,7 @@
                 }
               },
               "status": 500,
-              "line": 6397
+              "line": 6437
             },
             {
               "kind": "json",
@@ -2904,7 +2977,7 @@
                 }
               },
               "status": 400,
-              "line": 6397
+              "line": 6437
             },
             {
               "kind": "json",
@@ -2918,7 +2991,7 @@
                 }
               },
               "status": 200,
-              "line": 6397
+              "line": 6437
             },
             {
               "kind": "json",
@@ -2930,7 +3003,7 @@
                 }
               },
               "status": 400,
-              "line": 6392
+              "line": 6432
             },
             {
               "kind": "json",
@@ -2942,7 +3015,7 @@
                 }
               },
               "status": 502,
-              "line": 6390
+              "line": 6430
             }
           ],
           "upstream_urls": [],
@@ -2973,7 +3046,7 @@
             "GET"
           ],
           "handler": "api_cloud_toolbox_search",
-          "line": 6326,
+          "line": 6366,
           "summary": "Creator Store search: GET toolbox-service/v2/assets:search (searchCategoryType is required).",
           "doc": "Creator Store search: GET toolbox-service/v2/assets:search (searchCategoryType is required).",
           "decorators": [],
@@ -3035,7 +3108,7 @@
                 }
               },
               "status": 200,
-              "line": 6340
+              "line": 6380
             },
             {
               "kind": "json",
@@ -3047,7 +3120,7 @@
                 }
               },
               "status": 502,
-              "line": 6339
+              "line": 6379
             },
             {
               "kind": "json",
@@ -3059,7 +3132,7 @@
                 }
               },
               "status": 400,
-              "line": 6330
+              "line": 6370
             }
           ],
           "upstream_urls": [],
@@ -3086,7 +3159,7 @@
             "PATCH"
           ],
           "handler": "api_cloud_universe",
-          "line": 6456,
+          "line": 6496,
           "summary": "Experience settings. Open Cloud cloud/v2/universes/{id} first (key), then develop.roblox.com v1",
           "doc": "Experience settings. Open Cloud cloud/v2/universes/{id} first (key), then develop.roblox.com v1\n(cookie; it can't do all fields — the rest go to 'skipped'). PATCH accepts only fields from _OC_UNIVERSE_FIELDS;\nupdateMask is assembled from the fields sent.",
           "decorators": [],
@@ -3170,7 +3243,7 @@
                 }
               },
               "status": 502,
-              "line": 6490
+              "line": 6530
             },
             {
               "kind": "json",
@@ -3185,7 +3258,7 @@
                 }
               },
               "status": 200,
-              "line": 6488
+              "line": 6528
             },
             {
               "kind": "json",
@@ -3197,7 +3270,7 @@
                 }
               },
               "status": 400,
-              "line": 6484
+              "line": 6524
             }
           ],
           "upstream_urls": [],
@@ -3221,7 +3294,7 @@
             "POST"
           ],
           "handler": "api_cloud_universe_restart",
-          "line": 6494,
+          "line": 6534,
           "summary": "Restarting servers after publishing: POST cloud/v2/universes/{id}:restartServers (key only —",
           "doc": "Restarting servers after publishing: POST cloud/v2/universes/{id}:restartServers (key only —\nthis method has no cookie analog).",
           "decorators": [],
@@ -3267,7 +3340,7 @@
                 }
               },
               "status": 200,
-              "line": 6505
+              "line": 6545
             },
             {
               "kind": "json",
@@ -3279,7 +3352,7 @@
                 }
               },
               "status": 502,
-              "line": 6504
+              "line": 6544
             },
             {
               "kind": "json",
@@ -3291,7 +3364,7 @@
                 }
               },
               "status": 400,
-              "line": 6500
+              "line": 6540
             }
           ],
           "upstream_urls": [],
@@ -3315,7 +3388,7 @@
             "GET"
           ],
           "handler": "api_toolbox_thumb",
-          "line": 3122,
+          "line": 3162,
           "summary": "An asset thumbnail for Toolbox cards. A direct www.roblox.com/asset-thumbnail often doesn't open in a WebView",
           "doc": "An asset thumbnail for Toolbox cards. A direct www.roblox.com/asset-thumbnail often doesn't open in a WebView\n(blocking/DNS) and spewed an error for every card; here the server fetches the thumbnail (with a DoH fallback path).\nThe response is always 200: if fetching failed — we return an SVG placeholder (uncached), and there is not a single error in the console.",
           "decorators": [],
@@ -3352,7 +3425,7 @@
               "kind": "binary",
               "content_type": null,
               "status": 200,
-              "line": 3150
+              "line": 3190
             }
           ],
           "upstream_urls": [
@@ -3375,7 +3448,7 @@
             "GET"
           ],
           "handler": "api_all_instances",
-          "line": 4334,
+          "line": 4374,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -3416,7 +3489,7 @@
                 }
               },
               "status": 200,
-              "line": 4475
+              "line": 4515
             },
             {
               "kind": "json",
@@ -3427,7 +3500,7 @@
                 }
               },
               "status": 400,
-              "line": 4348
+              "line": 4388
             }
           ],
           "upstream_urls": [],
@@ -3449,7 +3522,7 @@
             "GET"
           ],
           "handler": "api_gui_tree",
-          "line": 4533,
+          "line": 4573,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -3490,7 +3563,7 @@
                 }
               },
               "status": 200,
-              "line": 4570
+              "line": 4610
             },
             {
               "kind": "json",
@@ -3501,7 +3574,7 @@
                 }
               },
               "status": 400,
-              "line": 4543
+              "line": 4583
             }
           ],
           "upstream_urls": [],
@@ -3523,7 +3596,7 @@
             "PUT"
           ],
           "handler": "api_add",
-          "line": 5291,
+          "line": 5331,
           "summary": "",
           "doc": "",
           "decorators": [
@@ -3634,7 +3707,7 @@
                 }
               },
               "status": 200,
-              "line": 5329
+              "line": 5369
             },
             {
               "kind": "json",
@@ -3645,7 +3718,7 @@
                 }
               },
               "status": 400,
-              "line": 5294
+              "line": 5334
             }
           ],
           "upstream_urls": [],
@@ -3669,7 +3742,7 @@
             "DELETE"
           ],
           "handler": "api_delete",
-          "line": 5384,
+          "line": 5424,
           "summary": "",
           "doc": "",
           "decorators": [
@@ -3723,7 +3796,7 @@
                 }
               },
               "status": 200,
-              "line": 5392
+              "line": 5432
             },
             {
               "kind": "json",
@@ -3734,7 +3807,7 @@
                 }
               },
               "status": 400,
-              "line": 5387
+              "line": 5427
             }
           ],
           "upstream_urls": [],
@@ -3753,7 +3826,7 @@
             "GET"
           ],
           "handler": "api_get_instance",
-          "line": 4815,
+          "line": 4855,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -3801,7 +3874,7 @@
                 }
               },
               "status": 200,
-              "line": 4837
+              "line": 4877
             },
             {
               "kind": "json",
@@ -3812,7 +3885,7 @@
                 }
               },
               "status": 400,
-              "line": 4818
+              "line": 4858
             }
           ],
           "upstream_urls": [],
@@ -3837,7 +3910,7 @@
             "POST"
           ],
           "handler": "api_set_prop",
-          "line": 5181,
+          "line": 5221,
           "summary": "",
           "doc": "",
           "decorators": [
@@ -3900,7 +3973,7 @@
                 }
               },
               "status": 200,
-              "line": 5205
+              "line": 5245
             },
             {
               "kind": "json",
@@ -3911,7 +3984,7 @@
                 }
               },
               "status": 400,
-              "line": 5184
+              "line": 5224
             }
           ],
           "upstream_urls": [],
@@ -3930,7 +4003,7 @@
             "GET"
           ],
           "handler": "api_lighting",
-          "line": 7809,
+          "line": 8716,
           "summary": "The map's Lighting/Atmosphere settings and a list of PointLight/SpotLight with",
           "doc": "The map's Lighting/Atmosphere settings and a list of PointLight/SpotLight with\npositions — the client builds light and a cheap glow from them (in a single Points).",
           "decorators": [],
@@ -3990,7 +4063,7 @@
                 }
               },
               "status": 200,
-              "line": 7922
+              "line": 8829
             },
             {
               "kind": "json",
@@ -4002,7 +4075,7 @@
                 }
               },
               "status": 200,
-              "line": 7818
+              "line": 8725
             }
           ],
           "upstream_urls": [],
@@ -4028,7 +4101,7 @@
             "GET"
           ],
           "handler": "api_particles",
-          "line": 5240,
+          "line": 5280,
           "summary": "All ParticleEmitters of the scene: where they stand (the emitter's world position/rotation",
           "doc": "All ParticleEmitters of the scene: where they stand (the emitter's world position/rotation\nand the one relative to the part) and their properties. They are drawn by the client\n(script.js, the «PARTICLES» block). The emitter's parent is an Attachment (a point) or\nthe part itself (then particles appear within the part's volume).",
           "decorators": [],
@@ -4069,7 +4142,7 @@
                 }
               },
               "status": 200,
-              "line": 5286
+              "line": 5326
             }
           ],
           "upstream_urls": [],
@@ -4090,7 +4163,7 @@
             "GET"
           ],
           "handler": "api_proximity_prompts",
-          "line": 4717,
+          "line": 4757,
           "summary": "All ProximityPrompts on the map — all at once and once only (the list is usually",
           "doc": "All ProximityPrompts on the map — all at once and once only (the list is usually\nsmall, not tied to radius-based streaming, and the object itself\nmay be needed by the player before it gets into the camera's LOD radius). The client measures the distance to parentRef itself every frame — here\nonly the static data from the file.",
           "decorators": [],
@@ -4131,7 +4204,7 @@
                 }
               },
               "status": 200,
-              "line": 4753
+              "line": 4793
             },
             {
               "kind": "json",
@@ -4143,7 +4216,7 @@
                 }
               },
               "status": 400,
-              "line": 4724
+              "line": 4764
             }
           ],
           "upstream_urls": [],
@@ -4166,7 +4239,7 @@
             "POST"
           ],
           "handler": "api_reparent",
-          "line": 5334,
+          "line": 5374,
           "summary": "Moving objects to another parent (drag & drop in Explorer).",
           "doc": "Moving objects to another parent (drag & drop in Explorer).\nBody: {\"refs\": [..], \"parent\": ref}. World coordinates don't change —\nas in Roblox, only the tree changes.",
           "decorators": [
@@ -4227,7 +4300,7 @@
                 }
               },
               "status": 200,
-              "line": 5379
+              "line": 5419
             },
             {
               "kind": "json",
@@ -4239,7 +4312,7 @@
                 }
               },
               "status": 400,
-              "line": 5349
+              "line": 5389
             }
           ],
           "upstream_urls": [],
@@ -4266,7 +4339,7 @@
             "POST"
           ],
           "handler": "api_scene",
-          "line": 4639,
+          "line": 4679,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -4377,7 +4450,7 @@
                 }
               },
               "status": 200,
-              "line": 4712
+              "line": 4752
             },
             {
               "kind": "json",
@@ -4390,7 +4463,7 @@
                 }
               },
               "status": 200,
-              "line": 4691
+              "line": 4731
             },
             {
               "kind": "json",
@@ -4402,7 +4475,7 @@
                 }
               },
               "status": 200,
-              "line": 4645
+              "line": 4685
             },
             {
               "kind": "json",
@@ -4417,7 +4490,7 @@
                 }
               },
               "status": 200,
-              "line": 4644
+              "line": 4684
             }
           ],
           "upstream_urls": [],
@@ -4440,7 +4513,7 @@
             "GET"
           ],
           "handler": "api_scripts",
-          "line": 4479,
+          "line": 4519,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -4481,7 +4554,7 @@
                 }
               },
               "status": 200,
-              "line": 4529
+              "line": 4569
             },
             {
               "kind": "json",
@@ -4492,7 +4565,7 @@
                 }
               },
               "status": 400,
-              "line": 4494
+              "line": 4534
             }
           ],
           "upstream_urls": [],
@@ -4514,7 +4587,7 @@
             "GET"
           ],
           "handler": "api_spawn_point",
-          "line": 4757,
+          "line": 4797,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -4560,7 +4633,7 @@
                 }
               },
               "status": 200,
-              "line": 4811
+              "line": 4851
             },
             {
               "kind": "json",
@@ -4572,7 +4645,7 @@
                 }
               },
               "status": 200,
-              "line": 4790
+              "line": 4830
             },
             {
               "kind": "json",
@@ -4584,7 +4657,7 @@
                 }
               },
               "status": 400,
-              "line": 4768
+              "line": 4808
             }
           ],
           "upstream_urls": [],
@@ -4610,7 +4683,7 @@
             "POST"
           ],
           "handler": "api_transform",
-          "line": 5086,
+          "line": 5126,
           "summary": "Batch transform editing (one request for the whole gesture in the editor).",
           "doc": "Batch transform editing (one request for the whole gesture in the editor).\nops: [{ref, delta:{r:[9], t:[3], pivot:[3], k}}           — a rigid shift/rotation/uniform scale of ref and ALL its descendant parts,\n{ref, cframe:{p:[3], r:[9]}, size:[3]}              — the absolute pose/size of one part,\n{ref, pivotOffset:{p,r}|null}                        — a part's PivotOffset (null = reset),\n{ref, worldPivot:{p,r}}                              — a model's WorldPivot}",
           "decorators": [],
@@ -4666,7 +4739,7 @@
                 }
               },
               "status": 200,
-              "line": 5176
+              "line": 5216
             },
             {
               "kind": "json",
@@ -4678,7 +4751,7 @@
                 }
               },
               "status": 400,
-              "line": 5097
+              "line": 5137
             },
             {
               "kind": "json",
@@ -4689,7 +4762,7 @@
                 }
               },
               "status": 400,
-              "line": 5094
+              "line": 5134
             }
           ],
           "upstream_urls": [],
@@ -4712,7 +4785,7 @@
             "GET"
           ],
           "handler": "api_transform_info",
-          "line": 5033,
+          "line": 5073,
           "summary": "For the gizmo: the pivot, dimensions and (for a part) the size/pose of the selected objects.",
           "doc": "For the gizmo: the pivot, dimensions and (for a part) the size/pose of the selected objects.",
           "decorators": [],
@@ -4759,7 +4832,7 @@
                 }
               },
               "status": 200,
-              "line": 5082
+              "line": 5122
             },
             {
               "kind": "json",
@@ -4770,7 +4843,7 @@
                 }
               },
               "status": 400,
-              "line": 5037
+              "line": 5077
             }
           ],
           "upstream_urls": [],
@@ -4792,7 +4865,7 @@
             "GET"
           ],
           "handler": "api_tree",
-          "line": 4574,
+          "line": 4614,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -4833,7 +4906,7 @@
                 }
               },
               "status": 200,
-              "line": 4635
+              "line": 4675
             },
             {
               "kind": "json",
@@ -4845,7 +4918,7 @@
                 }
               },
               "status": 400,
-              "line": 4577
+              "line": 4617
             }
           ],
           "upstream_urls": [],
@@ -4868,7 +4941,7 @@
             "GET"
           ],
           "handler": "api_user_thumb",
-          "line": 3039,
+          "line": 3079,
           "summary": "A user's avatar picture for rbxthumb://type=Avatar...: looked up by UserId, served through /api/roblox/thumb.",
           "doc": "A user's avatar picture for rbxthumb://type=Avatar...: looked up by UserId, served through /api/roblox/thumb.",
           "decorators": [],
@@ -4912,25 +4985,25 @@
               "kind": "response",
               "content_type": null,
               "status": 302,
-              "line": 3053
+              "line": 3093
             },
             {
               "kind": "text",
               "content_type": "text/html",
               "status": 404,
-              "line": 3052
+              "line": 3092
             },
             {
               "kind": "text",
               "content_type": "text/html",
               "status": 502,
-              "line": 3050
+              "line": 3090
             },
             {
               "kind": "text",
               "content_type": "text/html",
               "status": 400,
-              "line": 3045
+              "line": 3085
             }
           ],
           "upstream_urls": [
@@ -4958,7 +5031,7 @@
             "POST"
           ],
           "handler": "api_asset_export",
-          "line": 7152,
+          "line": 8059,
           "summary": "Puts an asset (mesh/texture/sound) into a temporary file in the app's data folder — for the Android bridge",
           "doc": "Puts an asset (mesh/texture/sound) into a temporary file in the app's data folder — for the Android bridge\nAndroidBridge.exportRbxlFile (the system «Save as» dialog, the user picks the folder themselves).\nTakes the bytes the same way as /api/asset-proxy (memory -> disk -> network).",
           "decorators": [],
@@ -5013,7 +5086,7 @@
                 }
               },
               "status": 200,
-              "line": 7221
+              "line": 8128
             },
             {
               "kind": "json",
@@ -5025,7 +5098,7 @@
                 }
               },
               "status": 400,
-              "line": 7219
+              "line": 8126
             },
             {
               "kind": "json",
@@ -5037,7 +5110,7 @@
                 }
               },
               "status": 502,
-              "line": 7205
+              "line": 8112
             },
             {
               "kind": "json",
@@ -5054,7 +5127,7 @@
                 }
               },
               "status": 200,
-              "line": 7194
+              "line": 8101
             }
           ],
           "upstream_urls": [],
@@ -5083,7 +5156,7 @@
             "GET"
           ],
           "handler": "api_asset_proxy",
-          "line": 7453,
+          "line": 8360,
           "summary": "Proxy download of a Roblox asset by id — turns rbxassetid://N",
           "doc": "Proxy download of a Roblox asset by id — turns rbxassetid://N\n(what really lies in Image/SoundId of an ImageLabel/Sound in the file) into a\nreal downloadable URL for the browser. A proxy is needed, not a\ndirect fetch from the client to assetdelivery.roblox.com/apis.roblox.com,\nbecause of CORS — those domains don't send headers that allow the browser to\nread the response from an arbitrary origin.\n\nOrder of attempts (both branches are really tried, not \"either/or\"):\n1) Open Cloud (x-api-key, see _rbx_get_bytes_opencloud) — the official\npath, if ROBLOX_API_KEY is configured.\n2) Cookie/anonymous GET on /v1/asset/?id= (_roblox_headers itself decides\nwhether to send the cookie or not — see _roblox_cookie) — tried if step 1\nis not configured OR is configured but really failed (network, invalid key,\nan asset outside the key's permissions, etc.). Since April 2, 2025 Roblox requires\nauthorization on ANY request to AssetDelivery, so without a key AND\nwithout a cookie this step will usually return 401 too — then we return\nBOTH errors so it is immediately visible what exactly didn't work.",
           "decorators": [],
@@ -5126,19 +5199,19 @@
               "kind": "binary",
               "content_type": null,
               "status": 200,
-              "line": 7601
+              "line": 8508
             },
             {
               "kind": "text",
               "content_type": null,
               "status": 502,
-              "line": 7535
+              "line": 8442
             },
             {
               "kind": "text",
               "content_type": "text/html",
               "status": 400,
-              "line": 7474
+              "line": 8381
             }
           ],
           "upstream_urls": [
@@ -5153,6 +5226,7 @@
             502
           ],
           "client_callers": [
+            "material.js",
             "plugins.js",
             "script.js"
           ]
@@ -5163,7 +5237,7 @@
             "GET"
           ],
           "handler": "api_asset_rbxm_mesh",
-          "line": 7425,
+          "line": 8332,
           "summary": "Some mesh ids (union assets) are not a \"version X.XX\" mesh but an rbxm container. 404 — no geometry in it",
           "doc": "Some mesh ids (union assets) are not a \"version X.XX\" mesh but an rbxm container. 404 — no geometry in it\n(the error text says what the container holds).",
           "decorators": [],
@@ -5201,7 +5275,7 @@
               "kind": "json",
               "schema": "any",
               "status": 200,
-              "line": 7446
+              "line": 8353
             },
             {
               "kind": "json",
@@ -5213,7 +5287,7 @@
                 }
               },
               "status": 404,
-              "line": 7444
+              "line": 8351
             },
             {
               "kind": "json",
@@ -5225,7 +5299,7 @@
                 }
               },
               "status": 404,
-              "line": 7438
+              "line": 8345
             },
             {
               "kind": "json",
@@ -5237,7 +5311,7 @@
                 }
               },
               "status": 400,
-              "line": 7430
+              "line": 8337
             }
           ],
           "upstream_urls": [],
@@ -5260,7 +5334,7 @@
             "POST"
           ],
           "handler": "api_cache_compact",
-          "line": 7090,
+          "line": 7997,
           "summary": "Compress old cache files now (synchronously) and return the result + the new statistics.",
           "doc": "Compress old cache files now (synchronously) and return the result + the new statistics.",
           "decorators": [],
@@ -5298,7 +5372,7 @@
                 }
               },
               "status": 200,
-              "line": 7092
+              "line": 7999
             }
           ],
           "upstream_urls": [],
@@ -5317,7 +5391,7 @@
             "GET"
           ],
           "handler": "api_cache_stats",
-          "line": 7085,
+          "line": 7992,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -5354,7 +5428,7 @@
                 }
               },
               "status": 200,
-              "line": 7086
+              "line": 7993
             }
           ],
           "upstream_urls": [],
@@ -5367,12 +5441,871 @@
           "client_callers": []
         },
         {
+          "path": "/api/material/apply",
+          "methods": [
+            "POST"
+          ],
+          "handler": "api_material_apply",
+          "line": 7228,
+          "summary": "Creates/updates a MaterialVariant under MaterialService and assigns it to a Part.",
+          "doc": "Creates/updates a MaterialVariant under MaterialService and assigns it to a Part.\nRuns under the collab lock and pushes a manual history operation with undo/redo actions.",
+          "decorators": [],
+          "path_params": [],
+          "inputs": {
+            "json": {
+              "baseMaterial": {
+                "type": "any",
+                "required": false,
+                "default": 256
+              },
+              "maps": {
+                "type": "any",
+                "required": false
+              },
+              "name": {
+                "type": "any",
+                "required": false,
+                "default": "GeneratedMaterial"
+              },
+              "ref": {
+                "type": "any",
+                "required": false
+              },
+              "studsPerTile": {
+                "type": "any",
+                "required": false,
+                "default": 10.0
+              }
+            },
+            "query": {},
+            "files": {},
+            "form": {},
+            "headers": {
+              "X-Collab-Id": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              },
+              "X-Collab-Name": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              },
+              "X-Collab-Token": {
+                "type": "string",
+                "required": false,
+                "default": "",
+                "note": "collaboration room code; required for remote writes and /api/collab/* while a room is active"
+              },
+              "X-Lang": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              }
+            }
+          },
+          "response_kinds": [
+            "json"
+          ],
+          "responses": [
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "ref": "any",
+                  "name": "string",
+                  "baseMaterial": "any",
+                  "studsPerTile": "number",
+                  "maps": {
+                    "type": "object",
+                    "fields": {}
+                  },
+                  "service": {
+                    "type": "object",
+                    "fields": {
+                      "ref": "null",
+                      "created": "any"
+                    }
+                  },
+                  "materialVariant": {
+                    "type": "object",
+                    "fields": {
+                      "ref": "null",
+                      "created": "any"
+                    }
+                  }
+                }
+              },
+              "status": 200,
+              "line": 7407
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 400,
+              "line": 7277
+            }
+          ],
+          "upstream_urls": [],
+          "response_keys": [
+            "baseMaterial",
+            "error",
+            "maps",
+            "materialVariant",
+            "name",
+            "ok",
+            "ref",
+            "service",
+            "studsPerTile"
+          ],
+          "status_codes": [
+            200,
+            400
+          ],
+          "client_callers": [
+            "material.js"
+          ]
+        },
+        {
+          "path": "/api/material/generate",
+          "methods": [
+            "POST"
+          ],
+          "handler": "api_material_generate",
+          "line": 6775,
+          "summary": "",
+          "doc": "",
+          "decorators": [],
+          "path_params": [],
+          "inputs": {
+            "json": {
+              "prompt": {
+                "type": "any",
+                "required": false
+              },
+              "samples": {
+                "type": "any",
+                "required": false,
+                "default": 2
+              },
+              "textPrompt": {
+                "type": "any",
+                "required": false
+              }
+            },
+            "query": {},
+            "files": {},
+            "form": {},
+            "headers": {
+              "X-Collab-Token": {
+                "type": "string",
+                "required": false,
+                "default": "",
+                "note": "collaboration room code; required for remote writes and /api/collab/* while a room is active"
+              },
+              "X-Lang": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              }
+            }
+          },
+          "response_kinds": [
+            "json"
+          ],
+          "responses": [
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "code": "any",
+                  "error": "any",
+                  "ok": "any",
+                  "status": "any",
+                  "data": "any",
+                  "via": "any"
+                }
+              },
+              "status": 200,
+              "line": 6790
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 502,
+              "line": 6789
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 400,
+              "line": 6784
+            }
+          ],
+          "upstream_urls": [],
+          "response_keys": [
+            "code",
+            "data",
+            "error",
+            "ok",
+            "status",
+            "via"
+          ],
+          "status_codes": [
+            200,
+            400,
+            502
+          ],
+          "client_callers": [
+            "material.js"
+          ]
+        },
+        {
+          "path": "/api/material/local",
+          "methods": [
+            "POST"
+          ],
+          "handler": "api_material_local",
+          "line": 7162,
+          "summary": "",
+          "doc": "",
+          "decorators": [],
+          "path_params": [],
+          "inputs": {
+            "json": {
+              "prompt": {
+                "type": "any",
+                "required": false
+              },
+              "seed": {
+                "type": "any",
+                "required": false
+              }
+            },
+            "query": {},
+            "files": {},
+            "form": {},
+            "headers": {
+              "X-Collab-Token": {
+                "type": "string",
+                "required": false,
+                "default": "",
+                "note": "collaboration room code; required for remote writes and /api/collab/* while a room is active"
+              },
+              "X-Lang": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              }
+            }
+          },
+          "response_kinds": [
+            "json"
+          ],
+          "responses": [
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "token": "any",
+                  "local": "boolean",
+                  "maps": "any",
+                  "previews": "any"
+                }
+              },
+              "status": 200,
+              "line": 7185
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 500,
+              "line": 7182
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 400,
+              "line": 7167
+            }
+          ],
+          "upstream_urls": [],
+          "response_keys": [
+            "error",
+            "local",
+            "maps",
+            "ok",
+            "previews",
+            "token"
+          ],
+          "status_codes": [
+            200,
+            400,
+            500
+          ],
+          "client_callers": [
+            "material.js"
+          ]
+        },
+        {
+          "path": "/api/material/map-file/<token>/<kind>.png",
+          "methods": [
+            "GET"
+          ],
+          "handler": "api_material_map_file",
+          "line": 7189,
+          "summary": "",
+          "doc": "",
+          "decorators": [],
+          "path_params": [
+            {
+              "name": "token",
+              "converter": "string"
+            },
+            {
+              "name": "kind",
+              "converter": "string"
+            }
+          ],
+          "inputs": {
+            "json": {},
+            "query": {},
+            "files": {},
+            "form": {},
+            "headers": {
+              "X-Collab-Token": {
+                "type": "string",
+                "required": false,
+                "default": "",
+                "note": "collaboration room code; required for remote writes and /api/collab/* while a room is active"
+              },
+              "X-Lang": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              }
+            }
+          },
+          "response_kinds": [
+            "binary",
+            "text"
+          ],
+          "responses": [
+            {
+              "kind": "binary",
+              "content_type": "image/png",
+              "status": 200,
+              "line": 7199
+            },
+            {
+              "kind": "text",
+              "content_type": "text/html",
+              "status": 404,
+              "line": 7196
+            }
+          ],
+          "upstream_urls": [],
+          "response_keys": [],
+          "status_codes": [
+            200,
+            404
+          ],
+          "client_callers": []
+        },
+        {
+          "path": "/api/material/map/<token>",
+          "methods": [
+            "GET"
+          ],
+          "handler": "api_material_preview_map",
+          "line": 6926,
+          "summary": "",
+          "doc": "",
+          "decorators": [],
+          "path_params": [
+            {
+              "name": "token",
+              "converter": "string"
+            }
+          ],
+          "inputs": {
+            "json": {},
+            "query": {},
+            "files": {},
+            "form": {},
+            "headers": {
+              "X-Collab-Token": {
+                "type": "string",
+                "required": false,
+                "default": "",
+                "note": "collaboration room code; required for remote writes and /api/collab/* while a room is active"
+              },
+              "X-Lang": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              }
+            }
+          },
+          "response_kinds": [
+            "binary",
+            "text"
+          ],
+          "responses": [
+            {
+              "kind": "binary",
+              "content_type": null,
+              "status": 200,
+              "line": 6936
+            },
+            {
+              "kind": "text",
+              "content_type": "text/html",
+              "status": 404,
+              "line": 6932
+            }
+          ],
+          "upstream_urls": [],
+          "response_keys": [],
+          "status_codes": [
+            200,
+            404
+          ],
+          "client_callers": []
+        },
+        {
+          "path": "/api/material/preview",
+          "methods": [
+            "POST"
+          ],
+          "handler": "api_material_preview",
+          "line": 6879,
+          "summary": "",
+          "doc": "",
+          "decorators": [],
+          "path_params": [],
+          "inputs": {
+            "json": {
+              "url": {
+                "type": "any",
+                "required": false
+              }
+            },
+            "query": {},
+            "files": {},
+            "form": {},
+            "headers": {
+              "X-Collab-Token": {
+                "type": "string",
+                "required": false,
+                "default": "",
+                "note": "collaboration room code; required for remote writes and /api/collab/* while a room is active"
+              },
+              "X-Lang": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              }
+            }
+          },
+          "response_kinds": [
+            "json"
+          ],
+          "responses": [
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "token": "any",
+                  "url": "any"
+                }
+              },
+              "status": 200,
+              "line": 6922
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 400,
+              "line": 6909
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 502,
+              "line": 6903
+            }
+          ],
+          "upstream_urls": [],
+          "response_keys": [
+            "error",
+            "ok",
+            "token",
+            "url"
+          ],
+          "status_codes": [
+            200,
+            400,
+            502
+          ],
+          "client_callers": [
+            "material.js"
+          ]
+        },
+        {
+          "path": "/api/material/status",
+          "methods": [
+            "POST"
+          ],
+          "handler": "api_material_status",
+          "line": 6794,
+          "summary": "",
+          "doc": "",
+          "decorators": [],
+          "path_params": [],
+          "inputs": {
+            "json": {
+              "operationId": {
+                "type": "any",
+                "required": false
+              }
+            },
+            "query": {},
+            "files": {},
+            "form": {},
+            "headers": {
+              "X-Collab-Token": {
+                "type": "string",
+                "required": false,
+                "default": "",
+                "note": "collaboration room code; required for remote writes and /api/collab/* while a room is active"
+              },
+              "X-Lang": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              }
+            }
+          },
+          "response_kinds": [
+            "json"
+          ],
+          "responses": [
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "code": "any",
+                  "error": "any",
+                  "ok": "any",
+                  "status": "any",
+                  "data": "any",
+                  "via": "any"
+                }
+              },
+              "status": 200,
+              "line": 6804
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 502,
+              "line": 6803
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 400,
+              "line": 6799
+            }
+          ],
+          "upstream_urls": [],
+          "response_keys": [
+            "code",
+            "data",
+            "error",
+            "ok",
+            "status",
+            "via"
+          ],
+          "status_codes": [
+            200,
+            400,
+            502
+          ],
+          "client_callers": [
+            "material.js"
+          ]
+        },
+        {
+          "path": "/api/material/upload",
+          "methods": [
+            "POST"
+          ],
+          "handler": "api_material_upload",
+          "line": 6808,
+          "summary": "",
+          "doc": "",
+          "decorators": [],
+          "path_params": [],
+          "inputs": {
+            "json": {
+              "operationId": {
+                "type": "any",
+                "required": false
+              },
+              "sampleIds": {
+                "type": "any",
+                "required": false
+              }
+            },
+            "query": {},
+            "files": {},
+            "form": {},
+            "headers": {
+              "X-Collab-Token": {
+                "type": "string",
+                "required": false,
+                "default": "",
+                "note": "collaboration room code; required for remote writes and /api/collab/* while a room is active"
+              },
+              "X-Lang": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              }
+            }
+          },
+          "response_kinds": [
+            "json"
+          ],
+          "responses": [
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "code": "any",
+                  "error": "any",
+                  "ok": "any",
+                  "status": "any",
+                  "data": "any",
+                  "via": "any"
+                }
+              },
+              "status": 200,
+              "line": 6829
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 502,
+              "line": 6828
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 400,
+              "line": 6822
+            }
+          ],
+          "upstream_urls": [],
+          "response_keys": [
+            "code",
+            "data",
+            "error",
+            "ok",
+            "status",
+            "via"
+          ],
+          "status_codes": [
+            200,
+            400,
+            502
+          ],
+          "client_callers": [
+            "material.js"
+          ]
+        },
+        {
+          "path": "/api/material/upload-status",
+          "methods": [
+            "POST"
+          ],
+          "handler": "api_material_upload_status",
+          "line": 6833,
+          "summary": "",
+          "doc": "",
+          "decorators": [],
+          "path_params": [],
+          "inputs": {
+            "json": {
+              "operationId": {
+                "type": "any",
+                "required": false
+              }
+            },
+            "query": {},
+            "files": {},
+            "form": {},
+            "headers": {
+              "X-Collab-Token": {
+                "type": "string",
+                "required": false,
+                "default": "",
+                "note": "collaboration room code; required for remote writes and /api/collab/* while a room is active"
+              },
+              "X-Lang": {
+                "type": "string",
+                "required": false,
+                "default": ""
+              }
+            }
+          },
+          "response_kinds": [
+            "json"
+          ],
+          "responses": [
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "code": "any",
+                  "error": "any",
+                  "ok": "any",
+                  "status": "any",
+                  "data": "any",
+                  "via": "any"
+                }
+              },
+              "status": 200,
+              "line": 6843
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 502,
+              "line": 6842
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "any"
+                }
+              },
+              "status": 400,
+              "line": 6838
+            }
+          ],
+          "upstream_urls": [],
+          "response_keys": [
+            "code",
+            "data",
+            "error",
+            "ok",
+            "status",
+            "via"
+          ],
+          "status_codes": [
+            200,
+            400,
+            502
+          ],
+          "client_callers": [
+            "material.js"
+          ]
+        },
+        {
           "path": "/api/union_mesh",
           "methods": [
             "GET"
           ],
           "handler": "api_union_mesh",
-          "line": 7096,
+          "line": 8003,
           "summary": "UnionOperation geometry: {'position': [...], 'normal': [...], 'triangles': N}.",
           "doc": "UnionOperation geometry: {'position': [...], 'normal': [...], 'triangles': N}.\nCoordinates are local (relative to the union's CFrame). 404 — no mesh or the\nformat isn't supported (the client keeps the box).",
           "decorators": [],
@@ -5409,7 +6342,7 @@
               "kind": "json",
               "schema": "any",
               "status": 200,
-              "line": 7134
+              "line": 8041
             },
             {
               "kind": "json",
@@ -5421,7 +6354,7 @@
                 }
               },
               "status": 404,
-              "line": 7133
+              "line": 8040
             }
           ],
           "upstream_urls": [],
@@ -5448,7 +6381,7 @@
             "GET"
           ],
           "handler": "api_outfit_item",
-          "line": 7946,
+          "line": 8853,
           "summary": "Accessory / BodyColors data FROM THE FILE for drawing on the character: the map's script",
           "doc": "Accessory / BodyColors data FROM THE FILE for drawing on the character: the map's script\nclones them into the Character (an outfit morph), and the client draws by the original's ref.",
           "decorators": [],
@@ -5515,7 +6448,7 @@
                 }
               },
               "status": 200,
-              "line": 8009
+              "line": 8916
             },
             {
               "kind": "json",
@@ -5527,7 +6460,7 @@
                 }
               },
               "status": 200,
-              "line": 7971
+              "line": 8878
             },
             {
               "kind": "json",
@@ -5543,7 +6476,7 @@
                 }
               },
               "status": 200,
-              "line": 7964
+              "line": 8871
             }
           ],
           "upstream_urls": [],
@@ -5570,7 +6503,7 @@
             "GET"
           ],
           "handler": "api_roblox_avatar3d_fetch",
-          "line": 7671,
+          "line": 8578,
           "summary": "Called by the client ONLY after /status returned",
           "doc": "Called by the client ONLY after /status returned\nready=true — immediately downloads obj/mtl/textures from the already ready\nbundleUrl (without waiting again) and packs them into ONE .zip\nwritten to disk (not base64 in JSON — see below).\n\nuserId is needed for the file name, savePath is the folder to put the zip in\n(on Android the client passes window.AndroidBridge.getDataDir(),\nbecause the server can't write directly to a place chosen by the user —\nit has no access to the SAF Uri; see androidSaveConfirm() in\nindex.html, the same pattern already used for .rbxl).\n\nPreviously the files were returned as base64 inside JSON, and on the client\nan <a download> with a blob: URL was created — inside Android WebView this is\nNOT a real download, the link was just \"clicked into nowhere\" and\nthe user didn't understand where the files went.",
           "decorators": [],
@@ -5628,7 +6561,7 @@
                 }
               },
               "status": 502,
-              "line": 7770
+              "line": 8677
             },
             {
               "kind": "json",
@@ -5645,7 +6578,7 @@
                 }
               },
               "status": 200,
-              "line": 7768
+              "line": 8675
             },
             {
               "kind": "json",
@@ -5658,7 +6591,7 @@
                 }
               },
               "status": 401,
-              "line": 7698
+              "line": 8605
             },
             {
               "kind": "json",
@@ -5670,7 +6603,7 @@
                 }
               },
               "status": 400,
-              "line": 7696
+              "line": 8603
             }
           ],
           "upstream_urls": [],
@@ -5701,7 +6634,7 @@
             "POST"
           ],
           "handler": "api_roblox_avatar3d_import_local_upload",
-          "line": 5965,
+          "line": 6005,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -5744,7 +6677,7 @@
                 }
               },
               "status": 500,
-              "line": 6003
+              "line": 6043
             },
             {
               "kind": "json",
@@ -5756,7 +6689,7 @@
                 }
               },
               "status": 400,
-              "line": 6001
+              "line": 6041
             },
             {
               "kind": "json",
@@ -5773,7 +6706,7 @@
                 }
               },
               "status": 200,
-              "line": 5999
+              "line": 6039
             }
           ],
           "upstream_urls": [],
@@ -5799,7 +6732,7 @@
             "GET"
           ],
           "handler": "api_roblox_avatar3d_status",
-          "line": 7619,
+          "line": 8526,
           "summary": "A single quick non-blocking poll of the generation state at Roblox —",
           "doc": "A single quick non-blocking poll of the generation state at Roblox —\ncalled by the client periodically (see doDownloadAvatar3d in index.html),\nrather than waited for in one long request. Roblox generates the 3D model\nasynchronously and it can take from a few seconds to ~a minute — previously we\nwaited for it in one request with a fixed timeout, because of which, with\nslow generation, the request was cut off with an unclear error.",
           "decorators": [],
@@ -5843,7 +6776,7 @@
                 }
               },
               "status": 502,
-              "line": 7667
+              "line": 8574
             },
             {
               "kind": "json",
@@ -5857,7 +6790,7 @@
                 }
               },
               "status": 200,
-              "line": 7660
+              "line": 8567
             },
             {
               "kind": "json",
@@ -5870,7 +6803,7 @@
                 }
               },
               "status": 502,
-              "line": 7654
+              "line": 8561
             },
             {
               "kind": "json",
@@ -5883,7 +6816,7 @@
                 }
               },
               "status": 502,
-              "line": 7644
+              "line": 8551
             },
             {
               "kind": "json",
@@ -5896,7 +6829,7 @@
                 }
               },
               "status": 401,
-              "line": 7630
+              "line": 8537
             },
             {
               "kind": "json",
@@ -5908,7 +6841,7 @@
                 }
               },
               "status": 400,
-              "line": 7628
+              "line": 8535
             }
           ],
           "upstream_urls": [
@@ -5938,7 +6871,7 @@
             "GET"
           ],
           "handler": "api_roblox_play_avatar",
-          "line": 8120,
+          "line": 9027,
           "summary": "A 3D avatar for the character in Play (OBJ+MTL+textures as one JSON, without a zip).",
           "doc": "A 3D avatar for the character in Play (OBJ+MTL+textures as one JSON, without a zip).\n1) userId without bundleUrl — returns the disk cache if it is fresh (or with allowStale=1 — any), otherwise\n{ok, cached: false} (the client then polls /avatar3d/status and\ncomes here again with a bundleUrl);\n2) userId + bundleUrl — downloads, puts it into the cache and returns it.",
           "decorators": [],
@@ -5993,7 +6926,7 @@
                 }
               },
               "status": 502,
-              "line": 8181
+              "line": 9088
             },
             {
               "kind": "json",
@@ -6008,7 +6941,7 @@
                 }
               },
               "status": 200,
-              "line": 8179
+              "line": 9086
             },
             {
               "kind": "json",
@@ -6021,7 +6954,7 @@
                 }
               },
               "status": 401,
-              "line": 8146
+              "line": 9053
             },
             {
               "kind": "json",
@@ -6033,7 +6966,7 @@
                 }
               },
               "status": 400,
-              "line": 8144
+              "line": 9051
             },
             {
               "kind": "json",
@@ -6045,13 +6978,13 @@
                 }
               },
               "status": 200,
-              "line": 8142
+              "line": 9049
             },
             {
               "kind": "text",
               "content_type": "application/json",
               "status": 200,
-              "line": 8137
+              "line": 9044
             }
           ],
           "upstream_urls": [],
@@ -6080,7 +7013,7 @@
             "GET"
           ],
           "handler": "api_tool_item",
-          "line": 8014,
+          "line": 8921,
           "summary": "A Tool's appearance FROM THE FILE for drawing in the character's hand: all visible parts of the Tool (Handle and the rest)",
           "doc": "A Tool's appearance FROM THE FILE for drawing in the character's hand: all visible parts of the Tool (Handle and the rest)\nwith a CFrame relative to Handle + Tool.Grip. The client builds the model by the original's ref and attaches it to the right arm.",
           "decorators": [],
@@ -6130,7 +7063,7 @@
                 }
               },
               "status": 200,
-              "line": 8088
+              "line": 8995
             },
             {
               "kind": "json",
@@ -6142,7 +7075,7 @@
                 }
               },
               "status": 200,
-              "line": 8076
+              "line": 8983
             }
           ],
           "upstream_urls": [],
@@ -6171,7 +7104,7 @@
             "POST"
           ],
           "handler": "api_cg_off",
-          "line": 2330,
+          "line": 2370,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -6208,7 +7141,7 @@
                 }
               },
               "status": 200,
-              "line": 2336
+              "line": 2376
             },
             {
               "kind": "json",
@@ -6220,7 +7153,7 @@
                 }
               },
               "status": 403,
-              "line": 2333
+              "line": 2373
             }
           ],
           "upstream_urls": [],
@@ -6242,7 +7175,7 @@
             "POST"
           ],
           "handler": "api_cg_setup",
-          "line": 2220,
+          "line": 2260,
           "summary": "Connects a repository. If empty — we start from the current map (base.rbxl);",
           "doc": "Connects a repository. If empty — we start from the current map (base.rbxl);\nif it has base.rbxl inside — we join: the map from the repository is opened and the edits are applied.",
           "decorators": [],
@@ -6312,7 +7245,7 @@
                 }
               },
               "status": 200,
-              "line": 2288
+              "line": 2328
             },
             {
               "kind": "json",
@@ -6324,7 +7257,7 @@
                 }
               },
               "status": 400,
-              "line": 2283
+              "line": 2323
             },
             {
               "kind": "json",
@@ -6336,7 +7269,7 @@
                 }
               },
               "status": 403,
-              "line": 2225
+              "line": 2265
             }
           ],
           "upstream_urls": [],
@@ -6362,7 +7295,7 @@
             "GET"
           ],
           "handler": "api_cg_status",
-          "line": 2209,
+          "line": 2249,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -6408,7 +7341,7 @@
                 }
               },
               "status": 200,
-              "line": 2211
+              "line": 2251
             }
           ],
           "upstream_urls": [],
@@ -6437,7 +7370,7 @@
             "POST"
           ],
           "handler": "api_cg_sync",
-          "line": 2292,
+          "line": 2332,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -6487,7 +7420,7 @@
                 }
               },
               "status": 200,
-              "line": 2326
+              "line": 2366
             },
             {
               "kind": "json",
@@ -6499,7 +7432,7 @@
                 }
               },
               "status": 400,
-              "line": 2324
+              "line": 2364
             },
             {
               "kind": "json",
@@ -6513,7 +7446,7 @@
                 }
               },
               "status": 200,
-              "line": 2302
+              "line": 2342
             },
             {
               "kind": "json",
@@ -6525,7 +7458,7 @@
                 }
               },
               "status": 403,
-              "line": 2295
+              "line": 2335
             }
           ],
           "upstream_urls": [],
@@ -6551,7 +7484,7 @@
             "GET"
           ],
           "handler": "api_collab_history",
-          "line": 1645,
+          "line": 1685,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -6597,7 +7530,7 @@
                 }
               },
               "status": 200,
-              "line": 1649
+              "line": 1689
             }
           ],
           "upstream_urls": [],
@@ -6620,7 +7553,7 @@
             "POST"
           ],
           "handler": "api_collab_join",
-          "line": 1602,
+          "line": 1642,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -6674,7 +7607,7 @@
                 }
               },
               "status": 200,
-              "line": 1607
+              "line": 1647
             },
             {
               "kind": "json",
@@ -6686,7 +7619,7 @@
                 }
               },
               "status": 404,
-              "line": 1605
+              "line": 1645
             }
           ],
           "upstream_urls": [],
@@ -6710,7 +7643,7 @@
             "GET"
           ],
           "handler": "api_collab_ping",
-          "line": 1636,
+          "line": 1676,
           "summary": "A light presence mark: the client calls it when the selected object changes.",
           "doc": "A light presence mark: the client calls it when the selected object changes.",
           "decorators": [],
@@ -6762,7 +7695,7 @@
                 }
               },
               "status": 200,
-              "line": 1641
+              "line": 1681
             }
           ],
           "upstream_urls": [],
@@ -6782,7 +7715,7 @@
             "GET"
           ],
           "handler": "api_collab_poll",
-          "line": 1611,
+          "line": 1651,
           "summary": "Long-poll: waits for a revision newer than since (up to wait seconds). If since is greater than",
           "doc": "Long-poll: waits for a revision newer than since (up to wait seconds). If since is greater than\nthe current revision (the server was restarted) — reset=True, the client re-reads everything.",
           "decorators": [],
@@ -6852,7 +7785,7 @@
                 }
               },
               "status": 200,
-              "line": 1631
+              "line": 1671
             },
             {
               "kind": "json",
@@ -6873,7 +7806,7 @@
                 }
               },
               "status": 200,
-              "line": 1628
+              "line": 1668
             }
           ],
           "upstream_urls": [],
@@ -6898,7 +7831,7 @@
             "POST"
           ],
           "handler": "api_collab_revert",
-          "line": 1654,
+          "line": 1694,
           "summary": "Rolls the map back to the state right AFTER revision `rev`: undoes all later",
           "doc": "Rolls the map back to the state right AFTER revision `rev`: undoes all later\noperations from newest to oldest. History is not rewritten — the rollback itself becomes\nan operation (it can be rolled back too).",
           "decorators": [],
@@ -6952,7 +7885,7 @@
                 }
               },
               "status": 200,
-              "line": 1679
+              "line": 1719
             },
             {
               "kind": "json",
@@ -6964,7 +7897,7 @@
                 }
               },
               "status": 409,
-              "line": 1674
+              "line": 1714
             },
             {
               "kind": "json",
@@ -6976,7 +7909,7 @@
                 }
               },
               "status": 400,
-              "line": 1668
+              "line": 1708
             }
           ],
           "upstream_urls": [],
@@ -7001,7 +7934,7 @@
             "POST"
           ],
           "handler": "api_collab_start",
-          "line": 1577,
+          "line": 1617,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -7055,7 +7988,7 @@
                 }
               },
               "status": 200,
-              "line": 1587
+              "line": 1627
             },
             {
               "kind": "json",
@@ -7067,7 +8000,7 @@
                 }
               },
               "status": 403,
-              "line": 1579
+              "line": 1619
             }
           ],
           "upstream_urls": [],
@@ -7096,7 +8029,7 @@
             "GET"
           ],
           "handler": "api_collab_status",
-          "line": 1565,
+          "line": 1605,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -7140,7 +8073,7 @@
                 }
               },
               "status": 200,
-              "line": 1573
+              "line": 1613
             }
           ],
           "upstream_urls": [],
@@ -7167,7 +8100,7 @@
             "POST"
           ],
           "handler": "api_collab_stop",
-          "line": 1591,
+          "line": 1631,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -7204,7 +8137,7 @@
                 }
               },
               "status": 200,
-              "line": 1598
+              "line": 1638
             },
             {
               "kind": "json",
@@ -7216,7 +8149,7 @@
                 }
               },
               "status": 403,
-              "line": 1593
+              "line": 1633
             }
           ],
           "upstream_urls": [],
@@ -7243,7 +8176,7 @@
             "GET"
           ],
           "handler": "api_plugins_list",
-          "line": 6650,
+          "line": 7557,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -7284,7 +8217,7 @@
                 }
               },
               "status": 200,
-              "line": 6658
+              "line": 7565
             }
           ],
           "upstream_urls": [],
@@ -7305,7 +8238,7 @@
             "DELETE"
           ],
           "handler": "api_plugins_delete",
-          "line": 6797,
+          "line": 7704,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -7347,7 +8280,7 @@
                 }
               },
               "status": 200,
-              "line": 6805
+              "line": 7712
             },
             {
               "kind": "json",
@@ -7359,7 +8292,7 @@
                 }
               },
               "status": 404,
-              "line": 6800
+              "line": 7707
             }
           ],
           "upstream_urls": [],
@@ -7381,7 +8314,7 @@
             "POST"
           ],
           "handler": "api_plugins_enabled",
-          "line": 6762,
+          "line": 7669,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -7429,7 +8362,7 @@
                 }
               },
               "status": 200,
-              "line": 6769
+              "line": 7676
             },
             {
               "kind": "json",
@@ -7441,7 +8374,7 @@
                 }
               },
               "status": 404,
-              "line": 6765
+              "line": 7672
             }
           ],
           "upstream_urls": [],
@@ -7462,7 +8395,7 @@
             "POST"
           ],
           "handler": "api_plugins_export",
-          "line": 6785,
+          "line": 7692,
           "summary": "Export a plugin file. {inline: true} -> the bytes as base64 (the browser saves/shares them); otherwise the path of the",
           "doc": "Export a plugin file. {inline: true} -> the bytes as base64 (the browser saves/shares them); otherwise the path of the\nfile in the app folder, for the native «Save as» window of the Android app (it only copies the file).",
           "decorators": [],
@@ -7511,7 +8444,7 @@
                 }
               },
               "status": 200,
-              "line": 6793
+              "line": 7700
             },
             {
               "kind": "json",
@@ -7524,7 +8457,7 @@
                 }
               },
               "status": 200,
-              "line": 6792
+              "line": 7699
             },
             {
               "kind": "json",
@@ -7536,7 +8469,7 @@
                 }
               },
               "status": 404,
-              "line": 6790
+              "line": 7697
             }
           ],
           "upstream_urls": [],
@@ -7559,7 +8492,7 @@
             "GET"
           ],
           "handler": "api_plugins_source",
-          "line": 6773,
+          "line": 7680,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -7607,7 +8540,7 @@
                 }
               },
               "status": 200,
-              "line": 6781
+              "line": 7688
             },
             {
               "kind": "json",
@@ -7619,7 +8552,7 @@
                 }
               },
               "status": 400,
-              "line": 6780
+              "line": 7687
             },
             {
               "kind": "json",
@@ -7631,7 +8564,7 @@
                 }
               },
               "status": 404,
-              "line": 6776
+              "line": 7683
             }
           ],
           "upstream_urls": [],
@@ -7658,7 +8591,7 @@
             "POST"
           ],
           "handler": "api_plugins_import_path",
-          "line": 6711,
+          "line": 7618,
           "summary": "Android: the native picker copies the chosen file into the app folder as imported_<ts>.rbxl (the extension is",
           "doc": "Android: the native picker copies the chosen file into the app folder as imported_<ts>.rbxl (the extension is\nlost, the real name comes separately). Body: {path, name}. Only those picker copies may be read here.",
           "decorators": [],
@@ -7706,7 +8639,7 @@
                 }
               },
               "status": 200,
-              "line": 6727
+              "line": 7634
             },
             {
               "kind": "json",
@@ -7718,7 +8651,7 @@
                 }
               },
               "status": 400,
-              "line": 6727
+              "line": 7634
             },
             {
               "kind": "json",
@@ -7730,7 +8663,7 @@
                 }
               },
               "status": 400,
-              "line": 6722
+              "line": 7629
             }
           ],
           "upstream_urls": [],
@@ -7753,7 +8686,7 @@
             "POST"
           ],
           "handler": "api_plugins_install_asset",
-          "line": 6731,
+          "line": 7638,
           "summary": "Installs a plugin from the Creator Store (Toolbox, category Plugin). Body: {assetId, name}.",
           "doc": "Installs a plugin from the Creator Store (Toolbox, category Plugin). Body: {assetId, name}.\nThe download is the same as for Toolbox models (Open Cloud key first, then the account session).",
           "decorators": [],
@@ -7802,7 +8735,7 @@
                 }
               },
               "status": 200,
-              "line": 6758
+              "line": 7665
             },
             {
               "kind": "json",
@@ -7814,7 +8747,7 @@
                 }
               },
               "status": 400,
-              "line": 6758
+              "line": 7665
             },
             {
               "kind": "json",
@@ -7826,7 +8759,7 @@
                 }
               },
               "status": 502,
-              "line": 6754
+              "line": 7661
             }
           ],
           "upstream_urls": [],
@@ -7850,7 +8783,7 @@
             "POST"
           ],
           "handler": "api_plugins_upload",
-          "line": 6700,
+          "line": 7607,
           "summary": "Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an update).",
           "doc": "Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an update).",
           "decorators": [],
@@ -7899,7 +8832,7 @@
                 }
               },
               "status": 200,
-              "line": 6707
+              "line": 7614
             },
             {
               "kind": "json",
@@ -7911,7 +8844,7 @@
                 }
               },
               "status": 400,
-              "line": 6707
+              "line": 7614
             }
           ],
           "upstream_urls": [],
@@ -7934,7 +8867,7 @@
             "GET"
           ],
           "handler": "api_plugins_scene",
-          "line": 6809,
+          "line": 7716,
           "summary": "A light snapshot of the hierarchy for plugins: [[ref, class, name, parent], ...] + the scene version.",
           "doc": "A light snapshot of the hierarchy for plugins: [[ref, class, name, parent], ...] + the scene version.\nEvery change to the scene bumps the version, so a plugin re-reads the snapshot only when it is stale.",
           "decorators": [],
@@ -7976,7 +8909,7 @@
                 }
               },
               "status": 200,
-              "line": 6818
+              "line": 7725
             },
             {
               "kind": "json",
@@ -7988,7 +8921,7 @@
                 }
               },
               "status": 400,
-              "line": 6814
+              "line": 7721
             }
           ],
           "upstream_urls": [],
@@ -8012,7 +8945,7 @@
             "GET"
           ],
           "handler": "api_plugins_scene_version",
-          "line": 6822,
+          "line": 7729,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8050,7 +8983,7 @@
                 }
               },
               "status": 200,
-              "line": 6824
+              "line": 7731
             }
           ],
           "upstream_urls": [],
@@ -8076,7 +9009,7 @@
             "POST"
           ],
           "handler": "assistant_chat",
-          "line": 8790,
+          "line": 10022,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8099,6 +9032,10 @@
                 "type": "array",
                 "required": false,
                 "default": []
+              },
+              "thread_id": {
+                "type": "any",
+                "required": false
               }
             },
             "query": {},
@@ -8127,7 +9064,7 @@
               "kind": "stream",
               "content_type": "text/plain; charset=utf-8",
               "status": 200,
-              "line": 8901
+              "line": 10135
             },
             {
               "kind": "json",
@@ -8139,7 +9076,7 @@
                 }
               },
               "status": 502,
-              "line": 8855
+              "line": 10089
             },
             {
               "kind": "json",
@@ -8151,7 +9088,7 @@
                 }
               },
               "status": 400,
-              "line": 8802
+              "line": 10034
             },
             {
               "kind": "json",
@@ -8163,7 +9100,7 @@
                 }
               },
               "status": 403,
-              "line": 8793
+              "line": 10025
             }
           ],
           "upstream_urls": [],
@@ -8188,7 +9125,7 @@
             "POST"
           ],
           "handler": "assistant_config",
-          "line": 8713,
+          "line": 9943,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8245,7 +9182,7 @@
                 }
               },
               "status": 200,
-              "line": 8732
+              "line": 9962
             },
             {
               "kind": "json",
@@ -8257,7 +9194,7 @@
                 }
               },
               "status": 500,
-              "line": 8731
+              "line": 9961
             },
             {
               "kind": "json",
@@ -8269,7 +9206,7 @@
                 }
               },
               "status": 403,
-              "line": 8716
+              "line": 9946
             }
           ],
           "upstream_urls": [],
@@ -8295,7 +9232,7 @@
             "GET"
           ],
           "handler": "assistant_models",
-          "line": 8737,
+          "line": 9967,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8337,7 +9274,7 @@
                 }
               },
               "status": 200,
-              "line": 8756
+              "line": 9988
             },
             {
               "kind": "json",
@@ -8349,7 +9286,26 @@
                 }
               },
               "status": 502,
-              "line": 8746
+              "line": 9978
+            },
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "models": {
+                    "type": "array",
+                    "items": "string"
+                  },
+                  "contexts": {
+                    "type": "object",
+                    "fields": {}
+                  }
+                }
+              },
+              "status": 200,
+              "line": 9973
             },
             {
               "kind": "json",
@@ -8361,7 +9317,7 @@
                 }
               },
               "status": 403,
-              "line": 8740
+              "line": 9970
             }
           ],
           "upstream_urls": [],
@@ -8386,7 +9342,7 @@
             "POST"
           ],
           "handler": "assistant_usage",
-          "line": 8760,
+          "line": 9992,
           "summary": "How much of the model's window the next request will take (an estimate): system + editor context + history + input.",
           "doc": "How much of the model's window the next request will take (an estimate): system + editor context + history + input.",
           "decorators": [],
@@ -8461,7 +9417,7 @@
                 }
               },
               "status": 200,
-              "line": 8784
+              "line": 10016
             },
             {
               "kind": "json",
@@ -8473,7 +9429,7 @@
                 }
               },
               "status": 403,
-              "line": 8764
+              "line": 9996
             }
           ],
           "upstream_urls": [],
@@ -8507,7 +9463,7 @@
             "GET"
           ],
           "handler": "api_class_icons",
-          "line": 2456,
+          "line": 2496,
           "summary": "Class icons (data-URI) for the «Add» dialog: ?classes=Part,Script,...",
           "doc": "Class icons (data-URI) for the «Add» dialog: ?classes=Part,Script,...",
           "decorators": [],
@@ -8551,7 +9507,7 @@
                 }
               },
               "status": 200,
-              "line": 2459
+              "line": 2499
             }
           ],
           "upstream_urls": [],
@@ -8572,7 +9528,7 @@
             "GET"
           ],
           "handler": "api_class_meta",
-          "line": 2440,
+          "line": 2480,
           "summary": "Classes for the «Add» dialog, from Studio's ReflectionMetadata (class_metadata.py).",
           "doc": "Classes for the «Add» dialog, from Studio's ReflectionMetadata (class_metadata.py).\nSame filter as Studio's Insert Object: has a ClassCategory, not a service, not\nInsertable=false / Browsable=false / Deprecated, and not gated behind an FFlag\n(those are experimental and off in a regular Studio build).\nReturns {'ok', 'classes': [{name, category, order, parent}]} sorted by category then ExplorerOrder, name.",
           "decorators": [],
@@ -8613,7 +9569,7 @@
                 }
               },
               "status": 200,
-              "line": 2452
+              "line": 2492
             }
           ],
           "upstream_urls": [],
@@ -8634,7 +9590,7 @@
             "POST"
           ],
           "handler": "api_log",
-          "line": 8215,
+          "line": 9122,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8698,7 +9654,7 @@
                 }
               },
               "status": 200,
-              "line": 8236
+              "line": 9143
             },
             {
               "kind": "json",
@@ -8709,7 +9665,7 @@
                 }
               },
               "status": 200,
-              "line": 8232
+              "line": 9139
             }
           ],
           "upstream_urls": [],
@@ -8730,7 +9686,7 @@
             "GET"
           ],
           "handler": "api_log_get",
-          "line": 8250,
+          "line": 9157,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8774,12 +9730,12 @@
                 }
               },
               "status": 404,
-              "line": 8259
+              "line": 9166
             },
             {
               "kind": "file",
               "status": 200,
-              "line": 8257
+              "line": 9164
             },
             {
               "kind": "json",
@@ -8791,7 +9747,7 @@
                 }
               },
               "status": 400,
-              "line": 8256
+              "line": 9163
             }
           ],
           "upstream_urls": [],
@@ -8812,7 +9768,7 @@
             "GET"
           ],
           "handler": "api_log_list",
-          "line": 8240,
+          "line": 9147,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8850,7 +9806,7 @@
                 }
               },
               "status": 500,
-              "line": 8246
+              "line": 9153
             },
             {
               "kind": "json",
@@ -8862,7 +9818,7 @@
                 }
               },
               "status": 200,
-              "line": 8244
+              "line": 9151
             }
           ],
           "upstream_urls": [],
@@ -8883,7 +9839,7 @@
             "GET"
           ],
           "handler": "api_status",
-          "line": 8188,
+          "line": 9095,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8924,7 +9880,7 @@
                 }
               },
               "status": 200,
-              "line": 8190
+              "line": 9097
             }
           ],
           "upstream_urls": [],
@@ -8953,7 +9909,7 @@
             "GET"
           ],
           "handler": "index",
-          "line": 8297,
+          "line": 9204,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8973,7 +9929,7 @@
               "kind": "text",
               "content_type": "text/html",
               "status": 200,
-              "line": 8303
+              "line": 9210
             }
           ],
           "upstream_urls": [],
@@ -8989,7 +9945,7 @@
             "GET"
           ],
           "handler": "assistant_js",
-          "line": 8708,
+          "line": 9938,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9009,7 +9965,7 @@
               "kind": "text",
               "content_type": "application/javascript",
               "status": 200,
-              "line": 8709
+              "line": 9939
             }
           ],
           "upstream_urls": [],
@@ -9025,7 +9981,7 @@
             "GET"
           ],
           "handler": "cloud_js",
-          "line": 6509,
+          "line": 6549,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9045,7 +10001,7 @@
               "kind": "text",
               "content_type": "application/javascript",
               "status": 200,
-              "line": 6515
+              "line": 6555
             }
           ],
           "upstream_urls": [],
@@ -9061,7 +10017,7 @@
             "GET"
           ],
           "handler": "collab_js",
-          "line": 2343,
+          "line": 2383,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9081,7 +10037,7 @@
               "kind": "text",
               "content_type": "application/javascript",
               "status": 200,
-              "line": 2349
+              "line": 2389
             }
           ],
           "upstream_urls": [],
@@ -9097,7 +10053,7 @@
             "GET"
           ],
           "handler": "serve_icon",
-          "line": 2463,
+          "line": 2503,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9122,12 +10078,12 @@
             {
               "kind": "empty",
               "status": 404,
-              "line": 2466
+              "line": 2506
             },
             {
               "kind": "file",
               "status": 200,
-              "line": 2465
+              "line": 2505
             }
           ],
           "upstream_urls": [],
@@ -9139,12 +10095,12 @@
           "client_callers": []
         },
         {
-          "path": "/plugins.js",
+          "path": "/material.js",
           "methods": [
             "GET"
           ],
-          "handler": "plugins_js",
-          "line": 6640,
+          "handler": "material_js",
+          "line": 7416,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9164,7 +10120,43 @@
               "kind": "text",
               "content_type": "application/javascript",
               "status": 200,
-              "line": 6646
+              "line": 7422
+            }
+          ],
+          "upstream_urls": [],
+          "response_keys": [],
+          "status_codes": [
+            200
+          ],
+          "client_callers": []
+        },
+        {
+          "path": "/plugins.js",
+          "methods": [
+            "GET"
+          ],
+          "handler": "plugins_js",
+          "line": 7547,
+          "summary": "",
+          "doc": "",
+          "decorators": [],
+          "path_params": [],
+          "inputs": {
+            "json": {},
+            "query": {},
+            "files": {},
+            "form": {},
+            "headers": {}
+          },
+          "response_kinds": [
+            "text"
+          ],
+          "responses": [
+            {
+              "kind": "text",
+              "content_type": "application/javascript",
+              "status": 200,
+              "line": 7553
             }
           ],
           "upstream_urls": [],
@@ -9180,7 +10172,7 @@
             "GET"
           ],
           "handler": "script_js",
-          "line": 8312,
+          "line": 9219,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9200,7 +10192,7 @@
               "kind": "text",
               "content_type": "application/javascript",
               "status": 200,
-              "line": 8313
+              "line": 9220
             }
           ],
           "upstream_urls": [],
@@ -9216,7 +10208,7 @@
             "GET"
           ],
           "handler": "style_css",
-          "line": 8307,
+          "line": 9214,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9236,7 +10228,7 @@
               "kind": "text",
               "content_type": "text/css",
               "status": 200,
-              "line": 8308
+              "line": 9215
             }
           ],
           "upstream_urls": [],
@@ -9252,7 +10244,7 @@
             "GET"
           ],
           "handler": "vendor_files",
-          "line": 2418,
+          "line": 2458,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9283,12 +10275,12 @@
             {
               "kind": "file",
               "status": 200,
-              "line": 2428
+              "line": 2468
             },
             {
               "kind": "empty",
               "status": 404,
-              "line": 2427
+              "line": 2467
             }
           ],
           "upstream_urls": [],

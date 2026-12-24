@@ -821,6 +821,22 @@ def _asset_url_num(value):
     return m.group() if m else None
 
 
+_MATERIAL_LOCAL_MAP_RE = _re.compile(
+    r'^localmat:[0-9a-f]{16}:(?:color|normal|metalness|roughness)$')
+
+
+def _material_map_ref(value):
+    """MaterialVariant texture: 'rbxassetid://123' -> '123', while a local fallback map
+    'localmat:<token>:<kind>' stays a string (the hex token has digits, so _asset_url_num
+    would cut a wrong numeric id out of it)."""
+    if not value:
+        return None
+    s = str(value).strip()
+    if _MATERIAL_LOCAL_MAP_RE.match(s):
+        return s
+    return _asset_url_num(s)
+
+
 # The parts of an R6 character that clothing lies on (Shirt/Pants from sibling
 # children of the same Model): shirt — torso and arms, pants — torso and legs
 # (in the 585x559 template arms/legs lie in the same rectangles,
@@ -1004,10 +1020,10 @@ def build_all_scene_objects():
         vp = parsed['props'].get(vref, {})
         material_variants[(vp.get('Name'), vp.get('BaseMaterial'))] = {
             'name': vp.get('Name'),
-            'colorMap': _asset_url_num(vp.get('ColorMap')),
-            'normalMap': _asset_url_num(vp.get('NormalMap')),
-            'roughnessMap': _asset_url_num(vp.get('RoughnessMap')),
-            'metalnessMap': _asset_url_num(vp.get('MetalnessMap')),
+            'colorMap': _material_map_ref(vp.get('ColorMap')),
+            'normalMap': _material_map_ref(vp.get('NormalMap')),
+            'roughnessMap': _material_map_ref(vp.get('RoughnessMap')),
+            'metalnessMap': _material_map_ref(vp.get('MetalnessMap')),
             'studsPerTile': safe_float(vp.get('StudsPerTile', 10.0), 10.0) or 10.0,
         }
 
@@ -1328,7 +1344,7 @@ def _collab_who():
 
 
 def _collab_push(typ, ref=None, name='', cls='', prop='', n=1, undo=None, redo=None,
-                 who=None, remote=False):
+                 who=None, remote=False, coalesce=True):
     """Appends an operation to the log (call under _collab_cond). remote=True — the edit
     came through git from another author (who): we write it to our own log, but don't send it back."""
     c = _collab
@@ -1340,7 +1356,7 @@ def _collab_push(typ, ref=None, name='', cls='', prop='', n=1, undo=None, redo=N
     last = c['ops'][-1] if c['ops'] else None
     # consecutive edits of the SAME property by one person within 5 s — one entry
     # (an input field / script autosave): undo stays the very first old value
-    if (typ == 'set' and not remote and last and last['type'] == 'set' and cid and last['byId'] == cid
+    if (coalesce and typ == 'set' and not remote and last and last['type'] == 'set' and cid and last['byId'] == cid
             and last['ref'] == ref and last['prop'] == prop and time.time() - last['t'] < 5):
         c['rev'] += 1
         last.update(rev=c['rev'], t=time.time(), redo=redo)
@@ -1391,9 +1407,26 @@ def _collab_apply(parsed, acts):
             parsed['referent_to_class'][a[1]] = a[2]
             parsed['parent_map'][a[1]] = a[3]
             parsed['props'][a[1]] = _copy.deepcopy(a[4])
+            if a[2] == 'MaterialService' and a[3] == -1:
+                sr = parsed.get('service_refs')
+                if not isinstance(sr, set):
+                    sr = set(sr or ())
+                    parsed['service_refs'] = sr
+                sr.add(a[1])
+            elif a[2] == 'MaterialVariant':
+                types_map = globals().get('_MAT_VARIANT_TYPES')
+                pt = parsed.get('prop_types')
+                if isinstance(types_map, dict) and (pt is None or isinstance(pt, dict)):
+                    if pt is None:
+                        pt = parsed['prop_types'] = {}
+                    for prop_name, type_id in types_map.items():
+                        pt[('MaterialVariant', prop_name)] = type_id
         elif k == 'rm':
             for d in ('referent_to_class', 'parent_map', 'props'):
                 parsed[d].pop(a[1], None)
+            sr = parsed.get('service_refs')
+            if isinstance(sr, set):
+                sr.discard(a[1])
         elif k == 'parent':
             if a[1] in parsed['referent_to_class']:
                 parsed['parent_map'][a[1]] = a[2]
@@ -6519,6 +6552,873 @@ def cloud_js():
             src = f.read()
     except OSError:
         src = '/* cloud.js not found */'
+    return _no_cache(Response(src, mimetype='application/javascript'))
+
+
+# ====================== Material Generator (Open Cloud Generative AI) + local fallback ======================
+# Native Roblox Material Generator through the Material Generation API (API key first, then account
+# cookie). The API is experimental and can be disabled for an account — the UI also offers a local
+# procedural fallback that writes tileable PNG maps into a temporary cache outside the repository.
+import hashlib as _mat_hashlib
+import secrets as _mat_secrets
+import struct as _mat_struct
+import tempfile as _mat_tempfile
+import zlib as _mat_zlib
+
+_MAT_API = '/material-generation/v2'
+_MAT_KINDS = ('color', 'normal', 'metalness', 'roughness')
+_MAT_MAP_PROPS = (('color', 'ColorMap'), ('normal', 'NormalMap'),
+                  ('metalness', 'MetalnessMap'), ('roughness', 'RoughnessMap'))
+_MAT_PROMPT_MAX = 1000
+_MAT_PREVIEW_MAX_BYTES = 8 * 1024 * 1024
+_MAT_PREVIEW_MAX_TOTAL = 48 * 1024 * 1024
+_MAT_PREVIEW_CACHE = {}
+_MAT_PREVIEW_ORDER = []
+_MAT_PREVIEW_BYTES = [0]
+_MAT_LOCAL_LOCK = _threading.Lock()
+_MAT_LOCAL_TOKEN_RE = _re.compile(r'^[0-9a-f]{16}$')
+_MAT_PREVIEW_TOKEN_RE = _re.compile(r'^[0-9a-f]{32}$')
+_MAT_LOCAL_VALUE_RE = _re.compile(r'^localmat:([0-9a-f]{16}):(color|normal|metalness|roughness)$')
+
+# Enum.Material values offered by the material dialog (default 256 = Plastic).
+_MAT_BASE_VALUES = {
+    256, 272, 288, 512, 528, 784, 788, 800, 804, 816, 820, 832, 836, 848,
+    864, 880, 896, 912, 1040, 1056, 1072, 1088, 1280, 1284, 1296, 1312,
+    1328, 1344, 1360, 1376, 1392, 1536, 1552, 1568, 1584,
+}
+
+# Explicit property types for MaterialVariant. Several of them (enum, int64,
+# PhysicalProperties, SharedString, Content, Capabilities) cannot be inferred
+# from a Python value, and Transparency is in _DERIVED_PROPS so it must be known.
+_MAT_VARIANT_TYPES = {
+    'Name': 0x01, 'AttributesSerialize': 0x01, 'ColorMap': 0x01, 'NormalMap': 0x01,
+    'RoughnessMap': 0x01, 'MetalnessMap': 0x01, 'TexturePack': 0x01,
+    'EmissiveMaskContent': 0x22,
+    'BaseMaterial': 0x12, 'AlphaMode': 0x12, 'MaterialPattern': 0x12,
+    'StudsPerTile': 0x04, 'EmissiveStrength': 0x04, 'Transparency': 0x04,
+    'EmissiveTint': 0x0c,
+    'SourceAssetId': 0x1b, 'Tags': 0x1c,
+    'CustomPhysicalProperties': 0x19,
+    'Capabilities': 0x21, 'DefinesCapabilities': 0x02,
+    'HistoryId': 0x1f, 'UniqueId': 0x1f,
+}
+
+
+def _mat_int(v):
+    """Strict-ish integer conversion for JSON values (booleans and fractions are rejected)."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float):
+        return int(v) if v.is_integer() else None
+    if isinstance(v, str):
+        s = v.strip()
+        if _re.fullmatch(r'[+-]?\d+', s):
+            return int(s)
+    return None
+
+
+def _mat_float(v):
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def _mat_prompt(v):
+    if not isinstance(v, str):
+        return None
+    s = v.strip()
+    if not s or len(s) > _MAT_PROMPT_MAX:
+        return None
+    return s
+
+
+def _mat_op_id(v):
+    if not isinstance(v, str):
+        return None
+    s = v.strip()
+    if not s or len(s) > 300 or any(ord(c) < 32 or c.isspace() for c in s):
+        return None
+    return s
+
+
+def _mat_error_text(data, status, via):
+    """Turns a Material Generation error object/HTTP error into a localized message."""
+    code, msg = '', ''
+    if isinstance(data, dict):
+        err = data.get('error')
+        if isinstance(err, dict):
+            code = str(err.get('errorCode') or err.get('code') or '')
+            msg = str(err.get('message') or '')
+        elif isinstance(err, str):
+            msg = err
+        if not msg:
+            msg = str(data.get('message') or '')
+    if status == 400 and via is None and msg and not code:
+        return msg, ''
+    hints = {
+        'GenerationNotEnabled': (
+            'Генерация материалов не включена для этого аккаунта/ключа. Можно использовать локальную генерацию.',
+            'Material generation is not enabled for this account/key. You can use local generation instead.'),
+        'NotAuthenticated': (
+            'Roblox не принял вход: проверьте API-ключ или войдите в аккаунт.',
+            'Roblox did not accept the credentials: check the API key or sign in to your account.'),
+        'BadRequestParamsOutOfRange': (
+            'Промпт или число сэмплов вне допустимого диапазона.',
+            'The prompt or sample count is outside the allowed range.'),
+        'TextToImageService': (
+            'Сервис генерации изображений Roblox вернул ошибку. Попробуйте позже или локальную генерацию.',
+            'Roblox text-to-image service failed. Try again later or use local generation.'),
+        'TextFullyFiltered': (
+            'Текст промпта полностью отфильтрован модерацией Roblox — измените описание.',
+            'The prompt was completely filtered by Roblox moderation — change the description.'),
+        'ImageModeration': (
+            'Сгенерированное изображение не прошло модерацию Roblox — попробуйте другой промпт.',
+            'The generated image failed Roblox moderation — try another prompt.'),
+        'ImageFiltered': (
+            'Изображение отфильтровано модерацией Roblox — попробуйте другой промпт.',
+            'The image was filtered by Roblox moderation — try another prompt.'),
+        'TextFilterFailed': (
+            'Проверка текста модерацией не удалась — повторите позже.',
+            'Text moderation check failed — try again later.'),
+        'InternalConfiguration': (
+            'Внутренняя ошибка конфигурации генератора Roblox.',
+            'Internal configuration error in Roblox material generation.'),
+        'AccountingUserHasNoBudget': (
+            'У аккаунта закончился лимит/бюджет генерации материалов.',
+            'The account has no remaining material-generation budget.'),
+        'AccountingFailed': (
+            'Не удалось списать лимит генерации у аккаунта.',
+            'Roblox could not charge the generation quota for the account.'),
+        'RefillFailed': (
+            'Не удалось пополнить лимит генерации.',
+            'Roblox could not refill the generation quota.'),
+        'MapGenerationFailed': (
+            'Не удалось сгенерировать одну из карт материала. Попробуйте ещё раз.',
+            'Failed to generate one of the material maps. Try again.'),
+        'UploadFailed': (
+            'Не удалось загрузить материал в Roblox.',
+            'Failed to upload the material to Roblox.'),
+        'BadMimeType': (
+            'Недопустимый тип файла карты.',
+            'Unsupported map file type.'),
+        'OperationDoesNotExist': (
+            'Операция не найдена или устарела — запустите генерацию заново.',
+            'The operation was not found or expired — start generation again.'),
+        'BadUploadSamples': (
+            'Неверные номера выбранных сэмплов для загрузки.',
+            'Invalid sample IDs for upload.'),
+        'OperationNotComplete': (
+            'Операция ещё не завершена — подождите и повторите.',
+            'The operation is not complete yet — wait and retry.'),
+        'QuotaExceeded': (
+            'Превышена квота генерации материалов. Попробуйте позже.',
+            'Material-generation quota exceeded. Try again later.'),
+        'Unknown': (
+            'Roblox вернул неизвестную ошибку генерации материалов.',
+            'Roblox returned an unknown material-generation error.'),
+    }
+    hint = ''
+    if code in hints:
+        hint = _alang(*hints[code])
+    elif status == 401:
+        hint = _alang('Ключ или вход не принят Roblox: проверьте API-ключ/аккаунт.',
+                      'Roblox rejected the key or login: check the API key/account.')
+    elif status == 403:
+        hint = _alang('Нет прав: ключу нужны права asset-generation:write и asset-generation:read.',
+                      'Permission denied: the key needs asset-generation:write and asset-generation:read.')
+    elif status == 429:
+        hint = _alang('Слишком много запросов к Roblox: подождите минуту.',
+                      'Too many requests to Roblox: wait a minute.')
+    elif status >= 500:
+        hint = _alang('Ошибка на стороне Roblox — попробуйте позже.',
+                      'Roblox-side error — try again later.')
+    if status == 403 and via == 'api-key' and not hint:
+        hint = _alang('Проверьте права API-ключа asset-generation:write/read.',
+                      'Check the API key permissions asset-generation:write/read.')
+    parts = [p for p in (hint, msg if msg and msg != hint else '') if p]
+    if not parts:
+        parts.append(_alang('Roblox отклонил запрос генерации материала.',
+                            'Roblox rejected the material-generation request.'))
+    text = '; '.join(parts)
+    if status and not (200 <= status < 300):
+        text = f'HTTP {status}: {text}'
+    if code:
+        text += f' [{code}]'
+    return text, code
+
+
+def _mat_reply(status, data, via=None):
+    has_error = isinstance(data, dict) and bool(data.get('error'))
+    ok = 200 <= int(status or 0) < 300 and not has_error
+    out = {'ok': ok, 'status': status, 'data': data, 'via': via}
+    if not ok:
+        text, code = _mat_error_text(data, status, via)
+        out['error'] = text
+        if code:
+            out['code'] = code
+    return jsonify(out)
+
+
+def _mat_call(path, body):
+    full = _MAT_API + path
+    return _oc_dual(lambda: _oc_call('POST', full, body=body),
+                    lambda: _oc_cookie_call('POST', _OC_BASE + full, body=body))
+
+
+@flask_app.route('/api/material/generate', methods=['POST'])
+def api_material_generate():
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    prompt = _mat_prompt(data.get('prompt', data.get('textPrompt')))
+    if prompt is None:
+        return jsonify({'ok': False, 'error': _alang('Введите промпт (до 1000 символов)',
+                                                    'Enter a prompt (up to 1000 characters)')}), 400
+    samples = _mat_int(data.get('samples', 2))
+    if samples is None or not (1 <= samples <= 4):
+        return jsonify({'ok': False, 'error': _alang('Число сэмплов должно быть от 1 до 4',
+                                                    'The number of samples must be 1 to 4')}), 400
+    try:
+        st, payload, via = _mat_call('/generate-material-async', {'textPrompt': prompt, 'samples': samples})
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
+    return _mat_reply(st, payload, via)
+
+
+@flask_app.route('/api/material/status', methods=['POST'])
+def api_material_status():
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    op = _mat_op_id(data.get('operationId'))
+    if op is None:
+        return jsonify({'ok': False, 'error': _alang('Нужен operationId', 'operationId is required')}), 400
+    try:
+        st, payload, via = _mat_call('/get-generated-material', {'operationId': op})
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
+    return _mat_reply(st, payload, via)
+
+
+@flask_app.route('/api/material/upload', methods=['POST'])
+def api_material_upload():
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    op = _mat_op_id(data.get('operationId'))
+    if op is None:
+        return jsonify({'ok': False, 'error': _alang('Нужен operationId', 'operationId is required')}), 400
+    raw_ids = data.get('sampleIds')
+    if not isinstance(raw_ids, list) or not (1 <= len(raw_ids) <= 16):
+        return jsonify({'ok': False, 'error': _alang('Нужен непустой список sampleIds',
+                                                    'A non-empty sampleIds list is required')}), 400
+    sample_ids = []
+    for x in raw_ids:
+        iv = _mat_int(x)
+        if iv is None or not (0 <= iv <= 1024):
+            return jsonify({'ok': False, 'error': _alang('Неверный номер сэмпла', 'Invalid sample ID')}), 400
+        sample_ids.append(iv)
+    try:
+        st, payload, via = _mat_call('/upload-material-async',
+                                     {'operationId': op, 'sampleIds': sample_ids})
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
+    return _mat_reply(st, payload, via)
+
+
+@flask_app.route('/api/material/upload-status', methods=['POST'])
+def api_material_upload_status():
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    op = _mat_op_id(data.get('operationId'))
+    if op is None:
+        return jsonify({'ok': False, 'error': _alang('Нужен operationId', 'operationId is required')}), 400
+    try:
+        st, payload, via = _mat_call('/get-uploaded-material', {'operationId': op})
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
+    return _mat_reply(st, payload, via)
+
+
+# --- preview proxy for temporary generated map URLs (never log the signed URLs) ---
+
+def _mat_preview_allowed(url):
+    try:
+        u = _urlparse.urlsplit(url)
+    except Exception:
+        return False
+    if u.scheme.lower() != 'https' or not u.hostname:
+        return False
+    if u.username or u.password or u.port not in (None, 443):
+        return False
+    host = u.hostname.lower().rstrip('.')
+    return host == 'rbxcdn.com' or host.endswith('.rbxcdn.com')
+
+
+class _MatSafeRedirect(_req.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _mat_preview_allowed(newurl):
+            raise _urlerr.HTTPError(newurl, code, 'redirect target is not an allowed Roblox CDN URL', headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _mat_guess_image_type(raw):
+    if raw.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'image/png'
+    if raw.startswith(b'\xff\xd8\xff'):
+        return 'image/jpeg'
+    if len(raw) >= 12 and raw[:4] == b'RIFF' and raw[8:12] == b'WEBP':
+        return 'image/webp'
+    return None
+
+
+@flask_app.route('/api/material/preview', methods=['POST'])
+def api_material_preview():
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    url = data.get('url')
+    if not isinstance(url, str) or not url or len(url) > 2048 or not _mat_preview_allowed(url):
+        return jsonify({'ok': False, 'error': _alang('Ссылка на карту не разрешена',
+                                                    'The map URL is not allowed')}), 400
+    try:
+        opener = _req.build_opener(_MatSafeRedirect)
+        rq = _req.Request(url, headers={
+            'Accept': 'image/png,image/jpeg,image/webp,image/*;q=0.8',
+            'Accept-Encoding': 'identity',
+            'User-Agent': 'Mozilla/5.0',
+        })
+        with opener.open(rq, timeout=20) as resp:
+            if not _mat_preview_allowed(resp.geturl()):
+                return jsonify({'ok': False, 'error': _alang('Ссылка на карту не разрешена',
+                                                            'The map URL is not allowed')}), 400
+            cl = resp.headers.get('Content-Length')
+            if cl and cl.isdigit() and int(cl) > _MAT_PREVIEW_MAX_BYTES:
+                return jsonify({'ok': False, 'error': _alang('Карта слишком большая',
+                                                            'The map image is too large')}), 400
+            raw = resp.read(_MAT_PREVIEW_MAX_BYTES + 1)
+    except Exception:
+        return jsonify({'ok': False, 'error': _alang('Не удалось получить превью карты у Roblox',
+                                                    'Could not fetch the map preview from Roblox')}), 502
+    if len(raw) > _MAT_PREVIEW_MAX_BYTES:
+        return jsonify({'ok': False, 'error': _alang('Карта слишком большая', 'The map image is too large')}), 400
+    ctype = _mat_guess_image_type(raw)
+    if not ctype:
+        return jsonify({'ok': False, 'error': _alang('Ответ не является изображением',
+                                                    'The response is not an image')}), 400
+    token = _mat_secrets.token_hex(16)
+    with _MAT_LOCAL_LOCK:
+        _MAT_PREVIEW_CACHE[token] = (raw, ctype)
+        _MAT_PREVIEW_ORDER.append(token)
+        _MAT_PREVIEW_BYTES[0] += len(raw)
+        while _MAT_PREVIEW_ORDER and (len(_MAT_PREVIEW_ORDER) > 32
+                                      or _MAT_PREVIEW_BYTES[0] > _MAT_PREVIEW_MAX_TOTAL):
+            old = _MAT_PREVIEW_ORDER.pop(0)
+            old_hit = _MAT_PREVIEW_CACHE.pop(old, None)
+            if old_hit:
+                _MAT_PREVIEW_BYTES[0] -= len(old_hit[0])
+    return jsonify({'ok': True, 'token': token, 'url': '/api/material/map/' + token})
+
+
+@flask_app.route('/api/material/map/<token>')
+def api_material_preview_map(token):
+    if not _MAT_PREVIEW_TOKEN_RE.match(token or ''):
+        return Response('not found', status=404)
+    with _MAT_LOCAL_LOCK:
+        hit = _MAT_PREVIEW_CACHE.get(token)
+    if not hit:
+        return Response('not found', status=404)
+    raw, ctype = hit
+    resp = Response(raw, mimetype=ctype)
+    resp.headers['Cache-Control'] = 'private, max-age=3600, immutable'
+    return resp
+
+
+# --- local procedural fallback (pure stdlib PNG maps, tileable and deterministic) ---
+
+def _mat_cache_dir():
+    base = Path(os.environ.get('RSW_DATA_DIR') or _mat_tempfile.gettempdir()) / 'rsw_material_cache'
+    base.mkdir(parents=True, exist_ok=True)
+    return base
+
+
+def _mat_hash01(x, y, seed):
+    n = (x * 374761393 + y * 668265263 + (seed & 0xFFFFFFFF) * 2246822519) & 0xFFFFFFFF
+    n ^= n >> 15
+    n = (n * 0x2C1B3C6D) & 0xFFFFFFFF
+    n ^= n >> 12
+    n = (n * 0x297A2D39) & 0xFFFFFFFF
+    n ^= n >> 15
+    return n / 4294967295.0
+
+
+def _mat_vnoise(u, v, period, seed):
+    x0 = int(math.floor(u)); y0 = int(math.floor(v))
+    fx = u - x0; fy = v - y0
+    sx = fx * fx * (3.0 - 2.0 * fx); sy = fy * fy * (3.0 - 2.0 * fy)
+    xa = x0 % period; xb = (x0 + 1) % period
+    ya = y0 % period; yb = (y0 + 1) % period
+    a = _mat_hash01(xa, ya, seed); b = _mat_hash01(xb, ya, seed)
+    c = _mat_hash01(xa, yb, seed); d = _mat_hash01(xb, yb, seed)
+    return (a + (b - a) * sx) * (1.0 - sy) + (c + (d - c) * sx) * sy
+
+
+def _mat_fbm(u, v, period, seed):
+    val = 0.0; amp = 1.0; norm = 0.0; p = period
+    for o in range(3):
+        val += amp * _mat_vnoise(u * p, v * p, p, seed + o * 1013)
+        norm += amp; amp *= 0.5; p *= 2
+    return val / norm
+
+
+def _mat_hsv(h, s, v):
+    h = h % 1.0
+    i = int(h * 6.0); f = h * 6.0 - i
+    p = v * (1.0 - s); q = v * (1.0 - f * s); t = v * (1.0 - (1.0 - f) * s)
+    r, g, b = [(v, t, p), (q, v, p), (p, v, t), (p, q, v), (t, p, v), (v, p, q)][i % 6]
+    return int(max(0, min(255, round(r * 255)))), int(max(0, min(255, round(g * 255)))), int(max(0, min(255, round(b * 255))))
+
+
+def _mat_png(n, r, g, b):
+    def chunk(tag, payload):
+        return (_mat_struct.pack('>I', len(payload)) + tag + payload +
+                _mat_struct.pack('>I', _mat_zlib.crc32(tag + payload) & 0xFFFFFFFF))
+    raw = bytearray()
+    for y in range(n):
+        raw.append(0)
+        start = y * n
+        for i in range(start, start + n):
+            raw.extend((max(0, min(255, int(r[i]))), max(0, min(255, int(g[i]))), max(0, min(255, int(b[i])))))
+    return (b'\x89PNG\r\n\x1a\n' +
+            chunk(b'IHDR', _mat_struct.pack('>IIBBBBB', n, n, 8, 2, 0, 0, 0)) +
+            chunk(b'IDAT', _mat_zlib.compress(bytes(raw), 6)) +
+            chunk(b'IEND', b''))
+
+
+def _mat_local_maps(prompt, seed_text=''):
+    n = 128
+    t = prompt.lower()
+    if any(w in t for w in ('wood', 'tree', 'дерев', 'древес')):
+        style = 'wood'
+    elif any(w in t for w in ('brick', 'кирпич')):
+        style = 'brick'
+    elif any(w in t for w in ('metal', 'steel', 'iron', 'gold', 'brass', 'металл', 'желез', 'сталь', 'золот', 'бронз')):
+        style = 'metal'
+    elif any(w in t for w in ('grass', 'moss', 'leaf', 'трава', 'мох', 'лист')):
+        style = 'grass'
+    elif any(w in t for w in ('sand', 'песок', 'песч')):
+        style = 'sand'
+    elif any(w in t for w in ('marble', 'мрамор')):
+        style = 'marble'
+    elif any(w in t for w in ('lava', 'magma', 'лав', 'магм')):
+        style = 'lava'
+    elif any(w in t for w in ('ice', 'snow', 'frost', 'лёд', 'лед', 'снег', 'мороз')):
+        style = 'ice'
+    elif any(w in t for w in ('fabric', 'cloth', 'carpet', 'ткан', 'шерст', 'ковёр', 'ковер')):
+        style = 'fabric'
+    elif any(w in t for w in ('stone', 'rock', 'камень', 'скал', 'гранит', 'бетон', 'concrete')):
+        style = 'stone'
+    else:
+        style = 'generic'
+    digest = _mat_hashlib.sha256((prompt + '\n' + str(seed_text)).encode('utf-8')).digest()
+    seed = int.from_bytes(digest[:4], 'big')
+    hue = ((seed % 360) / 360.0)
+    total = n * n
+    cr = [0] * total; cg = [0] * total; cb = [0] * total
+    height = [0.0] * total; metal = [0] * total; rough = [0] * total
+    tau = 2.0 * math.pi
+    warm_metal = any(w in t for w in ('gold', 'brass', 'bronze', 'copper', 'золот', 'бронз', 'медн'))
+    for y in range(n):
+        v = y / n
+        for x in range(n):
+            u = x / n
+            i = y * n + x
+            noise = _mat_fbm(u, v, 4, seed)
+            fine = _mat_vnoise(u * 24, v * 24, 24, seed + 71)
+            h = noise; met = 0.0; rg = 0.7
+            if style == 'wood':
+                plank = int(u * 4) % 4
+                seam = 1.0 if abs((u * 4) - round(u * 4)) < 0.035 else 0.0
+                grain = 0.5 + 0.5 * math.sin((u * 8.0 + 0.18 * math.sin(v * tau * 2 + noise * 3.0)) * tau)
+                h = (0.45 + 0.35 * grain + 0.2 * noise) * (1.0 - 0.55 * seam)
+                b = 0.7 + 0.3 * plank / 3.0
+                cr[i] = int(min(255, (118 + 58 * grain) * b * (0.88 + 0.2 * noise)))
+                cg[i] = int(min(255, (75 + 38 * grain) * b * (0.86 + 0.2 * noise)))
+                cb[i] = int(min(255, (40 + 22 * grain) * b * (0.84 + 0.2 * noise)))
+                if seam: cr[i] = int(cr[i] * 0.55); cg[i] = int(cg[i] * 0.55); cb[i] = int(cb[i] * 0.55)
+                met = 0.02; rg = 0.68 + 0.2 * fine
+            elif style == 'brick':
+                rows = 8; cols = 4
+                rf = v * rows; row = int(rf) % rows; fy = rf - math.floor(rf)
+                xf = u * cols + (0.5 if row % 2 else 0.0)
+                fx = xf - math.floor(xf)
+                mortar = fx < 0.045 or fx > 0.955 or fy < 0.09 or fy > 0.91
+                bh = _mat_hash01(int(math.floor(xf)) % cols, row, seed)
+                if mortar:
+                    h = 0.18 + 0.08 * fine
+                    col = int(122 + 24 * noise)
+                    cr[i] = cg[i] = cb[i] = col
+                    rg = 0.9
+                else:
+                    h = 0.62 + 0.22 * noise + 0.12 * fine
+                    cr[i] = int(125 + 58 * bh + 20 * noise)
+                    cg[i] = int(48 + 25 * bh + 15 * noise)
+                    cb[i] = int(36 + 20 * bh + 12 * noise)
+                    rg = 0.78 + 0.15 * fine
+                met = 0.02
+            elif style == 'metal':
+                brushed = 0.5 + 0.5 * math.sin(v * tau * 28 + noise * 7.0)
+                h = 0.35 + 0.35 * brushed + 0.3 * noise
+                if warm_metal:
+                    br, bg, bb = 205, 158, 74
+                else:
+                    br, bg, bb = 150, 160, 174
+                f = 0.68 + 0.32 * brushed + 0.18 * (fine - 0.5)
+                cr[i] = int(max(0, min(255, br * f)))
+                cg[i] = int(max(0, min(255, bg * f)))
+                cb[i] = int(max(0, min(255, bb * f)))
+                met = 0.88 + 0.12 * noise
+                rg = 0.22 + 0.28 * fine
+            elif style == 'grass':
+                h = 0.2 + 0.7 * noise + 0.1 * fine
+                cr[i] = int(36 + 42 * fine + 18 * noise)
+                cg[i] = int(92 + 76 * noise + 24 * fine)
+                cb[i] = int(28 + 38 * fine + 12 * noise)
+                met = 0.0; rg = 0.82 + 0.13 * fine
+            elif style == 'sand':
+                ripple = 0.5 + 0.5 * math.sin((u * 6.0 + v * 2.0 + noise * 0.6) * tau)
+                h = 0.35 + 0.4 * noise + 0.25 * ripple
+                cr[i] = int(188 + 42 * noise + 12 * fine)
+                cg[i] = int(158 + 42 * ripple + 12 * noise)
+                cb[i] = int(102 + 30 * noise + 10 * fine)
+                met = 0.0; rg = 0.86 + 0.1 * fine
+            elif style == 'marble':
+                vein = 0.5 + 0.5 * math.sin((u * 3.0 + v * 2.0 + noise * 1.8) * tau)
+                vein = min(1.0, abs(vein - 0.5) * 4.0)
+                h = 0.45 + 0.3 * noise + 0.25 * vein
+                base = 190 + 42 * noise
+                cr[i] = int(base + 8 * vein); cg[i] = int(base + 5 * vein); cb[i] = int(base + 10 * vein)
+                cr[i] = int(cr[i] * (0.78 + 0.22 * vein)); cg[i] = int(cg[i] * (0.78 + 0.22 * vein))
+                cb[i] = int(cb[i] * (0.78 + 0.22 * vein))
+                met = 0.03; rg = 0.22 + 0.2 * noise
+            elif style == 'lava':
+                split = abs(math.sin((u * 3.0 + v * 2.0 + noise * 1.4) * tau))
+                hot = max(0.0, 1.0 - split * 3.2) ** 2
+                h = 0.25 + 0.55 * noise + 0.2 * hot
+                cr[i] = int(34 + 24 * noise + 221 * hot)
+                cg[i] = int(26 + 18 * noise + 104 * hot)
+                cb[i] = int(22 + 14 * noise + 18 * hot)
+                met = 0.04; rg = 0.72 + 0.18 * fine - 0.15 * hot
+            elif style == 'ice':
+                crack = min(1.0, abs(math.sin((u * 4.0 + v * 3.0 + noise * 1.5) * tau)) * 2.5)
+                h = 0.4 + 0.35 * noise + 0.25 * crack
+                cr[i] = int(150 + 60 * crack + 25 * noise)
+                cg[i] = int(190 + 45 * crack + 25 * noise)
+                cb[i] = int(215 + 32 * crack + 18 * noise)
+                met = 0.06; rg = 0.12 + 0.16 * noise
+            elif style == 'fabric':
+                weave = 0.5 + 0.5 * math.sin(u * tau * 16) * math.sin(v * tau * 16)
+                h = 0.3 + 0.45 * weave + 0.25 * noise
+                base = _mat_hsv(hue, 0.38, 0.62 + 0.16 * weave)
+                cr[i], cg[i], cb[i] = base
+                met = 0.0; rg = 0.84 + 0.12 * fine
+            elif style == 'stone':
+                crack = min(1.0, abs(math.sin((u * 2.0 + v * 3.0 + noise * 2.0) * tau)) * 3.5)
+                h = 0.25 + 0.55 * noise + 0.2 * crack
+                base = int(92 + 68 * noise + 22 * fine)
+                cr[i] = int(base + 6 * crack); cg[i] = int(base + 4 * crack); cb[i] = int(base + 2 * crack)
+                met = 0.02; rg = 0.76 + 0.16 * fine
+            else:
+                h = noise
+                base = _mat_hsv(hue + 0.08 * (noise - 0.5), 0.45, 0.42 + 0.38 * noise + 0.15 * fine)
+                cr[i], cg[i], cb[i] = base
+                met = 0.08 + 0.08 * fine; rg = 0.55 + 0.28 * noise
+            height[i] = max(0.0, min(1.0, h))
+            metal[i] = int(max(0, min(255, round(met * 255))))
+            rough[i] = int(max(0, min(255, round(rg * 255))))
+    nr = [0] * total; ng = [0] * total; nb = [0] * total
+    for y in range(n):
+        ym = ((y - 1) % n) * n; yp = ((y + 1) % n) * n; row = y * n
+        for x in range(n):
+            xm = (x - 1) % n; xp = (x + 1) % n
+            dx = height[row + xp] - height[row + xm]
+            dy = height[yp + x] - height[ym + x]
+            nx = -dx * 5.0; ny = -dy * 5.0; nz = 1.0
+            inv = 1.0 / math.sqrt(nx * nx + ny * ny + nz * nz)
+            nr[row + x] = int(max(0, min(255, round((nx * inv * 0.5 + 0.5) * 255))))
+            ng[row + x] = int(max(0, min(255, round((ny * inv * 0.5 + 0.5) * 255))))
+            nb[row + x] = int(max(0, min(255, round((nz * inv * 0.5 + 0.5) * 255))))
+    return {
+        'color': _mat_png(n, cr, cg, cb),
+        'normal': _mat_png(n, nr, ng, nb),
+        'metalness': _mat_png(n, metal, metal, metal),
+        'roughness': _mat_png(n, rough, rough, rough),
+    }
+
+
+@flask_app.route('/api/material/local', methods=['POST'])
+def api_material_local():
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    prompt = _mat_prompt(data.get('prompt'))
+    if prompt is None:
+        return jsonify({'ok': False, 'error': _alang('Введите промпт (до 1000 символов)',
+                                                    'Enter a prompt (up to 1000 characters)')}), 400
+    raw_seed = data.get('seed')
+    seed_text = '' if raw_seed is None else str(raw_seed)[:120]
+    try:
+        blobs = _mat_local_maps(prompt, seed_text)
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'Local generator failed: {e}'}), 500
+    token = _mat_secrets.token_hex(8)
+    folder = _mat_cache_dir() / token
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for kind in _MAT_KINDS:
+            (folder / (kind + '.png')).write_bytes(blobs[kind])
+    except OSError as e:
+        return jsonify({'ok': False, 'error': f'Material cache is not writable: {e}'}), 500
+    maps = {k: f'localmat:{token}:{k}' for k in _MAT_KINDS}
+    previews = {k: f'/api/material/map-file/{token}/{k}.png' for k in _MAT_KINDS}
+    return jsonify({'ok': True, 'token': token, 'local': True, 'maps': maps, 'previews': previews})
+
+
+@flask_app.route('/api/material/map-file/<token>/<kind>.png')
+def api_material_map_file(token, kind):
+    if not _MAT_LOCAL_TOKEN_RE.match(token or '') or kind not in _MAT_KINDS:
+        return Response('not found', status=404)
+    path = _mat_cache_dir() / token / (kind + '.png')
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return Response('not found', status=404)
+    resp = Response(raw, mimetype='image/png')
+    resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    return resp
+
+
+# --- applying a MaterialVariant to a selected Part ---
+
+def _mat_parse_map_value(raw, kind):
+    """Normalizes one map property. Empty -> '', numeric id -> rbxassetid://N,
+    localmat:<16 hex>:<kind> stays as-is. Returns None on an invalid value."""
+    if raw is None:
+        return ''
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return ''
+    if len(s) > 300:
+        return None
+    m = _MAT_LOCAL_VALUE_RE.match(s)
+    if m:
+        return s if m.group(2) == kind else None
+    m = _re.fullmatch(r'rbxassetid://(\d{1,30})', s)
+    if m:
+        return 'rbxassetid://' + m.group(1)
+    if _re.fullmatch(r'\d{1,30}', s):
+        return 'rbxassetid://' + s
+    return None
+
+
+@flask_app.route('/api/material/apply', methods=['POST'])
+def api_material_apply():
+    """Creates/updates a MaterialVariant under MaterialService and assigns it to a Part.
+    Runs under the collab lock and pushes a manual history operation with undo/redo actions."""
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    ref = _mat_int(data.get('ref'))
+    base_material = _mat_int(data.get('baseMaterial', 256))
+    studs = _mat_float(data.get('studsPerTile', 10.0))
+    name_raw = data.get('name', 'GeneratedMaterial')
+    if isinstance(name_raw, bool) or not isinstance(name_raw, str):
+        return jsonify({'ok': False, 'error': _alang('Имя материала должно быть строкой',
+                                                    'The material name must be a string')}), 400
+    name = name_raw.strip() or 'GeneratedMaterial'
+    name = name[:100]
+    if base_material is None or base_material not in _MAT_BASE_VALUES:
+        return jsonify({'ok': False, 'error': _alang('Неизвестный BaseMaterial', 'Unknown BaseMaterial')}), 400
+    if studs is None or not (0.1 <= studs <= 1000.0):
+        return jsonify({'ok': False, 'error': _alang('StudsPerTile должен быть от 0.1 до 1000',
+                                                    'StudsPerTile must be from 0.1 to 1000')}), 400
+    maps_in = data.get('maps')
+    maps_in = maps_in if isinstance(maps_in, dict) else {}
+    maps = {}
+    for kind, prop in _MAT_MAP_PROPS:
+        if kind in maps_in:
+            raw = maps_in[kind]
+        elif prop in maps_in:
+            raw = maps_in[prop]
+        elif kind + 'Map' in maps_in:
+            raw = maps_in[kind + 'Map']
+        elif prop in data:
+            raw = data[prop]
+        elif kind in data:
+            raw = data[kind]
+        else:
+            raw = ''
+        val = _mat_parse_map_value(raw, kind)
+        if val is None:
+            return jsonify({'ok': False, 'error': _alang(f'Некорректная карта: {kind}',
+                                                        f'Invalid map value: {kind}')}), 400
+        maps[kind] = val
+
+    with _collab_cond:
+        parsed = state['parsed']
+        if not parsed:
+            return jsonify({'ok': False, 'error': _alang('Сцена не открыта', 'No scene is open')}), 400
+        r2c = parsed['referent_to_class']
+        pmap = parsed['parent_map']
+        allp = parsed['props']
+        if ref is None or r2c.get(ref) not in PART_CLASSES:
+            return jsonify({'ok': False, 'error': _alang('Выберите Part в сцене',
+                                                        'Select a Part in the scene')}), 400
+
+        collab_on = bool(_collab['on'] or _cg['on'])
+        part_old = _collab_snapshot_props(parsed, ref, ['MaterialVariantSerialized', 'Material']) if collab_on else None
+
+        service_ref = None
+        for r in sorted(r2c):
+            if r2c[r] == 'MaterialService' and pmap.get(r, -1) == -1:
+                service_ref = r
+                break
+        if service_ref is None:
+            for r in sorted(r2c):
+                if r2c[r] == 'MaterialService':
+                    service_ref = r
+                    break
+        new_service = service_ref is None
+
+        variant_ref = None
+        if not new_service:
+            for r in sorted(r2c):
+                if (r2c.get(r) == 'MaterialVariant' and pmap.get(r) == service_ref
+                        and str(allp.get(r, {}).get('Name', '')) == name):
+                    variant_ref = r
+                    break
+        new_variant = variant_ref is None
+
+        names_snapshot = None
+        old_variant = None
+        if not new_variant and collab_on:
+            existing = allp.get(variant_ref, {})
+            names_snapshot = sorted(set(existing) | set(_MAT_VARIANT_TYPES))
+            old_variant = _collab_snapshot_props(parsed, variant_ref, names_snapshot)
+
+        used = set(r2c) | set(pmap) | set(allp)
+        next_ref = (max(used) + 1) if used else 1
+        if new_service:
+            service_ref = next_ref
+            next_ref += 1
+            r2c[service_ref] = 'MaterialService'
+            pmap[service_ref] = -1
+            allp[service_ref] = {'Name': 'MaterialService'}
+            sr = parsed.get('service_refs')
+            if not isinstance(sr, set):
+                sr = set(sr or ())
+                parsed['service_refs'] = sr
+            sr.add(service_ref)
+        if new_variant:
+            variant_ref = next_ref
+            r2c[variant_ref] = 'MaterialVariant'
+            pmap[variant_ref] = service_ref
+
+        existing = allp.get(variant_ref, {}) if not new_variant else {}
+        uniq = existing.get('UniqueId')
+        if not isinstance(uniq, dict):
+            uniq = {'index': variant_ref, 'time': int(time.time()), 'random': _mat_secrets.randbits(64)}
+        hist = existing.get('HistoryId')
+        if not isinstance(hist, dict):
+            hist = {'index': variant_ref, 'time': int(time.time()), 'random': _mat_secrets.randbits(64)}
+        full = {
+            'Name': name,
+            'BaseMaterial': base_material,
+            'StudsPerTile': float(studs),
+            'ColorMap': maps['color'],
+            'NormalMap': maps['normal'],
+            'MetalnessMap': maps['metalness'],
+            'RoughnessMap': maps['roughness'],
+            'AlphaMode': 3,
+            'MaterialPattern': 0,
+            'EmissiveStrength': 1.0,
+            'EmissiveTint': {'r': 1.0, 'g': 1.0, 'b': 1.0},
+            'EmissiveMaskContent': '',
+            'CustomPhysicalProperties': None,
+            'Transparency': 0.0,
+            'TexturePack': '',
+            'AttributesSerialize': '',
+            'Capabilities': 0,
+            'DefinesCapabilities': False,
+            'SourceAssetId': -1,
+            'Tags': 0,
+            'HistoryId': _copy.deepcopy(hist),
+            'UniqueId': _copy.deepcopy(uniq),
+        }
+        mv_props = dict(existing)
+        mv_props.update(full)
+        allp[variant_ref] = mv_props
+
+        pt = parsed.get('prop_types')
+        if not isinstance(pt, dict):
+            pt = {}
+            parsed['prop_types'] = pt
+        for prop_name, type_id in _MAT_VARIANT_TYPES.items():
+            pt[('MaterialVariant', prop_name)] = type_id
+
+        part_cls = r2c[ref]
+        part_props = allp.setdefault(ref, {})
+        part_props['MaterialVariantSerialized'] = name
+        part_props['Material'] = base_material
+        pt[(part_cls, 'Material')] = 0x12
+        pt[(part_cls, 'MaterialVariantSerialized')] = 0x01
+
+        parsed['_modified'] = True
+        bump_scene_version()
+
+        if collab_on:
+            try:
+                undo = [('props', ref, part_old)]
+                if new_variant:
+                    undo.append(('rm', variant_ref))
+                else:
+                    undo.append(('props', variant_ref, old_variant))
+                if new_service:
+                    undo.append(('rm', service_ref))
+
+                redo = []
+                if new_service:
+                    redo.append(('put', service_ref, 'MaterialService', -1, {'Name': 'MaterialService'}))
+                if new_variant:
+                    redo.append(('put', variant_ref, 'MaterialVariant', service_ref, _copy.deepcopy(mv_props)))
+                else:
+                    redo.append(('props', variant_ref,
+                                 _collab_snapshot_props(parsed, variant_ref, names_snapshot)))
+                redo.append(('props', ref,
+                             _collab_snapshot_props(parsed, ref, ['MaterialVariantSerialized', 'Material'])))
+                cls, nm = _collab_obj(parsed, ref)
+                _collab_push('set', ref, nm, cls, prop='Material', undo=undo, redo=redo,
+                             coalesce=False)
+            except Exception:
+                traceback.print_exc()
+
+    return jsonify({
+        'ok': True, 'ref': ref, 'name': name, 'baseMaterial': base_material,
+        'studsPerTile': float(studs), 'maps': maps,
+        'service': {'ref': service_ref, 'created': new_service},
+        'materialVariant': {'ref': variant_ref, 'created': new_variant},
+    })
+
+
+@flask_app.route('/material.js')
+def material_js():
+    try:
+        with open('material.js', 'r', encoding='utf-8') as f:
+            src = f.read()
+    except OSError:
+        src = '/* material.js not found */'
     return _no_cache(Response(src, mimetype='application/javascript'))
 
 

@@ -3,9 +3,9 @@
 > Generated from the curated catalogue in `tools/dump_roblox_api.py`. Do not edit by hand: edit the generator and re-run it.
 > Machine-readable copy: `docs/roblox-api.json`. Local Flask routes: [`api-dump.md`](api-dump.md).
 
-- Catalogue groups: **8**, external endpoints: **59**
+- Catalogue groups: **8**, external endpoints: **59**; implemented separate-section endpoints: **5** (Material Generator **4**, Studio Assistant **1** of **7**); total external endpoints including them: **64**
 - Application base URL in local docs: `http://127.0.0.1:47182`
-- Scope: HTTP calls made by this repository at runtime, in frontend JS, standalone helper scripts, Android sources, maintenance scripts and CI. Native Roblox Studio executable strings and uncalled reference APIs (Material Generator, internal Studio Assistant) are kept in separate sections at the end and are not counted as repository calls.
+- Scope: HTTP calls made by this repository at runtime, in frontend JS, standalone helper scripts, Android sources, maintenance scripts and CI. The **8** catalogue groups / **59** grouped endpoints cover the general catalogued calls. Implemented reference APIs are kept in separate sections at the end and counted separately: Material Generator (**4** Open Cloud endpoints) and the implemented Studio Assistant conversation endpoint plus SignalR stream (**1** of **7** captured endpoints). Native Roblox Studio executable strings and non-implemented reference endpoints are kept in separate sections and are not repository calls.
 - URLs are templates: `{...}` marks path/query placeholders, `[&...]` optional parameters. Credentials are sent only to the stated host; responses are JSON unless Content-Type says otherwise.
 
 ## Credentials
@@ -15,7 +15,7 @@
 - Stored in: `roblox_auth.json in RSW_DATA_DIR or next to app.py`, `Android: saved by RobloxLoginActivity / MainActivity`
 - Format: `{"cookie": ".ROBLOSECURITY=<value>"}`
 - Header: `Cookie: .ROBLOSECURITY=<value>`
-- Used for: cookie AssetDelivery (places/assets), signed-in Roblox web APIs (users, groups, develop, thumbnails), Studio-session publish/save PATCH and operation poll, cookie fallback for Open Cloud universes and Toolbox, CSRF token retrieval via auth.roblox.com/v2/logout
+- Used for: cookie AssetDelivery (places/assets), signed-in Roblox web APIs (users, groups, develop, thumbnails), Studio-session publish/save PATCH and operation poll, cookie fallback for Open Cloud universes and Toolbox, Material Generator fallback (/api/material/*, asset-generation scopes), Studio Assistant chat via /api/assistant/chat (conversation POST + userhub SignalR stream), CSRF token retrieval via auth.roblox.com/v2/logout
 - Never: Returned to the browser or written to logs.
 
 ### `roblox-api-key` — Open Cloud API key
@@ -23,7 +23,7 @@
 - Stored in: `ROBLOX_API_KEY environment variable (wins)`, `roblox_apikey.json in RSW_DATA_DIR or next to app.py`
 - Format: `{"api_key": "<secret>"}`
 - Header: `x-api-key: <secret>`
-- Used for: universes/v1 publish versions, asset-delivery-api AssetDelivery metadata, cloud/v2 universes GET/PATCH and :restartServers, toolbox-service Creator Store search/details
+- Used for: universes/v1 publish versions, asset-delivery-api AssetDelivery metadata, cloud/v2 universes GET/PATCH and :restartServers, toolbox-service Creator Store search/details, Material Generator (/api/material/*, asset-generation scopes)
 - Never: Returned to the browser; GET /api/roblox/api-key returns only hasKey and last4.
 
 ### `github-token` — GitHub token (collab Git via API, release cleanup)
@@ -66,11 +66,15 @@ The assistant base URL is configurable; the frontend offers these presets (`assi
 | Assistant (OpenAI-compatible provider) | 2 |
 | GitHub API, raw files & releases | 10 |
 | Web pages, DNS-over-HTTPS, frontend libraries & build downloads | 15 |
+| Material Generator (implemented reference, separate section) | 4 |
+| Studio Assistant API (internal; implemented 1 of 7, separate section) | 1 |
 | Native Studio exe strings (separate) | 98 listed strings |
+
+Implemented separate-section endpoints: **5**; total external endpoints including them: **64**.
 
 ## Workflows — local route ↔ external endpoint
 
-Each workflow maps a local Flask route to the external endpoint IDs it calls. Workflow endpoints are the same curated endpoints listed in the groups above; they are not counted twice.
+Each workflow maps a local Flask route to the external endpoint IDs it calls. Workflow endpoints are the same curated endpoints listed in the groups and separate implemented-reference sections of this document; they are not counted twice.
 
 ### publish-save — Publish / Save a place to Roblox
 
@@ -159,7 +163,7 @@ Server-side proxy for configurable OpenAI-compatible base URL; frontend presets 
 |---|---|---|
 | `GET/POST /api/assistant/config (assistant_config)` |  | Stores base_url/api_key/model locally; returns only has_key boolean. |
 | `GET /api/assistant/models (assistant_models)` | `assistant-models` | {base_url}/models; reads first 500 model ids and context windows. |
-| `POST /api/assistant/chat (assistant_chat)` | `assistant-chat-completions` | {base_url}/chat/completions streaming SSE; retries body variants on 400/404/422; max_tokens computed from model window. |
+| `POST /api/assistant/chat (assistant_chat)` | `assistant-chat-completions` | {base_url}/chat/completions streaming SSE; retries body variants on 400/404/422; max_tokens computed from model window. The roblox://studio-assistant preset is routed separately (see assistant-studio-api workflow). |
 
 ### avatars-3d — 3D avatars (avatar-3d / play-avatar)
 
@@ -188,6 +192,27 @@ Update checks, hot-patch manifests, vendor JS auto-download, and CI-only Gradle/
 | `.github/scripts/cleanup-releases.py` | `github-release-delete`, `github-tag-ref-delete` | --apply only; dry run by default. |
 | `vendor auto-download (_download_vendor_file)` | `raw-github-vendor`, `cdnjs-three`, `jsdelivr-mtlloader`, `jsdelivr-objloader`, `cdnjs-cannon`, `jsdelivr-fengari`, `gstatic-draco-decoder` | Server downloads missing vendor .js files; frontend CDN/script-tag fallbacks. |
 | `Android Gradle build (CI)` | `google-android-cmdline-tools`, `google-maven`, `maven-central`, `chaquo-maven` | Build-time only; not a runtime API call in app.py. |
+
+### material-generator — Material Generator (native + local fallback)
+
+Generate tileable material maps with the Roblox Open Cloud Generative AI Material Generator (API key first, account cookie fallback), poll and upload the chosen sample, preview temporary CDN maps, or generate locally with procedural PNGs; then apply the maps as a MaterialVariant to the selected Part.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `POST /api/material/generate (api_material_generate)` | `material-generation-generate-material-async` | Validates prompt (1..1000 chars) and samples (1..4, default 2); _oc_dual tries x-api-key first and .ROBLOSECURITY cookie second; returns operationId. |
+| `POST /api/material/status (api_material_status)` | `material-generation-get-generated-material` | Polls Pending/Complete/Failed; an error object in HTTP 200 is treated as failure; temporary CDN map URLs are not logged. |
+| `POST /api/material/upload (api_material_upload)` | `material-generation-upload-material-async` | Validates operationId and 1..16 sampleIds (0..1024) for the chosen sample. |
+| `POST /api/material/upload-status (api_material_upload_status)` | `material-generation-get-uploaded-material` | Polls until the uploaded maps are rbxassetid:// ids. |
+| `POST /api/material/preview → GET /api/material/map/<token>; POST /api/material/local → GET /api/material/map-file/<token>/<kind>.png` |  | Preview proxy fetches temporary URLs only over HTTPS from rbxcdn.com/*.rbxcdn.com (redirects rechecked, 8 MB/map, 32 entries/48 MB cache, no URL logging). Local fallback writes deterministic 128x128 procedural PNGs (color/normal/metalness/roughness) to RSW_DATA_DIR/temp rsw_material_cache. |
+| `POST /api/material/apply (api_material_apply)` |  | Creates/updates MaterialService + MaterialVariant (in-place by Name, full explicit prop_types), writes ColorMap/NormalMap/MetalnessMap/RoughnessMap (rbxassetid:// or localmat:<token>:<kind>) and applies MaterialVariantSerialized + BaseMaterial to the selected Part inside the collab lock with undo/redo. |
+
+### assistant-studio-api — Roblox Studio Assistant (internal, text subset)
+
+When the assistant preset roblox://studio-assistant is selected, /api/assistant/chat uses the signed-in .ROBLOSECURITY cookie to post the captured Studio conversation request and streams text/thinking deltas from AssistantPlugin notifications over the userhub SignalR WebSocket.
+
+| Local route | External endpoint(s) | Notes |
+|---|---|---|
+| `POST /api/assistant/chat (preset roblox://studio-assistant → _rbx_ai_chat)` | `assistant-conversation` | Cookie only; opens wss://realtime-signalr.roblox.com/userhub/ (/userhub) with TLS 1.2 / neutral-SNI fallback, POSTs https://apis.roblox.com//studio-assistant/v1/conversation (empty 200 ACK), then returns text_delta text (thinking_delta as U+001F) as text/plain. Tools/tool-result continuations, thread storage, SSE and system-prompt endpoints are not implemented. |
 
 ## 1. Publishing & place versions
 
@@ -1816,9 +1841,9 @@ Non-API HTTP calls made by the Android WebView, browser fallbacks, DoH anti-DNS-
 - `GET /v2/universes/canUserPublish response: data -> UniverseId, CanPublish`
 - `/universes/v1/places/{placeId}/publish-status response: hasPublishedVersion`
 
-## Material Generator (reference only — not implemented; not repository calls)
+## Material Generator (Open Cloud Generative AI — implemented; separate from grouped counts)
 
-> **Not implemented in roblox-studio-web and not called by it.** Listed only as reference documentation because the Roblox Open Cloud spec exposes these Generative AI endpoints. Not counted in the endpoint/group totals.
+> **Implemented in roblox-studio-web.** The backend calls these Open Cloud Generative AI endpoints with an API key first and `.ROBLOSECURITY` cookie fallback; it also provides a local procedural fallback and applies the resulting maps as a MaterialVariant to the selected Part. Not counted in the 8 groups / 59 grouped endpoints; counted separately in `counts.implemented_reference_endpoints`.
 
 - Service: Roblox Open Cloud Material Generation (Generative AI)
 - Server: https://apis.roblox.com
@@ -1826,15 +1851,82 @@ Non-API HTTP calls made by the Android WebView, browser fallbacks, DoH anti-DNS-
 - Tags: Generative AI
 - Stability: {"x-roblox-stability": "EXPERIMENTAL", "x-roblox-engine-usability": "{apiKeyWithHttpService: false}", "firstPartyOAuthOnly": true}
 - Docs: https://create.roblox.com/docs/cloud/reference/features/generative-ai#MaterialGeneration_*
+- User guide (Russian): [`material-generator.md`](material-generator.md)
+- Local route `generate`: `POST /api/material/generate`
+- Local route `status`: `POST /api/material/status`
+- Local route `upload`: `POST /api/material/upload`
+- Local route `upload-status`: `POST /api/material/upload-status`
+- Local route `preview`: `POST /api/material/preview → GET /api/material/map/<token>`
+- Local route `local-fallback`: `POST /api/material/local → GET /api/material/map-file/<token>/<kind>.png`
+- Local route `apply`: `POST /api/material/apply`
 
-Generative AI material-generation endpoints observed in the Roblox Open Cloud OpenAPI specification. roblox-studio-web does not implement a material generator and makes none of these calls. In the repository there is only an unused MaterialGenerator icon (icons.txt:252, content/studio_svg_textures/Shared/new_dict.txt:252) and Material/MaterialVariant rendering support (app.py:997-1126).
+Open Cloud Generative AI material-generation endpoints observed in the Roblox Open Cloud OpenAPI specification and implemented in roblox-studio-web: the backend calls generate/status/upload/upload-status with an API key first and .ROBLOSECURITY cookie fallback, proxies temporary CDN map previews, offers a local procedural PNG fallback (material.js dialog), and applies the resulting maps as a MaterialVariant to the selected Part.
 
-| Endpoint | Method | Scope | Rate limit |
-|---|---|---|---|
-| `material-generation-generate-material-async` | `POST` | asset-generation:write | 60/min |
-| `material-generation-get-generated-material` | `POST` | asset-generation:read | 600/min |
-| `material-generation-upload-material-async` | `POST` | asset-generation:write | 60/min |
-| `material-generation-get-uploaded-material` | `POST` | asset-generation:read | 600/min |
+| Endpoint | Method | URL | Scope | Rate limit | Local route |
+|---|---|---|---|---|---|
+| `material-generation-generate-material-async` | `POST` | `https://apis.roblox.com/material-generation/v2/generate-material-async` | asset-generation:write | 60/min | `POST /api/material/generate` |
+| `material-generation-get-generated-material` | `POST` | `https://apis.roblox.com/material-generation/v2/get-generated-material` | asset-generation:read | 600/min | `POST /api/material/status` |
+| `material-generation-upload-material-async` | `POST` | `https://apis.roblox.com/material-generation/v2/upload-material-async` | asset-generation:write | 60/min | `POST /api/material/upload` |
+| `material-generation-get-uploaded-material` | `POST` | `https://apis.roblox.com/material-generation/v2/get-uploaded-material` | asset-generation:read | 600/min | `POST /api/material/upload-status` |
+
+### Endpoints
+
+#### `material-generation-generate-material-async` — Generate material async
+
+- **Method:** `POST`
+- **URL:** `https://apis.roblox.com/material-generation/v2/generate-material-async`
+- **Local route:** `POST /api/material/generate`
+- **Auth:** cookie (`Cookie: .ROBLOSECURITY`) OR API key (`x-api-key`)
+- **Scope:** `asset-generation:write`; **Rate limit:** 60/min
+- **Request body:** `{"operationId": "uuid (returned in response)", "textPrompt": "string|null", "samples": "int32|null"}`
+- **Response:** `{"operationId": "uuid", "error": "TextToImagePublicError|null", "filteredText": "string|null"}`
+- **Observed / handled HTTP statuses:** `200`, `400`, `401`, `403`, `429`, `500`, `503`
+- **Notes:**
+  - Starts material generation; returns an operationId to poll.
+  - Called by POST /api/material/generate via _oc_dual (API key first, account cookie fallback); validates prompt (1..1000 chars) and samples (1..4, default 2).
+
+#### `material-generation-get-generated-material` — Get generated material
+
+- **Method:** `POST`
+- **URL:** `https://apis.roblox.com/material-generation/v2/get-generated-material`
+- **Local route:** `POST /api/material/status`
+- **Auth:** cookie (`Cookie: .ROBLOSECURITY`) OR API key (`x-api-key`)
+- **Scope:** `asset-generation:read`; **Rate limit:** 600/min
+- **Request body:** `{"operationId": "uuid"}`
+- **Response:** `{"operationId": "uuid", "status": "Pending|Complete|Failed", "materials": "[GeneratedMaterial]|null", "error": "TextToImagePublicError|null"}`
+- **Observed / handled HTTP statuses:** `200`, `400`, `401`, `403`, `429`, `500`, `503`
+- **Notes:**
+  - Polls generation status until Complete or Failed.
+  - Called by POST /api/material/status; HTTP 200 with an error object is treated as failure (_mat_reply/_mat_error_text localizes the errorCode).
+  - Temporary CDN URLs in materials are proxied by POST /api/material/preview and GET /api/material/map/<token> (HTTPS rbxcdn.com/*.rbxcdn.com allowlist including redirects, 8 MB/map, 32-entry/48 MB cache, signed URLs never logged).
+
+#### `material-generation-upload-material-async` — Upload material async
+
+- **Method:** `POST`
+- **URL:** `https://apis.roblox.com/material-generation/v2/upload-material-async`
+- **Local route:** `POST /api/material/upload`
+- **Auth:** cookie (`Cookie: .ROBLOSECURITY`) OR API key (`x-api-key`)
+- **Scope:** `asset-generation:write`; **Rate limit:** 60/min
+- **Request body:** `{"operationId": "uuid", "sampleIds": "[int32]|null"}`
+- **Response:** `{"operationId": "uuid", "error": "TextToImagePublicError|null"}`
+- **Observed / handled HTTP statuses:** `200`, `400`, `401`, `403`, `429`, `500`, `503`
+- **Notes:**
+  - Uploads chosen generated material samples asynchronously.
+  - Called by POST /api/material/upload; validates operationId and a non-empty sampleIds list (1..16 ids, 0..1024).
+
+#### `material-generation-get-uploaded-material` — Get uploaded material
+
+- **Method:** `POST`
+- **URL:** `https://apis.roblox.com/material-generation/v2/get-uploaded-material`
+- **Local route:** `POST /api/material/upload-status`
+- **Auth:** cookie (`Cookie: .ROBLOSECURITY`) OR API key (`x-api-key`)
+- **Scope:** `asset-generation:read`; **Rate limit:** 600/min
+- **Request body:** `{"operationId": "uuid"}`
+- **Response:** `{"operationId": "uuid", "status": "Pending|Complete|Failed", "materials": "[GeneratedMaterial]|null", "error": "TextToImagePublicError|null"}`
+- **Observed / handled HTTP statuses:** `200`, `400`, `401`, `403`, `429`, `500`, `503`
+- **Notes:**
+  - Polls the upload status of an operation.
+  - Called by POST /api/material/upload-status; uploaded material URLs are rbxassetid://... ids that POST /api/material/apply writes to MaterialVariant ColorMap/NormalMap/MetalnessMap/RoughnessMap (or localmat:<token>:<kind> from the local fallback).
 
 ### Shared types
 
@@ -1845,30 +1937,41 @@ Generative AI material-generation endpoints observed in the Roblox Open Cloud Op
 
 ### Notes
 
-- Not implemented in roblox-studio-web; not part of the 59 repository endpoints / 8 groups.
-- Roblox Studio (native) may call these; the repo only documents them as reference because the Open Cloud spec lists them under Generative AI.
+- Implemented in roblox-studio-web: backend routes in src/app/06-part.py (compiled into app.py), UI in material.js, MaterialVariant rendering/apply in src/app/01-usr-bin-env.py and 06-part.py; API key first, .ROBLOSECURITY cookie fallback via _oc_dual.
+- The 4 upstream endpoints are counted separately (material_generator_endpoints=4, part of implemented_reference_endpoints); they are not part of the 8 catalogue groups / 59 grouped endpoints.
+- When Roblox returns GenerationNotEnabled or another error, the dialog offers the local procedural fallback (POST /api/material/local); maps are stored in rsw_material_cache outside the repository and written as localmat:<token>:<kind>, which Roblox Studio itself does not render.
+- POST /api/material/apply creates/updates MaterialService + MaterialVariant in place by Name with explicit prop_types in the rbxl, sets MaterialVariantSerialized and BaseMaterial on the selected Part, and records collab undo/redo.
 
-## Studio Assistant API (internal Studio reference only — not implemented; not repository calls)
+## Studio Assistant API (internal Studio API — implemented text subset; separate from grouped counts)
 
-> **Internal Studio-only API, not called by roblox-studio-web.** Captured from a real Studio session for reference; it uses the `.ROBLOSECURITY` session cookie, is undocumented and may change without notice. Not counted in the endpoint/group totals.
+> **Internal Studio-only API, partially implemented in roblox-studio-web.** The chat route posts the captured conversation request using the signed-in `.ROBLOSECURITY` session cookie and streams text/thinking from the SignalR userhub notifications; it is undocumented and may change without notice. Only `assistant-conversation` is implemented; the remaining endpoints and tools are reference-only. Not counted in the 8 groups / 59 grouped endpoints; counted separately in `counts.implemented_reference_endpoints`.
 
 - Service: Roblox Studio Assistant (built-in Studio plugin)
 - Captured from: Roblox Studio 0.751.0.7511598, Assistant plugin OTA 25302 (AssistantVersion d22a128), mitmproxy capture 2026-12-23
 - Base URL: `https://apis.roblox.com/studio-assistant`
 - Auth: cookie (`.ROBLOSECURITY`), headers: `X-CSRF-TOKEN`, `Roblox-Place-Id`, `Roblox-Universe-Id`, `PlayerCount`, `Requester`
 - Full notes: `docs/studio-reference/assistant-api.md`
+- Local route `chat`: `POST /api/assistant/chat (preset roblox://studio-assistant → _rbx_ai_chat)`
+- Implemented endpoint id(s): `assistant-conversation`
 
-Endpoints used by Studio's built-in Assistant panel: it posts a conversation turn to an empty-200 ACK HTTP endpoint, receives streamed model/tool events as AssistantPlugin notifications over the shared realtime-signalr.roblox.com/userhub SignalR WebSocket, and saves threads separately. roblox-studio-web does not implement or call any of this; listed only as captured reference and not counted in group/endpoint totals.
+Endpoints used by Studio's built-in Assistant panel: it posts a conversation turn to an empty-200 ACK HTTP endpoint, receives streamed model/tool events as AssistantPlugin notifications over the shared realtime-signalr.roblox.com/userhub SignalR WebSocket, and saves threads separately. roblox-studio-web implements a text/thinking subset only: with the roblox://studio-assistant preset, POST /api/assistant/chat (_rbx_ai_chat) sends the captured conversation request using the signed-in .ROBLOSECURITY cookie and streams text_delta text from those SignalR notifications as text/plain. Tool execution/continuations, thread storage, skills, SSE/subagents and system-prompt are not implemented; they remain captured reference. Counted separately from group/endpoint totals (1 implemented endpoint).
 
-| Endpoint | Method | URL | Evidence |
-|---|---|---|---|
-| `assistant-skills-assets-list` | `GET` | `https://apis.roblox.com/studio-assistant/v1/skills/assets?limit=100` | captured |
-| `assistant-conversation` | `POST` | `https://apis.roblox.com//studio-assistant/v1/conversation` | captured |
-| `assistant-threads-upsert` | `POST` | `https://apis.roblox.com/studio-assistant/v1/threads?placeId={placeId}` | captured |
-| `assistant-thread-messages-upload` | `POST` | `https://apis.roblox.com/studio-assistant/v1/threads/{threadId}` | captured |
-| `assistant-storage-openapi-client` | `GET / POST / DELETE` | `https://apis.roblox.com/studio-assistant/v1/threads[/{threadId}[/messages]], /v1/skills/assets[/{assetId}]` | plugin-source-only |
-| `assistant-conversation-sse` | `POST` | `https://apis.roblox.com/studio-assistant/v1/conversation:sse` | plugin-source-only |
-| `assistant-system-prompt` | `POST` | `https://apis.roblox.com/studio-assistant/v1/system-prompt` | plugin-source-only |
+| Endpoint | Method | URL | Evidence | Implementation |
+|---|---|---|---|---|
+| `assistant-skills-assets-list` | `GET` | `https://apis.roblox.com/studio-assistant/v1/skills/assets?limit=100` | captured | reference only |
+| `assistant-conversation` | `POST` | `https://apis.roblox.com//studio-assistant/v1/conversation` | captured | implemented → `POST /api/assistant/chat` |
+| `assistant-threads-upsert` | `POST` | `https://apis.roblox.com/studio-assistant/v1/threads?placeId={placeId}` | captured | reference only |
+| `assistant-thread-messages-upload` | `POST` | `https://apis.roblox.com/studio-assistant/v1/threads/{threadId}` | captured | reference only |
+| `assistant-storage-openapi-client` | `GET / POST / DELETE` | `https://apis.roblox.com/studio-assistant/v1/threads[/{threadId}[/messages]], /v1/skills/assets[/{assetId}]` | plugin-source-only | reference only |
+| `assistant-conversation-sse` | `POST` | `https://apis.roblox.com/studio-assistant/v1/conversation:sse` | plugin-source-only | reference only |
+| `assistant-system-prompt` | `POST` | `https://apis.roblox.com/studio-assistant/v1/system-prompt` | plugin-source-only | reference only |
+
+### Implemented subset in roblox-studio-web
+
+- Local route: `POST /api/assistant/chat` (`assistant.js` preset `roblox://studio-assistant`) → `_rbx_ai_chat` in `src/app/08-roblox-sometimes-serves.py` (compiled into `app.py`).
+- Auth/transport: `.ROBLOSECURITY` cookie; opens the raw RFC 6455 WebSocket to `wss://realtime-signalr.roblox.com/userhub/` (fallback `/userhub`) with JSON protocol handshake, TLS 1.2 and neutral-SNI (`apis.roblox.com`) fallbacks, then POSTs the captured conversation request and reads `AssistantPlugin` notifications matching `requestId` in `sequenceNumber` order.
+- Output: text/plain response yielding `text_delta.text`; `thinking_delta` yields U+001F (used by the UI as a thinking marker); HTTP failures or stream error events become a short error message.
+- Not implemented: `json_delta`/`tool_use` assembly, tool execution and `tool_result` continuations, thread/message storage, skills assets, SSE/subagent/system-prompt endpoints and the 42 Studio tools.
 
 ### Conversation request fields (captured)
 
@@ -1913,13 +2016,14 @@ Endpoints used by Studio's built-in Assistant panel: it posts a conversation tur
 - `{"type":"tool_result","startTime":ms,"name":"studio_...","startTimeAfterConfirmation":ms,"isError":bool,"id":"call_...","content":[{"type":"text","text":"..."}]}`
 - `{"type":"image","source":{"type":"base64","media_type":"...","data":"..."}} (converter support; not captured)`
 
-### Tool catalog (42 tools, sent on every conversation request)
+### Tool catalog (42 tools, sent by Studio on every conversation request; reference only — none executed here)
 
 `studio_upload_image`, `studio_search_game_tree`, `studio_script_search`, `studio_skill`, `studio_multi_edit`, `studio_get_console_output`, `studio_user_mouse_input`, `studio_auto_setup_avatar`, `studio_from_history`, `studio_complete_todo_items`, `studio_ask_questions`, `studio_execute_luau`, `studio_inspect_instance`, `studio_store_image`, `studio_http_get`, `studio_character_navigation`, `studio_list_plugin_actions`, `studio_list_plugin_guis`, `studio_save_place`, `studio_script_read`, `studio_generate_animation_from_video`, `studio_start_stop_play`, `studio_create_skill`, `studio_subagent`, `studio_get_studio_state`, `studio_generate_texture`, `studio_generate_scene`, `studio_open_plugin`, `studio_script_grep`, `studio_wait_job_finished`, `studio_generate_procedural_model`, `studio_generate_animation`, `studio_segment_mesh`, `studio_update_plan`, `studio_generate_material`, `studio_generate_avatar`, `studio_user_keyboard_input`, `studio_video_capture`, `studio_generate_mesh`, `studio_search_asset`, `studio_edit_skill`, `studio_insert_asset`
 
 ### Notes
 
-- Not implemented in roblox-studio-web; not part of the repository endpoint/group counts.
+- Partially implemented in roblox-studio-web: only assistant-conversation (text/thinking streaming) is called, by POST /api/assistant/chat when the roblox://studio-assistant preset is selected; it is counted as assistant_implemented_endpoints=1 / implemented_reference_endpoints, separate from the 8 groups / 59 grouped endpoints.
+- Not called / reference-only: skills assets, thread upsert/upload/storage, SSE/subagent variants and system-prompt; none of the 42 Studio tools is executed.
 - Internal/undocumented: requires a signed-in Studio session cookie and may change without notice.
 - Full request/response schemas, all 42 tools, thread storage examples and capture notes: docs/studio-reference/assistant-api.md.
 - The plugin bundle also references a generic internal OpenAPI client (POST /api/v1/responses, GET /api/v1/responses/{responseId}, headers robloxctx-rcc, roblox-universe-id, robloxctx-authenticated-userid, roblox-place-id, roblox-game-id, idempotency-key); not observed in Assistant traffic.
