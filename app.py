@@ -6767,8 +6767,13 @@ def _mat_reply(status, data, via=None):
 
 def _mat_call(path, body):
     full = _MAT_API + path
-    return _oc_dual(lambda: _oc_call('POST', full, body=body),
-                    lambda: _oc_cookie_call('POST', _OC_BASE + full, body=body))
+    # 408: the server never got the whole request (flaky network or proxy), so it is safe to send again
+    for attempt in range(3):
+        st, data, via = _oc_dual(lambda: _oc_call('POST', full, body=body),
+                                 lambda: _oc_cookie_call('POST', _OC_BASE + full, body=body))
+        if st != 408 or attempt == 2:
+            return st, data, via
+        time.sleep(2)
 
 
 @flask_app.route('/api/material/generate', methods=['POST'])
