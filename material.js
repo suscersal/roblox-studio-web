@@ -43,7 +43,7 @@
             gen_done: '✅ Готово: вариантов — {n}. Выберите вариант и загрузите его в Roblox.',
             gen_empty: 'Roblox не вернул материалы — попробуйте ещё раз.',
             gen_failed: 'Генерация материала не удалась.',
-            gen_timeout: 'Roblox слишком долго не отвечает — попробуйте ещё раз или локальную генерацию.',
+            gen_timeout: 'Roblox слишком долго не отвечает ({s} с) — попробуйте ещё раз или локальную генерацию.',
             gen_unknown: 'Roblox вернул неожиданный ответ генерации:',
             gen_pending_hint: 'Roblox принял задачу, но держит её в Pending — сервис может быть недоступен; можно нажать «Локально».',
             call_timeout: 'Сервер редактора не ответил вовремя — попробуйте ещё раз.',
@@ -54,7 +54,7 @@
             upload_wait: 'Загрузка в Roblox… ({s} с)',
             upload_done: '✅ Материал загружен в Roblox. Можно применить.',
             upload_failed: 'Не удалось загрузить материал в Roblox.',
-            upload_timeout: 'Roblox слишком долго не отвечает на загрузку — попробуйте ещё раз.',
+            upload_timeout: 'Roblox слишком долго не отвечает на загрузку ({s} с) — попробуйте ещё раз.',
             upload_unknown: 'Roblox вернул неожиданный ответ загрузки:',
             upload_pending_hint: 'Roblox держит загрузку в Pending — можно нажать «Локально».',
             apply_start: 'Создаю MaterialVariant и применяю…',
@@ -101,7 +101,7 @@
             gen_done: '✅ Done: {n} variant(s). Pick a variant and upload it to Roblox.',
             gen_empty: 'Roblox returned no materials — try again.',
             gen_failed: 'Material generation failed.',
-            gen_timeout: 'Roblox is taking too long — try again or use local generation.',
+            gen_timeout: 'Roblox is taking too long ({s} s) — try again or use local generation.',
             gen_unknown: 'Roblox returned an unexpected generation response:',
             gen_pending_hint: 'Roblox accepted the task but keeps it Pending — the service may be unavailable; you can click «Local» now.',
             call_timeout: 'The editor server did not respond in time — try again.',
@@ -112,7 +112,7 @@
             upload_wait: 'Uploading to Roblox… ({s} s)',
             upload_done: '✅ Material uploaded to Roblox. Ready to apply.',
             upload_failed: 'Could not upload the material to Roblox.',
-            upload_timeout: 'Roblox is taking too long to upload — try again.',
+            upload_timeout: 'Roblox is taking too long to upload ({s} s) — try again.',
             upload_unknown: 'Roblox returned an unexpected upload response:',
             upload_pending_hint: 'Roblox keeps the upload Pending — you can click «Local» now.',
             apply_start: 'Creating MaterialVariant and applying…',
@@ -190,6 +190,11 @@
     const sleep = ms => new Promise(res => setTimeout(res, ms));
 
     const START_TIMEOUT_MS = 100000, POLL_TIMEOUT_MS = 35000;
+    const GEN_WAIT_MS = 240000, UPLOAD_WAIT_MS = 180000;
+    function pollBudget(deadline, maxMs) {
+        const remain = deadline - Date.now();
+        return remain <= 0 ? 0 : Math.max(2000, Math.min(maxMs, remain + 1000));
+    }
     function normState(v) {
         if (v === null || v === undefined || typeof v === 'boolean') return '';
         if (typeof v === 'number') return v === 0 ? 'pending' : v === 1 ? 'complete' : v === 2 ? 'failed' : '';
@@ -464,14 +469,18 @@
 
     async function pollGenerated(seq, op, started) {
         let last = '';
+        const deadline = started + GEN_WAIT_MS;
         while (alive(seq)) {
-            if (Date.now() - started > 240000) { failBusy(T('gen_timeout') + (last ? ' ' + last : '')); return; }
-            const sec = Math.max(0, Math.round((Date.now() - started) / 1000));
+            const elapsed = Date.now() - started;
+            if (elapsed >= GEN_WAIT_MS) { failBusy(T('gen_timeout', { s: Math.round(elapsed / 1000) }) + (last ? ' ' + last : '')); return; }
+            const sec = Math.max(0, Math.round(elapsed / 1000));
             const pendingHint = sec >= 30 ? ' · ' + T('gen_pending_hint') : '';
             sayMsg(T('gen_wait', { s: sec }) + (S.via ? ' · ' + viaText(S.via) : '') + pendingHint, true);
-            await sleep(sec < 2 ? 900 : 1500);
+            await sleep(Math.min(sec < 2 ? 900 : 1500, Math.max(0, deadline - Date.now())));
             if (!alive(seq)) return;
-            const r = await call('POST', '/api/material/status', { operationId: op }, POLL_TIMEOUT_MS);
+            const tmo = pollBudget(deadline, POLL_TIMEOUT_MS);
+            if (!tmo) continue;
+            const r = await call('POST', '/api/material/status', { operationId: op }, tmo);
             if (!alive(seq)) return;
             const v = responseView(r);
             last = viewDiag(v);
@@ -504,6 +513,7 @@
         resetResult(seq);
         S.busy = true; S.mode = 'gen'; updateButtons();
         sayMsg(T('gen_start'), true);
+        const started = Date.now();
         const r = await call('POST', '/api/material/generate', { prompt: prompt, samples: samples }, START_TIMEOUT_MS);
         if (!alive(seq)) return;
         const v = responseView(r);
@@ -515,7 +525,7 @@
         }
         S.operationId = op;
         S.via = r.via || '';
-        await pollGenerated(seq, S.operationId, Date.now());
+        await pollGenerated(seq, S.operationId, started);
     }
     async function doLocal() {
         if (S.busy && S.mode !== 'gen' && S.mode !== 'upload') return;
@@ -540,6 +550,7 @@
         const seq = S.seq;
         S.busy = true; S.mode = 'upload'; updateButtons();
         sayMsg(T('upload_start'), true);
+        const started = Date.now();
         const r = await call('POST', '/api/material/upload', { operationId: S.operationId, sampleIds: [idx] }, START_TIMEOUT_MS);
         if (!alive(seq)) return;
         const rv = responseView(r);
@@ -550,16 +561,19 @@
             return;
         }
         S.uploadOpId = upOp;
-        const started = Date.now();
         let last = '';
+        const deadline = started + UPLOAD_WAIT_MS;
         while (alive(seq)) {
-            if (Date.now() - started > 180000) { failBusy(T('upload_timeout') + (last ? ' ' + last : '')); return; }
-            const sec = Math.max(0, Math.round((Date.now() - started) / 1000));
+            const elapsed = Date.now() - started;
+            if (elapsed >= UPLOAD_WAIT_MS) { failBusy(T('upload_timeout', { s: Math.round(elapsed / 1000) }) + (last ? ' ' + last : '')); return; }
+            const sec = Math.max(0, Math.round(elapsed / 1000));
             const pendingHint = sec >= 30 ? ' · ' + T('upload_pending_hint') : '';
             sayMsg(T('upload_wait', { s: sec }) + pendingHint, true);
-            await sleep(sec < 2 ? 900 : 1500);
+            await sleep(Math.min(sec < 2 ? 900 : 1500, Math.max(0, deadline - Date.now())));
             if (!alive(seq)) return;
-            const ur = await call('POST', '/api/material/upload-status', { operationId: S.uploadOpId }, POLL_TIMEOUT_MS);
+            const tmo = pollBudget(deadline, POLL_TIMEOUT_MS);
+            if (!tmo) continue;
+            const ur = await call('POST', '/api/material/upload-status', { operationId: S.uploadOpId }, tmo);
             if (!alive(seq)) return;
             const v = responseView(ur);
             last = viewDiag(v);
