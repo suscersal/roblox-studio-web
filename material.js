@@ -190,7 +190,7 @@
     const sleep = ms => new Promise(res => setTimeout(res, ms));
 
     const START_TIMEOUT_MS = 100000, POLL_TIMEOUT_MS = 35000;
-    const GEN_WAIT_MS = 240000, UPLOAD_WAIT_MS = 180000;
+    const GEN_WAIT_MS = 600000, UPLOAD_WAIT_MS = 180000;
     function pollBudget(deadline, maxMs) {
         const remain = deadline - Date.now();
         return remain <= 0 ? 0 : Math.max(2000, Math.min(maxMs, remain + 1000));
@@ -476,7 +476,7 @@
             const sec = Math.max(0, Math.round(elapsed / 1000));
             const pendingHint = sec >= 30 ? ' · ' + T('gen_pending_hint') : '';
             sayMsg(T('gen_wait', { s: sec }) + (S.via ? ' · ' + viaText(S.via) : '') + pendingHint, true);
-            await sleep(Math.min(sec < 2 ? 900 : 1500, Math.max(0, deadline - Date.now())));
+            await sleep(Math.min(10000, Math.max(0, deadline - Date.now())));
             if (!alive(seq)) return;
             const tmo = pollBudget(deadline, POLL_TIMEOUT_MS);
             if (!tmo) continue;
@@ -569,7 +569,7 @@
             const sec = Math.max(0, Math.round(elapsed / 1000));
             const pendingHint = sec >= 30 ? ' · ' + T('upload_pending_hint') : '';
             sayMsg(T('upload_wait', { s: sec }) + pendingHint, true);
-            await sleep(Math.min(sec < 2 ? 900 : 1500, Math.max(0, deadline - Date.now())));
+            await sleep(Math.min(10000, Math.max(0, deadline - Date.now())));
             if (!alive(seq)) return;
             const tmo = pollBudget(deadline, POLL_TIMEOUT_MS);
             if (!tmo) continue;
