@@ -1074,30 +1074,54 @@ local serviceCache = {}
 -- keep state between runs at all, so this limitation is at least
 -- honest, and doesn't pretend to be real persistence).
 local __dataStores = {}
+-- values live in the browser's localStorage as JSON, so they survive Stop/Play and reloads;
+-- every read returns a copy, as in Roblox
+local function dsRead(self, key)
+    local raw, err = __ds_get(self.__name, tostring(key))
+    if err then error(err, 0) end
+    if raw then return __json_decode(raw).v end
+end
+local function dsWrite(self, key, value)
+    if __ds_real() then error("DataStore: real mode is read-only", 0) end
+    __ds_set(self.__name, tostring(key), value ~= nil and __json_encode({ v = value }) or nil)
+end
 local DataStoreMT = { __index = {
-    GetAsync = function(self, key) return self.__data[key] end,
-    SetAsync = function(self, key, value) self.__data[key] = value end,
+    GetAsync = function(self, key) return dsRead(self, key) end,
+    SetAsync = function(self, key, value) dsWrite(self, key, value) end,
     UpdateAsync = function(self, key, fn)
-        local new = fn(self.__data[key])
-        self.__data[key] = new
+        local new = fn(dsRead(self, key))
+        if new == nil then return nil end   -- Roblox: nil cancels the update
+        dsWrite(self, key, new)
         return new
     end,
     IncrementAsync = function(self, key, delta)
-        delta = delta or 1
-        local v = (self.__data[key] or 0) + delta
-        self.__data[key] = v
+        local v = (dsRead(self, key) or 0) + (delta or 1)
+        dsWrite(self, key, v)
         return v
     end,
     RemoveAsync = function(self, key)
-        local v = self.__data[key]
-        self.__data[key] = nil
-        return v
+        local old = dsRead(self, key)
+        dsWrite(self, key, nil)
+        return old
     end,
-    GetSortedAsync = function(self) return { GetCurrentPage = function() return {} end } end,
+    GetSortedAsync = function(self, ascending, pageSize)
+        if __ds_real() then error("DataStore: GetSortedAsync is not supported in real mode", 0) end
+        local all = {}
+        for _, key in ipairs(__json_decode(__ds_keys(self.__name))) do
+            local v = dsRead(self, key)
+            if type(v) == "number" then all[#all + 1] = { key = key, value = v } end
+        end
+        table.sort(all, function(x, y)
+            if ascending then return x.value < y.value end
+            return x.value > y.value
+        end)
+        for i = #all, (pageSize or 50) + 1, -1 do all[i] = nil end   -- first page only
+        return { IsFinished = true, GetCurrentPage = function() return all end }
+    end,
 } }
 local function getDataStore(name)
     if not __dataStores[name] then
-        __dataStores[name] = setmetatable({ __name = name, __data = {} }, DataStoreMT)
+        __dataStores[name] = setmetatable({ __name = tostring(name), __data = {} }, DataStoreMT)
     end
     return __dataStores[name]
 end

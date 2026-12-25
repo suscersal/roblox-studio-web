@@ -840,5 +840,33 @@ document.addEventListener('click', () => setTimeout(groupPhoneMenu, 60), true);
     new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 })();
 
+// DataStore switch in the top bar: «Тест» (local) / «Реальная» (the game's data, read-only)
+(function () {
+    const bar = document.getElementById('toolbar-top');
+    if (!bar) return;
+    const KEY = 'rsw_ds_universe';
+    const get = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+    const b = document.createElement('button');
+    const paint = () => { b.textContent = get() ? 'DS: Реальная' : 'DS: Тест'; };
+    const input = document.createElement('input');
+    input.placeholder = 'Universe ID + Enter';
+    input.inputMode = 'numeric';
+    input.style.display = 'none';
+    b.onclick = () => {
+        if (get()) { try { localStorage.removeItem(KEY); } catch (e) { /* storage is off */ } paint(); }
+        else input.style.display = input.style.display ? '' : 'none';
+    };
+    input.onkeydown = e => {
+        const id = input.value.trim();
+        if (e.key !== 'Enter' || !/^[0-9]+$/.test(id)) return;
+        try { localStorage.setItem(KEY, id); } catch (err) { /* storage is off */ }
+        input.style.display = 'none';
+        paint();
+    };
+    b.title = 'DataStore: Тест / Реальная (только чтение, вход в аккаунт или API-ключ)';
+    paint();
+    bar.append(b, input);
+})();
+
 // Last line on purpose: OtaGuard.kt checks it to decide that an update works
 window.rswReady = true;

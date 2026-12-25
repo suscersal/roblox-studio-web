@@ -663,6 +663,50 @@
                 }
                 return obj;
             }
+            // DataStore persistence: one localStorage entry per store
+            const dsLoad = name => {
+                try { return JSON.parse(localStorage.getItem('rsw_ds:' + name)) || {}; } catch (e) { return {}; }
+            };
+            // «Real» mode: read-only, through app.py and Open Cloud. Synchronous, because GetAsync returns a value.
+            const dsUniverse = () => {
+                try { return localStorage.getItem('rsw_ds_universe') || ''; } catch (e) { return ''; }
+            };
+            def('__ds_real', function (L2) {
+                lua.lua_pushboolean(L2, dsUniverse() !== '');
+                return 1;
+            });
+            def('__ds_get', function (L2) {
+                const universe = dsUniverse();
+                if (universe) {
+                    let res;
+                    try {
+                        const x = new XMLHttpRequest();
+                        x.open('GET', '/api/cloud/datastore?' + new URLSearchParams({
+                            universe, store: lua.lua_tojsstring(L2, 1), key: lua.lua_tojsstring(L2, 2) }), false);
+                        x.send();
+                        res = JSON.parse(x.responseText);
+                    } catch (e) { res = { error: _errText(e) }; }
+                    if (res.ok && res.found) lua.lua_pushstring(L2, JSON.stringify({ v: res.value }));
+                    else lua.lua_pushnil(L2);
+                    if (res.ok) return 1;
+                    lua.lua_pushstring(L2, 'DataStore: ' + res.error);
+                    return 2;
+                }
+                const v = dsLoad(lua.lua_tojsstring(L2, 1))[lua.lua_tojsstring(L2, 2)];
+                if (typeof v === 'string') lua.lua_pushstring(L2, v); else lua.lua_pushnil(L2);
+                return 1;
+            });
+            def('__ds_set', function (L2) {
+                const name = lua.lua_tojsstring(L2, 1), all = dsLoad(name), key = lua.lua_tojsstring(L2, 2);
+                if (lua.lua_isnoneornil(L2, 3)) delete all[key]; else all[key] = lua.lua_tojsstring(L2, 3);
+                try { localStorage.setItem('rsw_ds:' + name, JSON.stringify(all)); }
+                catch (e) { emuWarn('ds:save', 'DataStore: ' + _errText(e)); }
+                return 0;
+            });
+            def('__ds_keys', function (L2) {
+                lua.lua_pushstring(L2, JSON.stringify(Object.keys(dsLoad(lua.lua_tojsstring(L2, 1)))));
+                return 1;
+            });
             def('__json_encode', function (L2) {
                 let out = '{}';
                 try { out = JSON.stringify(luaToJs(L2, 1)); } catch (e) { emuWarn('swallow:out:8554', 'out: ' + _errText(e) + ' (circular reference etc. — return a safe fallback)'); }
