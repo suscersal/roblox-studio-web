@@ -6389,6 +6389,44 @@ def _oc_reply(status, data, via=None):
     return jsonify(out)
 
 
+@flask_app.route('/api/cloud/datastore')
+def api_cloud_datastore():
+    """One entry of a real DataStore (Open Cloud v2), read-only. Player data: this device only."""
+    bad = _assistant_guard()
+    if bad:
+        return bad
+    universe = request.args.get('universe', '')
+    store, key = request.args.get('store', ''), request.args.get('key', '')
+    if not universe.isdigit() or not store or not key:
+        return jsonify({'ok': False, 'error': 'universe, store, key'}), 400
+    try:
+        # 1) the account session (priority): the endpoint Studio itself uses, undocumented
+        if _roblox_cookie() is not None:
+            place = 0
+            st, info = _oc_cookie_call('GET', 'https://develop.roblox.com/v1/universes/%s' % universe, timeout=10)
+            if st == 200 and isinstance(info, dict):
+                place = info.get('rootPlaceId') or 0
+            st, data = _oc_cookie_call(
+                'GET', 'https://gamepersistence.roblox.com/v2/persistence/%s/datastores/objects/object' % universe,
+                query={'datastore': store, 'objectKey': 'global/' + key}, timeout=10,
+                headers={'User-Agent': _RBX_AI_UA, 'Requester': 'Client',
+                         'Roblox-Place-Id': str(place), 'Roblox-Universe-Id': universe})
+            if st in (200, 204, 404):
+                return jsonify({'ok': True, 'found': st == 200, 'value': data if st == 200 else None, 'via': 'cookie'})
+            if st not in (401, 403) or not _roblox_api_key():
+                return jsonify({'ok': False, 'error': 'cookie: HTTP %d: %s' % (st, str(data)[:300])})
+        # 2) fallback: Open Cloud with an API key
+        st, data = _oc_call('GET', '/cloud/v2/universes/%s/data-stores/%s/entries/%s' % (
+            universe, _urlparse.quote(store, safe=''), _urlparse.quote(key, safe='')), timeout=10)
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'})
+    if st == 404:
+        return jsonify({'ok': True, 'found': False})
+    if st != 200:
+        return jsonify({'ok': False, 'error': 'HTTP %d: %s' % (st, data.get('message') if isinstance(data, dict) else data)})
+    return jsonify({'ok': True, 'found': True, 'value': data.get('value'), 'via': 'api-key'})
+
+
 @flask_app.route('/api/cloud/toolbox/search')
 def api_cloud_toolbox_search():
     """Creator Store search: GET toolbox-service/v2/assets:search (searchCategoryType is required)."""

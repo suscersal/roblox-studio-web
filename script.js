@@ -8667,30 +8667,54 @@ local serviceCache = {}
 -- keep state between runs at all, so this limitation is at least
 -- honest, and doesn't pretend to be real persistence).
 local __dataStores = {}
+-- values live in the browser's localStorage as JSON, so they survive Stop/Play and reloads;
+-- every read returns a copy, as in Roblox
+local function dsRead(self, key)
+    local raw, err = __ds_get(self.__name, tostring(key))
+    if err then error(err, 0) end
+    if raw then return __json_decode(raw).v end
+end
+local function dsWrite(self, key, value)
+    if __ds_real() then error("DataStore: real mode is read-only", 0) end
+    __ds_set(self.__name, tostring(key), value ~= nil and __json_encode({ v = value }) or nil)
+end
 local DataStoreMT = { __index = {
-    GetAsync = function(self, key) return self.__data[key] end,
-    SetAsync = function(self, key, value) self.__data[key] = value end,
+    GetAsync = function(self, key) return dsRead(self, key) end,
+    SetAsync = function(self, key, value) dsWrite(self, key, value) end,
     UpdateAsync = function(self, key, fn)
-        local new = fn(self.__data[key])
-        self.__data[key] = new
+        local new = fn(dsRead(self, key))
+        if new == nil then return nil end   -- Roblox: nil cancels the update
+        dsWrite(self, key, new)
         return new
     end,
     IncrementAsync = function(self, key, delta)
-        delta = delta or 1
-        local v = (self.__data[key] or 0) + delta
-        self.__data[key] = v
+        local v = (dsRead(self, key) or 0) + (delta or 1)
+        dsWrite(self, key, v)
         return v
     end,
     RemoveAsync = function(self, key)
-        local v = self.__data[key]
-        self.__data[key] = nil
-        return v
+        local old = dsRead(self, key)
+        dsWrite(self, key, nil)
+        return old
     end,
-    GetSortedAsync = function(self) return { GetCurrentPage = function() return {} end } end,
+    GetSortedAsync = function(self, ascending, pageSize)
+        if __ds_real() then error("DataStore: GetSortedAsync is not supported in real mode", 0) end
+        local all = {}
+        for _, key in ipairs(__json_decode(__ds_keys(self.__name))) do
+            local v = dsRead(self, key)
+            if type(v) == "number" then all[#all + 1] = { key = key, value = v } end
+        end
+        table.sort(all, function(x, y)
+            if ascending then return x.value < y.value end
+            return x.value > y.value
+        end)
+        for i = #all, (pageSize or 50) + 1, -1 do all[i] = nil end   -- first page only
+        return { IsFinished = true, GetCurrentPage = function() return all end }
+    end,
 } }
 local function getDataStore(name)
     if not __dataStores[name] then
-        __dataStores[name] = setmetatable({ __name = name, __data = {} }, DataStoreMT)
+        __dataStores[name] = setmetatable({ __name = tostring(name), __data = {} }, DataStoreMT)
     end
     return __dataStores[name]
 end
@@ -12400,6 +12424,50 @@ end
                 }
                 return obj;
             }
+            // DataStore persistence: one localStorage entry per store
+            const dsLoad = name => {
+                try { return JSON.parse(localStorage.getItem('rsw_ds:' + name)) || {}; } catch (e) { return {}; }
+            };
+            // «Real» mode: read-only, through app.py and Open Cloud. Synchronous, because GetAsync returns a value.
+            const dsUniverse = () => {
+                try { return localStorage.getItem('rsw_ds_universe') || ''; } catch (e) { return ''; }
+            };
+            def('__ds_real', function (L2) {
+                lua.lua_pushboolean(L2, dsUniverse() !== '');
+                return 1;
+            });
+            def('__ds_get', function (L2) {
+                const universe = dsUniverse();
+                if (universe) {
+                    let res;
+                    try {
+                        const x = new XMLHttpRequest();
+                        x.open('GET', '/api/cloud/datastore?' + new URLSearchParams({
+                            universe, store: lua.lua_tojsstring(L2, 1), key: lua.lua_tojsstring(L2, 2) }), false);
+                        x.send();
+                        res = JSON.parse(x.responseText);
+                    } catch (e) { res = { error: _errText(e) }; }
+                    if (res.ok && res.found) lua.lua_pushstring(L2, JSON.stringify({ v: res.value }));
+                    else lua.lua_pushnil(L2);
+                    if (res.ok) return 1;
+                    lua.lua_pushstring(L2, 'DataStore: ' + res.error);
+                    return 2;
+                }
+                const v = dsLoad(lua.lua_tojsstring(L2, 1))[lua.lua_tojsstring(L2, 2)];
+                if (typeof v === 'string') lua.lua_pushstring(L2, v); else lua.lua_pushnil(L2);
+                return 1;
+            });
+            def('__ds_set', function (L2) {
+                const name = lua.lua_tojsstring(L2, 1), all = dsLoad(name), key = lua.lua_tojsstring(L2, 2);
+                if (lua.lua_isnoneornil(L2, 3)) delete all[key]; else all[key] = lua.lua_tojsstring(L2, 3);
+                try { localStorage.setItem('rsw_ds:' + name, JSON.stringify(all)); }
+                catch (e) { emuWarn('ds:save', 'DataStore: ' + _errText(e)); }
+                return 0;
+            });
+            def('__ds_keys', function (L2) {
+                lua.lua_pushstring(L2, JSON.stringify(Object.keys(dsLoad(lua.lua_tojsstring(L2, 1)))));
+                return 1;
+            });
             def('__json_encode', function (L2) {
                 let out = '{}';
                 try { out = JSON.stringify(luaToJs(L2, 1)); } catch (e) { emuWarn('swallow:out:8554', 'out: ' + _errText(e) + ' (circular reference etc. — return a safe fallback)'); }
@@ -20015,6 +20083,34 @@ document.addEventListener('click', () => setTimeout(groupPhoneMenu, 60), true);
     document.getElementById('toolbar-top').appendChild(btn);
     paint();
     new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+})();
+
+// DataStore switch in the top bar: «Тест» (local) / «Реальная» (the game's data, read-only)
+(function () {
+    const bar = document.getElementById('toolbar-top');
+    if (!bar) return;
+    const KEY = 'rsw_ds_universe';
+    const get = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+    const b = document.createElement('button');
+    const paint = () => { b.textContent = get() ? 'DS: Реальная' : 'DS: Тест'; };
+    const input = document.createElement('input');
+    input.placeholder = 'Universe ID + Enter';
+    input.inputMode = 'numeric';
+    input.style.display = 'none';
+    b.onclick = () => {
+        if (get()) { try { localStorage.removeItem(KEY); } catch (e) { /* storage is off */ } paint(); }
+        else input.style.display = input.style.display ? '' : 'none';
+    };
+    input.onkeydown = e => {
+        const id = input.value.trim();
+        if (e.key !== 'Enter' || !/^[0-9]+$/.test(id)) return;
+        try { localStorage.setItem(KEY, id); } catch (err) { /* storage is off */ }
+        input.style.display = 'none';
+        paint();
+    };
+    b.title = 'DataStore: Тест / Реальная (только чтение, вход в аккаунт или API-ключ)';
+    paint();
+    bar.append(b, input);
 })();
 
 // Last line on purpose: OtaGuard.kt checks it to decide that an update works
