@@ -6271,7 +6271,8 @@ def _oc_call(method, path, body=None, query=None, timeout=30):
         q = {k: v for k, v in query.items() if v not in (None, '')}
         if q:
             url += '?' + _urlparse.urlencode(q)
-    headers = {'x-api-key': key, 'Accept': 'application/json', 'Accept-Encoding': 'identity'}
+    headers = {'x-api-key': key, 'Accept': 'application/json', 'Accept-Encoding': 'identity',
+               'User-Agent': ROBLOX_HEADERS_BASE['User-Agent']}
     data = None
     if body is not None:
         data = json.dumps(body).encode('utf-8')
@@ -6286,15 +6287,23 @@ def _oc_call(method, path, body=None, query=None, timeout=30):
 
 def _oc_csrf_token(force=False):
     """X-CSRF-TOKEN for cookie-based writes: Roblox returns it in the header of a 403 response to a request without a token.
-    We take it from auth.roblox.com/v2/logout — without a valid token this request can't sign the account out."""
+    We take it from auth.roblox.com/v2/logout — without a valid token this request can't sign the account out.
+    A timeout/failure here is not fatal: the target request without a token will itself answer 403 with
+    a fresh x-csrf-token header, which _oc_cookie_call picks up and retries with."""
     if _OC_CSRF['token'] and not force:
         return _OC_CSRF['token']
-    rq = _req.Request('https://auth.roblox.com/v2/logout', data=b'', headers=_roblox_headers(), method='POST')
     try:
-        with _req.urlopen(rq, timeout=15):
+        rq = _req.Request('https://auth.roblox.com/v2/logout', data=b'', headers=_roblox_headers(), method='POST')
+        with _req.urlopen(rq, timeout=8):
             pass
     except _urlerr.HTTPError as e:
         _OC_CSRF['token'] = e.headers.get('x-csrf-token') or ''
+        try:
+            e.read(1024)
+        except Exception:
+            pass
+    except Exception:
+        pass
     return _OC_CSRF['token']
 
 
@@ -6333,19 +6342,37 @@ def _oc_cookie_call(method, url, body=None, query=None, timeout=30, raw=None, he
 
 
 def _oc_dual(key_fn, cookie_fn):
-    """Key first, then cookie. key_fn/cookie_fn -> (status, data). The cookie is tried if there is no key or
-    the key returned 401/403. Returns (status, data, via): via is 'api-key' | 'cookie' | None."""
+    """Key first, then cookie. key_fn/cookie_fn -> (status, data). The cookie is tried if there is no key,
+    the key answered 401/403/408/429/5xx, or the key request failed with a network exception. Returns
+    (status, data, via): via is 'api-key' | 'cookie' | None."""
     key_st = key_data = None
+    key_exc = None
     if key_fn and _roblox_api_key():
-        key_st, key_data = key_fn()
-        if key_st not in (401, 403):
-            return key_st, key_data, 'api-key'
+        try:
+            key_st, key_data = key_fn()
+        except Exception as e:
+            key_exc = e
+        else:
+            if key_st not in (401, 403, 408, 429) and key_st < 500:
+                return key_st, key_data, 'api-key'
     if cookie_fn and _roblox_cookie() is not None:
-        st, data = cookie_fn()
-        if key_st is not None and not (200 <= st < 300):
-            m = data.get('message') if isinstance(data, dict) else data
-            data = {'message': f'key: HTTP {key_st}; cookie: HTTP {st}: {m}'}
+        try:
+            st, data = cookie_fn()
+        except Exception:
+            # A network error in the cookie path says nothing about the key's HTTP answer.
+            if key_st is not None:
+                return key_st, key_data, 'api-key'
+            raise
+        if not (200 <= st < 300):
+            if key_exc is not None:
+                m = data.get('message') if isinstance(data, dict) else data
+                data = {'message': f'key: {type(key_exc).__name__}: {str(key_exc)[:160]}; cookie: HTTP {st}: {m}'}
+            elif key_st is not None:
+                m = data.get('message') if isinstance(data, dict) else data
+                data = {'message': f'key: HTTP {key_st}; cookie: HTTP {st}: {m}'}
         return st, data, 'cookie'
+    if key_exc is not None:
+        raise key_exc
     if key_st is not None:
         return key_st, key_data, 'api-key'
     return 400, {'message': _alang('Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»', 'Neither an API key nor an account sign-in: set up either in the «Account» window')}, None
@@ -6570,6 +6597,13 @@ _MAT_KINDS = ('color', 'normal', 'metalness', 'roughness')
 _MAT_MAP_PROPS = (('color', 'ColorMap'), ('normal', 'NormalMap'),
                   ('metalness', 'MetalnessMap'), ('roughness', 'RoughnessMap'))
 _MAT_PROMPT_MAX = 1000
+# Generation/upload start calls on Roblox's side can be slower than an ordinary JSON call:
+# give them a longer limit; polling status calls should stay short so a dead network is noticed.
+_MAT_START_TIMEOUT = 45
+_MAT_POLL_TIMEOUT = 15
+# Upper bound for all attempts (API key + cookie fallback + safe retries) of one local request.
+_MAT_START_BUDGET = 75
+_MAT_POLL_BUDGET = 30
 _MAT_PREVIEW_MAX_BYTES = 8 * 1024 * 1024
 _MAT_PREVIEW_MAX_TOTAL = 48 * 1024 * 1024
 _MAT_PREVIEW_CACHE = {}
@@ -6647,8 +6681,122 @@ def _mat_op_id(v):
     return s
 
 
+_MAT_STATE_PENDING = ('pending', 'queued', 'in_progress', 'inprogress', 'running',
+                      'processing', 'started', 'created', 'waiting')
+_MAT_STATE_COMPLETE = ('complete', 'completed', 'done', 'success', 'succeeded',
+                       'finished', 'ready')
+_MAT_STATE_FAILED = ('failed', 'failure', 'error', 'errored', 'cancelled',
+                     'canceled', 'rejected', 'expired')
+# Numeric enum order if an endpoint serializes OperationStatus as 0/1/2.
+_MAT_STATE_NUM = {0: 'pending', 1: 'complete', 2: 'failed'}
+
+
+def _mat_normalize_state(raw):
+    """Maps a Material Generator status (string, numeric enum, nested object) to pending|complete|failed."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        if isinstance(raw, float) and not raw.is_integer():
+            return None
+        return _MAT_STATE_NUM.get(int(raw))
+    if isinstance(raw, dict):
+        for key in ('status', 'state', 'name', 'value', 'type'):
+            if key in raw:
+                st = _mat_normalize_state(raw[key])
+                if st:
+                    return st
+        return None
+    s = str(raw).strip().lower().replace('-', '_').replace(' ', '_')
+    if not s:
+        return None
+    if s in _MAT_STATE_PENDING or s == '0':
+        return 'pending'
+    if s in _MAT_STATE_COMPLETE or s == '1':
+        return 'complete'
+    if s in _MAT_STATE_FAILED or s == '2':
+        return 'failed'
+    return None
+
+
+def _mat_payload(data):
+    """Unwraps data/result/response wrappers some gateways add around the Material Generator JSON."""
+    cur = data
+    for _ in range(3):
+        if not isinstance(cur, dict):
+            return cur
+        nxt = None
+        for key in ('data', 'result', 'response'):
+            inner = cur.get(key)
+            if isinstance(inner, dict) and any(k in inner for k in (
+                    'status', 'state', 'materials', 'operationId', 'operationid',
+                    'error', 'errors', 'operation')):
+                nxt = inner
+                break
+        if nxt is None:
+            return cur
+        cur = nxt
+    return cur
+
+
+def _mat_state(data):
+    src = _mat_payload(data)
+    if not isinstance(src, dict):
+        return None
+    for key in ('status', 'state', 'operationStatus', 'operation_state'):
+        if key in src:
+            st = _mat_normalize_state(src[key])
+            if st:
+                return st
+    for key in ('operation', 'operationInfo'):
+        inner = src.get(key)
+        if isinstance(inner, dict):
+            for sk in ('status', 'state'):
+                st = _mat_normalize_state(inner.get(sk))
+                if st:
+                    return st
+    return None
+
+
+def _mat_operation_id(data):
+    src = _mat_payload(data)
+    if not isinstance(src, dict):
+        return ''
+    for key in ('operationId', 'operationid', 'operation_id'):
+        v = src.get(key)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    op = src.get('operation')
+    if isinstance(op, dict):
+        for key in ('operationId', 'operationid', 'id'):
+            v = op.get(key)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+    return ''
+
+
+def _mat_diag(data, src=None):
+    """Non-secret diagnostic for logs/errors: wrapper keys and raw status only (never URLs, prompts or creds)."""
+    if not isinstance(data, dict):
+        return 'body=' + type(data).__name__
+    if src is None:
+        src = _mat_payload(data)
+    if not isinstance(src, dict):
+        src = data
+    bits = ['keys=' + (','.join(sorted(str(k) for k in src.keys()))[:140] or 'none')]
+    for key in ('status', 'state'):
+        if key in src:
+            v = src[key]
+            if v is None or isinstance(v, (str, int, float, bool)):
+                bits.append(f'{key}=' + str(v)[:40])
+            else:
+                bits.append(f'{key}=<{type(v).__name__}>')
+    return ' '.join(bits)
+
+
 def _mat_error_text(data, status, via):
     """Turns a Material Generation error object/HTTP error into a localized message."""
+    if isinstance(data, dict):
+        data = _mat_payload(data)
     code, msg = '', ''
     if isinstance(data, dict):
         err = data.get('error')
@@ -6659,6 +6807,15 @@ def _mat_error_text(data, status, via):
             msg = err
         if not msg:
             msg = str(data.get('message') or '')
+        if isinstance(data.get('errors'), list) and data['errors']:
+            first = data['errors'][0]
+            if isinstance(first, dict):
+                if not msg:
+                    msg = str(first.get('message') or '')
+                if not code:
+                    code = str(first.get('errorCode') or first.get('code') or '')
+            elif first and not msg:
+                msg = str(first)
     if status == 400 and via is None and msg and not code:
         return msg, ''
     hints = {
@@ -6724,21 +6881,28 @@ def _mat_error_text(data, status, via):
             'Roblox returned an unknown material-generation error.'),
     }
     hint = ''
+    # Roblox's CSRF rejection is not a missing API-key scope
+    if msg and 'xsrf' in msg.lower():
+        hint = _alang('Roblox не подтвердил сессию входа (CSRF). Войдите в аккаунт заново в окне «Аккаунт».',
+                      'Roblox did not accept the account session (CSRF). Sign in again in the «Account» window.')
     if code in hints:
         hint = _alang(*hints[code])
     elif status == 401:
         hint = _alang('Ключ или вход не принят Roblox: проверьте API-ключ/аккаунт.',
                       'Roblox rejected the key or login: check the API key/account.')
-    elif status == 403:
+    elif status == 403 and not (msg and 'xsrf' in msg.lower()):
         hint = _alang('Нет прав: ключу нужны права asset-generation:write и asset-generation:read.',
                       'Permission denied: the key needs asset-generation:write and asset-generation:read.')
+    elif status == 408:
+        hint = _alang('Roblox не принял запрос за отведённое время. Повторите попытку.',
+                      'Roblox timed out receiving the request. Try again.')
     elif status == 429:
         hint = _alang('Слишком много запросов к Roblox: подождите минуту.',
                       'Too many requests to Roblox: wait a minute.')
     elif status >= 500:
         hint = _alang('Ошибка на стороне Roblox — попробуйте позже.',
                       'Roblox-side error — try again later.')
-    if status == 403 and via == 'api-key' and not hint:
+    if status == 403 and via == 'api-key' and hint and not (msg and 'xsrf' in msg.lower()):
         hint = _alang('Проверьте права API-ключа asset-generation:write/read.',
                       'Check the API key permissions asset-generation:write/read.')
     parts = [p for p in (hint, msg if msg and msg != hint else '') if p]
@@ -6753,27 +6917,134 @@ def _mat_error_text(data, status, via):
     return text, code
 
 
-def _mat_reply(status, data, via=None):
-    has_error = isinstance(data, dict) and bool(data.get('error'))
-    ok = 200 <= int(status or 0) < 300 and not has_error
+def _mat_reply(status, data, via=None, require_status=False, require_op=False):
+    src = _mat_payload(data) if isinstance(data, dict) else data
+    state = _mat_state(data) if isinstance(data, dict) else None
+    op = _mat_operation_id(data) if isinstance(data, dict) else ''
+    has_error = False
+    if isinstance(data, dict):
+        for box in (data, src):
+            if isinstance(box, dict) and (box.get('error') or box.get('errors')):
+                has_error = True
+                break
+    ok_http = 200 <= int(status or 0) < 300
+    known = ('operationId', 'operationid', 'operation_id', 'status', 'state',
+             'operationStatus', 'materials', 'error', 'errors', 'message',
+             'data', 'result', 'response', 'filteredText')
+    unexpected = ok_http and not has_error and (
+        not isinstance(data, dict) or not any(k in data for k in known))
+    missing_state = ok_http and require_status and not has_error and state is None
+    missing_op = ok_http and require_op and not has_error and not op
+    ok = ok_http and not has_error and not unexpected and not missing_state and not missing_op
     out = {'ok': ok, 'status': status, 'data': data, 'via': via}
+    if state is not None:
+        out['state'] = state
+    if op:
+        out['operationId'] = op
     if not ok:
-        text, code = _mat_error_text(data, status, via)
+        diag = _mat_diag(data, src)
+        if missing_state:
+            text, code = _alang(
+                'Roblox вернул ответ Material Generator без понятного статуса (' + diag + ').',
+                'Roblox returned a Material Generator response without a recognizable status (' + diag + ').'), ''
+        elif missing_op:
+            text, code = _alang(
+                'Roblox запустил операцию, но не вернул operationId (' + diag + ').',
+                'Roblox started the operation but returned no operationId (' + diag + ').'), ''
+        else:
+            text, code = _mat_error_text(data, status, via)
+            if unexpected:
+                text = _alang('Roblox вернул неожиданный ответ: ', 'Roblox returned an unexpected response: ') + text
         out['error'] = text
         if code:
             out['code'] = code
+        if unexpected or missing_state or missing_op:
+            out['diagnostic'] = diag
     return jsonify(out)
+
+
+def _mat_error_from_exc(exc, timeout=None):
+    raw = f'{type(exc).__name__}: {exc}'.strip()
+    low = raw.lower()
+    if isinstance(exc, TimeoutError) or 'timed out' in low or 'timeout' in low:
+        return _alang('Roblox не ответил вовремя (сетевой таймаут). Попробуйте ещё раз или локальную генерацию.',
+                      'Roblox did not respond in time (network timeout). Try again or use local generation.')
+    return _alang('Нет соединения с Roblox: ', 'No connection to Roblox: ') + raw[:240]
+
+
+def _mat_error_response(exc, timeout):
+    return jsonify({'ok': False, 'status': 502, 'error': _mat_error_from_exc(exc, timeout)}), 502
+
+
+def _mat_log_summary(data):
+    """Safe fields for server logs only: never status URLs, prompts or credentials."""
+    if not isinstance(data, dict):
+        return 'body=' + type(data).__name__
+    src = _mat_payload(data)
+    if not isinstance(src, dict):
+        src = data
+    bits = []
+    st = _mat_state(data)
+    if st:
+        bits.append('state=' + st)
+    if 'status' in src and _mat_normalize_state(src.get('status')) is None:
+        v = src.get('status')
+        if v is None or isinstance(v, (str, int, float, bool)):
+            bits.append('rawStatus=' + str(v)[:40])
+        else:
+            bits.append('rawStatus=<' + type(v).__name__ + '>')
+    err = src.get('error')
+    if isinstance(err, dict):
+        code = err.get('errorCode') or err.get('code')
+        if code:
+            bits.append('errorCode=' + str(code)[:60])
+    elif isinstance(err, str) and err:
+        bits.append('error=' + err[:80])
+    if src.get('errors'):
+        bits.append('errors=yes')
+    bits.append('keys=' + ','.join(sorted(str(k) for k in src.keys()))[:150])
+    return ' '.join(bits)
 
 
 def _mat_call(path, body):
     full = _MAT_API + path
-    # 408: the server never got the whole request (flaky network or proxy), so it is safe to send again
-    for attempt in range(3):
-        st, data, via = _oc_dual(lambda: _oc_call('POST', full, body=body),
-                                 lambda: _oc_cookie_call('POST', _OC_BASE + full, body=body))
-        if st != 408 or attempt == 2:
-            return st, data, via
-        time.sleep(2)
+    is_poll = path in ('/get-generated-material', '/get-uploaded-material')
+    timeout = _MAT_POLL_TIMEOUT if is_poll else _MAT_START_TIMEOUT
+    budget = _MAT_POLL_BUDGET if is_poll else _MAT_START_BUDGET
+    deadline = time.monotonic() + budget
+    attempts = 0
+    while True:
+        attempts += 1
+        started = time.monotonic()
+
+        def timeout_now():
+            return max(2.0, min(float(timeout), deadline - time.monotonic()))
+
+        try:
+            st, data, via = _oc_dual(
+                lambda: _oc_call('POST', full, body=body, timeout=timeout_now()),
+                lambda: _oc_cookie_call('POST', _OC_BASE + full, body=body, timeout=timeout_now()))
+        except Exception as e:
+            ms = int((time.monotonic() - started) * 1000)
+            print(f'[material] {path} attempt {attempts} failed: {type(e).__name__} after {ms} ms')
+            # Polling is read-only, so a timed-out status request can safely be repeated.
+            # A generate/upload start call might already have reached Roblox: don't duplicate it.
+            if is_poll and attempts < 2 and deadline - time.monotonic() > 5:
+                time.sleep(1.0)
+                continue
+            raise
+        ms = int((time.monotonic() - started) * 1000)
+        bad = (st != 200 or not isinstance(data, dict)
+               or bool(data.get('error')) or bool(data.get('errors'))
+               or ('message' in data and len(data) == 1))
+        if not is_poll or bad:
+            print(f'[material] {path} attempt {attempts}: HTTP {st} via={via} {ms} ms {_mat_log_summary(data)}')
+        # 408: the server never got the whole request (flaky network or proxy), so it is safe to send again.
+        # Keep the total time bounded by the call budget so a flaky network can't stall the UI forever.
+        if st == 408 and attempts < (3 if is_poll else 2) and deadline - time.monotonic() > 5:
+            time.sleep(1.0 if is_poll else 2.0)
+            continue
+        return st, data, via
 
 
 @flask_app.route('/api/material/generate', methods=['POST'])
@@ -6791,8 +7062,8 @@ def api_material_generate():
     try:
         st, payload, via = _mat_call('/generate-material-async', {'textPrompt': prompt, 'samples': samples})
     except Exception as e:
-        return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
-    return _mat_reply(st, payload, via)
+        return _mat_error_response(e, _MAT_START_BUDGET)
+    return _mat_reply(st, payload, via, require_op=True)
 
 
 @flask_app.route('/api/material/status', methods=['POST'])
@@ -6805,8 +7076,8 @@ def api_material_status():
     try:
         st, payload, via = _mat_call('/get-generated-material', {'operationId': op})
     except Exception as e:
-        return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
-    return _mat_reply(st, payload, via)
+        return _mat_error_response(e, _MAT_POLL_BUDGET)
+    return _mat_reply(st, payload, via, require_status=True)
 
 
 @flask_app.route('/api/material/upload', methods=['POST'])
@@ -6830,8 +7101,8 @@ def api_material_upload():
         st, payload, via = _mat_call('/upload-material-async',
                                      {'operationId': op, 'sampleIds': sample_ids})
     except Exception as e:
-        return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
-    return _mat_reply(st, payload, via)
+        return _mat_error_response(e, _MAT_START_BUDGET)
+    return _mat_reply(st, payload, via, require_op=True)
 
 
 @flask_app.route('/api/material/upload-status', methods=['POST'])
@@ -6844,8 +7115,8 @@ def api_material_upload_status():
     try:
         st, payload, via = _mat_call('/get-uploaded-material', {'operationId': op})
     except Exception as e:
-        return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
-    return _mat_reply(st, payload, via)
+        return _mat_error_response(e, _MAT_POLL_BUDGET)
+    return _mat_reply(st, payload, via, require_status=True)
 
 
 # --- preview proxy for temporary generated map URLs (never log the signed URLs) ---

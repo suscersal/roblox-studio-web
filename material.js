@@ -44,6 +44,8 @@
             gen_empty: 'Roblox не вернул материалы — попробуйте ещё раз.',
             gen_failed: 'Генерация материала не удалась.',
             gen_timeout: 'Roblox слишком долго не отвечает — попробуйте ещё раз или локальную генерацию.',
+            gen_unknown: 'Roblox вернул неожиданный ответ генерации:',
+            call_timeout: 'Сервер редактора не ответил вовремя — попробуйте ещё раз.',
             local_start: 'Генерирую локальные карты…',
             local_done: '✅ Локальные карты готовы. Можно применить к выбранному Part.',
             local_failed: 'Локальная генерация не удалась.',
@@ -52,6 +54,7 @@
             upload_done: '✅ Материал загружен в Roblox. Можно применить.',
             upload_failed: 'Не удалось загрузить материал в Roblox.',
             upload_timeout: 'Roblox слишком долго не отвечает на загрузку — попробуйте ещё раз.',
+            upload_unknown: 'Roblox вернул неожиданный ответ загрузки:',
             apply_start: 'Создаю MaterialVariant и применяю…',
             apply_done: '✅ MaterialVariant применён',
             apply_failed: 'Не удалось применить материал.',
@@ -97,6 +100,8 @@
             gen_empty: 'Roblox returned no materials — try again.',
             gen_failed: 'Material generation failed.',
             gen_timeout: 'Roblox is taking too long — try again or use local generation.',
+            gen_unknown: 'Roblox returned an unexpected generation response:',
+            call_timeout: 'The editor server did not respond in time — try again.',
             local_start: 'Generating local maps…',
             local_done: '✅ Local maps are ready. You can apply them to the selected Part.',
             local_failed: 'Local generation failed.',
@@ -105,6 +110,7 @@
             upload_done: '✅ Material uploaded to Roblox. Ready to apply.',
             upload_failed: 'Could not upload the material to Roblox.',
             upload_timeout: 'Roblox is taking too long to upload — try again.',
+            upload_unknown: 'Roblox returned an unexpected upload response:',
             apply_start: 'Creating MaterialVariant and applying…',
             apply_done: '✅ MaterialVariant applied',
             apply_failed: 'Could not apply the material.',
@@ -148,20 +154,117 @@
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const $ = id => document.getElementById(id);
     function say(msg, type) { try { notify(msg, type); } catch (e) { console.log(msg); } }
-    async function call(method, url, body) {
+    async function call(method, url, body, timeoutMs) {
+        const limit = (typeof timeoutMs === 'number' && timeoutMs > 0) ? timeoutMs : 25000;
+        let timer = null;
+        let ctl = null;
         try {
             const opts = { method: method, headers: { 'Content-Type': 'application/json', 'X-Lang': lang() } };
+            if (typeof AbortController !== 'undefined') {
+                ctl = new AbortController();
+                opts.signal = ctl.signal;
+                timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ok */ } }, limit);
+            }
             if (body !== undefined) opts.body = JSON.stringify(body);
             const r = await fetch(url, opts);
-            const js = await r.json();
-            if (!js || typeof js !== 'object') return { ok: false, error: r.status + ' ' + T('err') };
+            const txt = await r.text();
+            let js = null;
+            try { js = txt ? JSON.parse(txt) : null; } catch (e) { js = null; }
+            if (!js || typeof js !== 'object') return { ok: false, status: r.status, error: r.status + ' ' + T('err') };
             return js;
         } catch (e) {
-            return { ok: false, error: String(e) };
+            const txt = String(e || '');
+            if ((e && e.name === 'AbortError') || /abort/i.test(txt)) {
+                return { ok: false, timeout: true, error: T('call_timeout') };
+            }
+            return { ok: false, error: txt };
+        } finally {
+            if (timer) clearTimeout(timer);
         }
     }
     const viaText = v => v === 'api-key' ? T('via_api') : v === 'cookie' ? T('via_cookie') : '';
     const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+    const START_TIMEOUT_MS = 100000, POLL_TIMEOUT_MS = 35000;
+    function normState(v) {
+        if (v === null || v === undefined || typeof v === 'boolean') return '';
+        if (typeof v === 'number') return v === 0 ? 'pending' : v === 1 ? 'complete' : v === 2 ? 'failed' : '';
+        if (typeof v === 'object') {
+            for (const k of ['status', 'state', 'name', 'value', 'type']) {
+                if (v[k] !== undefined && v[k] !== null) {
+                    const s = normState(v[k]);
+                    if (s) return s;
+                }
+            }
+            return '';
+        }
+        const s = String(v).trim().toLowerCase().replace(/[\s-]+/g, '_');
+        if (!s) return '';
+        if (s === '0' || ['pending', 'queued', 'in_progress', 'inprogress', 'running', 'processing',
+            'started', 'created', 'waiting'].includes(s)) return 'pending';
+        if (s === '1' || ['complete', 'completed', 'done', 'success', 'succeeded', 'finished',
+            'ready'].includes(s)) return 'complete';
+        if (s === '2' || ['failed', 'failure', 'error', 'errored', 'cancelled', 'canceled',
+            'rejected', 'expired'].includes(s)) return 'failed';
+        return '';
+    }
+    function responseView(r) {
+        const d = (r && r.data && typeof r.data === 'object') ? r.data : {};
+        let src = d;
+        for (let i = 0; i < 3; i++) {
+            if (!src || typeof src !== 'object' || Array.isArray(src)) break;
+            let next = null;
+            for (const k of ['data', 'result', 'response']) {
+                const v = src[k];
+                if (v && typeof v === 'object' && !Array.isArray(v) &&
+                    ('status' in v || 'state' in v || 'materials' in v || 'operationId' in v ||
+                        'operationid' in v || 'error' in v || 'errors' in v || 'operation' in v)) { next = v; break; }
+            }
+            if (!next) break;
+            src = next;
+        }
+        const box = (src && typeof src === 'object' && !Array.isArray(src)) ? src : {};
+        const state = normState(r && r.state) || normState(box) ||
+            (box.operation && typeof box.operation === 'object' ? normState(box.operation) : '');
+        const opRaw = (r && r.operationId) || box.operationId || box.operationid || box.operation_id ||
+            (box.operation && typeof box.operation === 'object' ? box.operation.id : '') || '';
+        const op = (typeof opRaw === 'string' || typeof opRaw === 'number') ? String(opRaw).trim() : '';
+        let e = box.error;
+        if (e === undefined || e === null || e === '') e = d.error;
+        if ((e === undefined || e === null || e === '') && r && r.error) e = r.error;
+        let err = '';
+        if (e && typeof e === 'object') err = String(e.message || e.errorCode || e.code || '');
+        else if (typeof e === 'string') err = e;
+        if (!err) {
+            const errs = (box.errors !== undefined && box.errors !== null) ? box.errors : d.errors;
+            if (Array.isArray(errs) && errs.length) {
+                const first = errs[0];
+                if (first && typeof first === 'object') err = String(first.message || first.errorCode || first.code || '');
+                else if (first !== undefined && first !== null) err = String(first);
+            }
+        }
+        if (!err && typeof box.message === 'string') err = box.message;
+        const matsRaw = (box.materials !== undefined && box.materials !== null) ? box.materials : d.materials;
+        let mats = [];
+        if (Array.isArray(matsRaw)) mats = matsRaw.filter(x => x && typeof x === 'object' && !Array.isArray(x));
+        else if (matsRaw && typeof matsRaw === 'object') {
+            mats = Object.keys(matsRaw).map(k => matsRaw[k]).filter(x => x && typeof x === 'object' && !Array.isArray(x));
+        }
+        const rawStatus = box.status !== undefined ? box.status : (box.state !== undefined ? box.state : (r && r.state));
+        return { state: state, op: op, err: err, mats: mats, keys: Object.keys(box).slice(0, 12).join(','), rawStatus: rawStatus };
+    }
+    function viewDiag(v) {
+        let raw = '';
+        if (v && (typeof v.rawStatus === 'string' || typeof v.rawStatus === 'number' || typeof v.rawStatus === 'boolean')) {
+            raw = String(v.rawStatus).slice(0, 40);
+        } else if (v && v.rawStatus && typeof v.rawStatus === 'object') {
+            raw = '<' + (Array.isArray(v.rawStatus) ? 'array' : 'object') + '>';
+        }
+        return JSON.stringify({
+            state: (v && v.state) || '', raw: raw,
+            error: String((v && v.err) || '').slice(0, 160), keys: (v && v.keys) || '',
+        }).slice(0, 320);
+    }
 
     function selectedPartRef() {
         try {
@@ -179,12 +282,22 @@
         el.style.color = ref === null ? '#fca5a5' : '#9ca3af';
     }
     function mapsFromMaterial(m) {
+        let src = (m && typeof m === 'object') ? m : {};
+        for (let i = 0; i < 2; i++) {
+            let inner = null;
+            for (const k of ['material', 'generatedMaterial', 'data', 'result']) {
+                const v = src[k];
+                if (v && typeof v === 'object' && !Array.isArray(v)) { inner = v; break; }
+            }
+            if (!inner) break;
+            src = Object.assign({}, src, inner);
+        }
         const out = {};
         for (const pair of MAP_FIELDS) {
             const kind = pair[0];
             let v = '';
             for (const k of pair[1]) {
-                if (m && m[k] !== null && m[k] !== undefined && m[k] !== '') { v = String(m[k]); break; }
+                if (src && src[k] !== null && src[k] !== undefined && src[k] !== '') { v = String(src[k]); break; }
             }
             out[kind] = v;
         }
@@ -290,7 +403,7 @@
         if (!/^https:\/\//i.test(s)) return null;
         if (!PREVIEW_CACHE[s]) {
             PREVIEW_CACHE[s] = (async () => {
-                const r = await call('POST', '/api/material/preview', { url: s });
+                const r = await call('POST', '/api/material/preview', { url: s }, 60000);
                 if (!r.ok || !r.url) { delete PREVIEW_CACHE[s]; return null; }
                 return r.url;
             })();
@@ -347,30 +460,30 @@
     async function pollGenerated(seq, op, started) {
         let last = '';
         while (alive(seq)) {
-            if (Date.now() - started > 240000) { failBusy(T('gen_timeout') + ' ' + last); return; }
+            if (Date.now() - started > 240000) { failBusy(T('gen_timeout') + (last ? ' ' + last : '')); return; }
             const sec = Math.max(0, Math.round((Date.now() - started) / 1000));
             sayMsg(T('gen_wait', { s: sec }) + (S.via ? ' · ' + viaText(S.via) : ''), true);
             await sleep(sec < 2 ? 900 : 1500);
             if (!alive(seq)) return;
-            const r = await call('POST', '/api/material/status', { operationId: op });
+            const r = await call('POST', '/api/material/status', { operationId: op }, POLL_TIMEOUT_MS);
             if (!alive(seq)) return;
-            if (!r.ok) { failBusy(r.error || T('gen_failed')); return; }
-            const d = r.data || {};
-            last = JSON.stringify({ status: d.status, error: d.error, keys: Object.keys(d) }).slice(0, 300);
-            const st = String(d.status || '').toLowerCase();
-            if (st === 'complete') {
-                const mats = Array.isArray(d.materials) ? d.materials.filter(x => x && typeof x === 'object') : [];
-                if (!mats.length) { failBusy(T('gen_empty')); return; }
+            const v = responseView(r);
+            last = viewDiag(v);
+            if (!r.ok) { failBusy(r.error || (T('gen_failed') + ' ' + last)); return; }
+            if (v.state === 'complete') {
+                const mats = v.mats;
+                if (!mats.length) { failBusy(T('gen_empty') + ' ' + last); return; }
                 S.materials = mats; S.sampleIndex = 0; S.busy = false; S.mode = '';
                 selectSample(0);
                 sayMsg(T('gen_done', { n: mats.length }) + (S.via ? ' · ' + viaText(S.via) : ''), true);
                 return;
             }
-            if (st === 'failed') {
-                const e = d.error;
-                const msg = (e && typeof e === 'object' && e.message) ? String(e.message)
-                    : (typeof e === 'string' ? e : '');
-                failBusy(msg || T('gen_failed'));
+            if (v.state === 'failed') {
+                failBusy(v.err || (T('gen_failed') + ' ' + last));
+                return;
+            }
+            if (v.state !== 'pending') {
+                failBusy(T('gen_unknown') + ' ' + last);
                 return;
             }
         }
@@ -385,10 +498,16 @@
         resetResult(seq);
         S.busy = true; S.mode = 'gen'; updateButtons();
         sayMsg(T('gen_start'), true);
-        const r = await call('POST', '/api/material/generate', { prompt: prompt, samples: samples });
+        const r = await call('POST', '/api/material/generate', { prompt: prompt, samples: samples }, START_TIMEOUT_MS);
         if (!alive(seq)) return;
-        if (!r.ok || !r.data || !r.data.operationId) { failBusy(r.error || T('gen_failed')); return; }
-        S.operationId = String(r.data.operationId);
+        const v = responseView(r);
+        const op = v.op || '';
+        if (!r.ok || !op) {
+            const xtra = (!r.ok && r.error) ? '' : (' ' + viewDiag(v));
+            failBusy((r.error || T('gen_failed')) + xtra);
+            return;
+        }
+        S.operationId = op;
         S.via = r.via || '';
         await pollGenerated(seq, S.operationId, Date.now());
     }
@@ -400,7 +519,7 @@
         resetResult(seq);
         S.busy = true; S.mode = 'local'; updateButtons();
         sayMsg(T('local_start'), true);
-        const r = await call('POST', '/api/material/local', { prompt: prompt });
+        const r = await call('POST', '/api/material/local', { prompt: prompt }, 60000);
         if (!alive(seq)) return;
         if (!r.ok || !r.data || !r.data.maps) { failBusy(r.error || T('local_failed')); return; }
         S.local = true; S.maps = r.data.maps; S.busy = false; S.mode = '';
@@ -414,36 +533,43 @@
         const seq = S.seq;
         S.busy = true; S.mode = 'upload'; updateButtons();
         sayMsg(T('upload_start'), true);
-        const r = await call('POST', '/api/material/upload', { operationId: S.operationId, sampleIds: [idx] });
+        const r = await call('POST', '/api/material/upload', { operationId: S.operationId, sampleIds: [idx] }, START_TIMEOUT_MS);
         if (!alive(seq)) return;
-        if (!r.ok || !r.data || !r.data.operationId) { failBusy(r.error || T('upload_failed')); return; }
-        S.uploadOpId = String(r.data.operationId);
+        const rv = responseView(r);
+        const upOp = rv.op || '';
+        if (!r.ok || !upOp) {
+            const xtra = (!r.ok && r.error) ? '' : (' ' + viewDiag(rv));
+            failBusy((r.error || T('upload_failed')) + xtra);
+            return;
+        }
+        S.uploadOpId = upOp;
         const started = Date.now();
+        let last = '';
         while (alive(seq)) {
-            if (Date.now() - started > 180000) { failBusy(T('upload_timeout')); return; }
+            if (Date.now() - started > 180000) { failBusy(T('upload_timeout') + (last ? ' ' + last : '')); return; }
             const sec = Math.max(0, Math.round((Date.now() - started) / 1000));
             sayMsg(T('upload_wait', { s: sec }), true);
             await sleep(sec < 2 ? 900 : 1500);
             if (!alive(seq)) return;
-            const ur = await call('POST', '/api/material/upload-status', { operationId: S.uploadOpId });
+            const ur = await call('POST', '/api/material/upload-status', { operationId: S.uploadOpId }, POLL_TIMEOUT_MS);
             if (!alive(seq)) return;
-            if (!ur.ok) { failBusy(ur.error || T('upload_failed')); return; }
-            const d = ur.data || {};
-            const st = String(d.status || '').toLowerCase();
-            if (st === 'complete') {
-                const mats = Array.isArray(d.materials) ? d.materials.filter(x => x && typeof x === 'object') : [];
-                if (!mats.length) { failBusy(T('upload_failed')); return; }
+            const v = responseView(ur);
+            last = viewDiag(v);
+            if (!ur.ok) { failBusy(ur.error || (T('upload_failed') + ' ' + last)); return; }
+            if (v.state === 'complete') {
+                const mats = v.mats;
+                if (!mats.length) { failBusy(T('upload_failed') + ' ' + last); return; }
                 const maps = mapsFromMaterial(mats[0]);
                 let bad = false, any = false;
                 for (const kind of KINDS) {
-                    const v = String(maps[kind] || '').trim();
-                    maps[kind] = v;
-                    if (!v) continue;
+                    const val = String(maps[kind] || '').trim();
+                    maps[kind] = val;
+                    if (!val) continue;
                     any = true;
-                    if (/^\d{1,30}$/.test(v)) maps[kind] = 'rbxassetid://' + v;
-                    else if (!/^rbxassetid:\/\/\d+$/.test(v)) bad = true;
+                    if (/^\d{1,30}$/.test(val)) maps[kind] = 'rbxassetid://' + val;
+                    else if (!/^rbxassetid:\/\/\d+$/.test(val)) bad = true;
                 }
-                if (bad || !any) { failBusy(T('upload_failed')); return; }
+                if (bad || !any) { failBusy(T('upload_failed') + ' ' + last); return; }
                 S.uploaded = true; S.local = false; S.maps = maps;
                 S.busy = false; S.mode = '';
                 localWarn(); updateButtons();
@@ -451,11 +577,12 @@
                 renderPreviews(S.maps, seq);
                 return;
             }
-            if (st === 'failed') {
-                const e = d.error;
-                const msg = (e && typeof e === 'object' && e.message) ? String(e.message)
-                    : (typeof e === 'string' ? e : '');
-                failBusy(msg || T('upload_failed'));
+            if (v.state === 'failed') {
+                failBusy(v.err || (T('upload_failed') + ' ' + last));
+                return;
+            }
+            if (v.state !== 'pending') {
+                failBusy(T('upload_unknown') + ' ' + last);
                 return;
             }
         }
@@ -478,7 +605,7 @@
         const r = await call('POST', '/api/material/apply', {
             ref: ref, name: name, baseMaterial: isFinite(base) ? base : 256,
             studsPerTile: studs, maps: S.maps,
-        });
+        }, 60000);
         if (seq !== S.seq) return;
         if (!r.ok) { failBusy(r.error || T('apply_failed')); return; }
         S.busy = false; S.mode = ''; S.seq++;
