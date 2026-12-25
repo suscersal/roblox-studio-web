@@ -45,6 +45,7 @@
             gen_failed: 'Генерация материала не удалась.',
             gen_timeout: 'Roblox слишком долго не отвечает — попробуйте ещё раз или локальную генерацию.',
             gen_unknown: 'Roblox вернул неожиданный ответ генерации:',
+            gen_pending_hint: 'Roblox принял задачу, но держит её в Pending — сервис может быть недоступен; можно нажать «Локально».',
             call_timeout: 'Сервер редактора не ответил вовремя — попробуйте ещё раз.',
             local_start: 'Генерирую локальные карты…',
             local_done: '✅ Локальные карты готовы. Можно применить к выбранному Part.',
@@ -55,6 +56,7 @@
             upload_failed: 'Не удалось загрузить материал в Roblox.',
             upload_timeout: 'Roblox слишком долго не отвечает на загрузку — попробуйте ещё раз.',
             upload_unknown: 'Roblox вернул неожиданный ответ загрузки:',
+            upload_pending_hint: 'Roblox держит загрузку в Pending — можно нажать «Локально».',
             apply_start: 'Создаю MaterialVariant и применяю…',
             apply_done: '✅ MaterialVariant применён',
             apply_failed: 'Не удалось применить материал.',
@@ -101,6 +103,7 @@
             gen_failed: 'Material generation failed.',
             gen_timeout: 'Roblox is taking too long — try again or use local generation.',
             gen_unknown: 'Roblox returned an unexpected generation response:',
+            gen_pending_hint: 'Roblox accepted the task but keeps it Pending — the service may be unavailable; you can click «Local» now.',
             call_timeout: 'The editor server did not respond in time — try again.',
             local_start: 'Generating local maps…',
             local_done: '✅ Local maps are ready. You can apply them to the selected Part.',
@@ -111,6 +114,7 @@
             upload_failed: 'Could not upload the material to Roblox.',
             upload_timeout: 'Roblox is taking too long to upload — try again.',
             upload_unknown: 'Roblox returned an unexpected upload response:',
+            upload_pending_hint: 'Roblox keeps the upload Pending — you can click «Local» now.',
             apply_start: 'Creating MaterialVariant and applying…',
             apply_done: '✅ MaterialVariant applied',
             apply_failed: 'Could not apply the material.',
@@ -364,7 +368,8 @@
         const ready = !!(S.local || S.uploaded) && !!S.maps;
         const b = S.busy;
         $('mt-gen').disabled = b;
-        $('mt-local').disabled = b;
+        // While Roblox generation/upload is stuck in Pending, local generation can preempt it.
+        $('mt-local').disabled = b && S.mode !== 'gen' && S.mode !== 'upload';
         $('mt-upload').disabled = b || !S.materials.length || S.uploaded;
         $('mt-apply').disabled = b || !ready || ref === null;
         $('mt-close').disabled = false;
@@ -462,7 +467,8 @@
         while (alive(seq)) {
             if (Date.now() - started > 240000) { failBusy(T('gen_timeout') + (last ? ' ' + last : '')); return; }
             const sec = Math.max(0, Math.round((Date.now() - started) / 1000));
-            sayMsg(T('gen_wait', { s: sec }) + (S.via ? ' · ' + viaText(S.via) : ''), true);
+            const pendingHint = sec >= 30 ? ' · ' + T('gen_pending_hint') : '';
+            sayMsg(T('gen_wait', { s: sec }) + (S.via ? ' · ' + viaText(S.via) : '') + pendingHint, true);
             await sleep(sec < 2 ? 900 : 1500);
             if (!alive(seq)) return;
             const r = await call('POST', '/api/material/status', { operationId: op }, POLL_TIMEOUT_MS);
@@ -512,9 +518,10 @@
         await pollGenerated(seq, S.operationId, Date.now());
     }
     async function doLocal() {
-        if (S.busy) return;
+        if (S.busy && S.mode !== 'gen' && S.mode !== 'upload') return;
         const prompt = promptValue();
         if (!prompt) return;
+        if (S.busy) S.seq++; // cancel the pending Roblox poll/start sequence in the UI
         const seq = S.seq;
         resetResult(seq);
         S.busy = true; S.mode = 'local'; updateButtons();
@@ -548,7 +555,8 @@
         while (alive(seq)) {
             if (Date.now() - started > 180000) { failBusy(T('upload_timeout') + (last ? ' ' + last : '')); return; }
             const sec = Math.max(0, Math.round((Date.now() - started) / 1000));
-            sayMsg(T('upload_wait', { s: sec }), true);
+            const pendingHint = sec >= 30 ? ' · ' + T('upload_pending_hint') : '';
+            sayMsg(T('upload_wait', { s: sec }) + pendingHint, true);
             await sleep(sec < 2 ? 900 : 1500);
             if (!alive(seq)) return;
             const ur = await call('POST', '/api/material/upload-status', { operationId: S.uploadOpId }, POLL_TIMEOUT_MS);
