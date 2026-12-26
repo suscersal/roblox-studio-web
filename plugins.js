@@ -1310,6 +1310,10 @@ UDim2 = {
   fromScale = function(x, y) return UDim2.new(x, 0, y, 0) end,
   fromOffset = function(x, y) return UDim2.new(0, x, 0, y) end,
 }
+UDmt.__add = function(a, b) return UDim.new(a.Scale + b.Scale, a.Offset + b.Offset) end
+UDmt.__sub = function(a, b) return UDim.new(a.Scale - b.Scale, a.Offset - b.Offset) end
+UD2mt.__add = function(a, b) return setmetatable({X = a.X + b.X, Y = a.Y + b.Y}, UD2mt) end
+UD2mt.__sub = function(a, b) return setmetatable({X = a.X - b.X, Y = a.Y - b.Y}, UD2mt) end
 local V2mt = {__type = 'Vector2'}
 local function v2(x, y) return setmetatable({X = x, Y = y}, V2mt) end
 V2mt.__enc = function(v) return '{"$t":"V2","x":' .. num(v.X) .. ',"y":' .. num(v.Y) .. '}' end
