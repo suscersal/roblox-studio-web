@@ -481,6 +481,10 @@
         UIStroke: { Color: col(0, 0, 0), Thickness: 1 },
         DockWidgetPluginGui: { Title: '', Enabled: false },
     };
+    for (const c of ['TextLabel', 'TextButton', 'TextBox']) Object.assign(GD[c], {
+        Font: en('Font', 'Legacy'), TextScaled: false, TextTransparency: 0, TextStrokeTransparency: 1, TextStrokeColor3: col(0, 0, 0),
+        RichText: false, LineHeight: 1, TextTruncate: en('TextTruncate', 'None'),
+    });
     const assetId = s => { const m = /(?:id=|rbxassetid:\/\/|^)(\d{3,})/.exec(String(s || '')); return m ? m[1] : null; };
     // RichText: only the safe subset (b, i, u, s, br, font color/size); everything else is shown as text
     function richHtml(t) {

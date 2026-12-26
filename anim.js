@@ -34,6 +34,7 @@
         P = new T.Matrix4().compose(p.pos.clone().add(off), p.q, new T.Vector3(1, 1, 1));
       }
       const d = p.joint && S.parts[p.joint.part0] ? delta(p.joint.part0).clone() : new T.Matrix4();
+      S.frames[ref] = d.clone().multiply(P);
       return done[ref] = d.multiply(P).multiply(local).multiply(inv(P));
     };
     for (const ref in S.parts) {
@@ -43,6 +44,116 @@
       w.decompose(m.position, m.quaternion, new T.Vector3());
       m.updateMatrix(); m.matrixWorldNeedsUpdate = true;
     }
+  }
+
+  // ---- on-screen tools: move arrows / rotate rings around the selected part's pivot ----
+  const COL = ['#ff5a4f', '#46d36a', '#4c8dff'], RAD = Math.PI / 180;
+  let gz = null;
+  const history = dir => { // -1 undo, +1 redo
+    const from = dir < 0 ? S.undo : S.redo, to = dir < 0 ? S.redo : S.undo;
+    if (!from.length) return;
+    to.push(JSON.stringify(S.data.tracks)); S.data.tracks = JSON.parse(from.pop()); S.dirty = true; render();
+  };
+  const remember = () => { S.undo.push(JSON.stringify(S.data.tracks)); if (S.undo.length > 60) S.undo.shift(); S.redo = []; };
+
+  function screen(v) {
+    const p = v.clone().project(camera), r = renderer.domElement.getBoundingClientRect();
+    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height, z: p.z };
+  }
+  function basis() {
+    const F = S.frames[S.ref], v = valueAt(S.ref, S.t);
+    if (!F) return null;
+    const R = new T.Matrix4().makeRotationFromEuler(new T.Euler(v[0] * RAD, v[1] * RAD, v[2] * RAD, 'XYZ'));
+    const o = new T.Vector3(v[3], v[4], v[5]).applyMatrix4(F);
+    const M = S.tool === 'move' ? F : F.clone().multiply(R);
+    const axes = [0, 1, 2].map(i => new T.Vector3().setFromMatrixColumn(M, i).normalize());
+    const r = renderer.domElement.clientHeight;
+    const size = camera.position.distanceTo(o) * Math.tan(camera.fov * RAD / 2) * 2 * 65 / r; // ~65 px
+    return { o, axes, size, R, v };
+  }
+  function draw() {
+    if (!S) return;
+    const b = basis();
+    gz.querySelectorAll('g').forEach((g, i) => {
+      let d = '';
+      if (b && screen(b.o).z < 1) {
+        const a = b.axes[i];
+        if (S.tool === 'move') {
+          const p = screen(b.o), q = screen(b.o.clone().addScaledVector(a, b.size * 1.3));
+          const n = Math.atan2(q.y - p.y, q.x - p.x), head = k => `L${q.x - 14 * Math.cos(n + k)} ${q.y - 14 * Math.sin(n + k)}`;
+          d = `M${p.x} ${p.y}L${q.x} ${q.y}${head(0.5)}M${q.x} ${q.y}${head(-0.5)}`;
+        } else {
+          const u = b.axes[(i + 1) % 3], w = b.axes[(i + 2) % 3];
+          for (let k = 0; k <= 40; k++) {
+            const t = k / 40 * 2 * Math.PI, p = screen(b.o.clone().addScaledVector(u, Math.cos(t) * b.size).addScaledVector(w, Math.sin(t) * b.size));
+            d += (k ? 'L' : 'M') + p.x + ' ' + p.y;
+          }
+        }
+      }
+      g.childNodes.forEach(p => p.setAttribute('d', d));
+    });
+    S.raf = requestAnimationFrame(draw);
+  }
+  function grab(e, i) {
+    const b = basis();
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation(); play(); remember();
+    const el = e.currentTarget, c = screen(b.o), tip = screen(b.o.clone().add(b.axes[i]));
+    const sx = tip.x - c.x, sy = tip.y - c.y, len = sx * sx + sy * sy;
+    const sign = b.axes[i].dot(camera.position.clone().sub(b.o)) > 0 ? -1 : 1;
+    let last = Math.atan2(e.clientY - c.y, e.clientX - c.x), turn = 0, fresh = !near();
+    const move = ev => {
+      const v = [...b.v];
+      if (S.tool === 'move') {
+        let d = len > 4 ? ((ev.clientX - e.clientX) * sx + (ev.clientY - e.clientY) * sy) / len : 0;
+        if (S.snap) d = Math.round(d * 2) / 2;
+        v[3 + i] = +(b.v[3 + i] + d).toFixed(3);
+      } else {
+        const now = Math.atan2(ev.clientY - c.y, ev.clientX - c.x);
+        turn += Math.atan2(Math.sin(now - last), Math.cos(now - last)) * sign; last = now;
+        const a = S.snap ? Math.round(turn / RAD / 15) * 15 * RAD : turn;
+        const axis = new T.Vector3(+(i === 0), +(i === 1), +(i === 2));
+        const E = new T.Euler().setFromRotationMatrix(b.R.clone().multiply(new T.Matrix4().makeRotationAxis(axis, a)), 'XYZ');
+        [E.x, E.y, E.z].forEach((x, n) => { x /= RAD; v[n] = +(x + 360 * Math.round((b.v[n] - x) / 360)).toFixed(2); });
+      }
+      setKey(v); fresh ? (fresh = false, render()) : refresh();
+    };
+    const end = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
+    el.setPointerCapture(e.pointerId);
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  }
+  // A short tap on a part of the rig selects its track.
+  let down = null;
+  const tapDown = e => { down = [e.clientX, e.clientY]; };
+  const tapUp = e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+    const r = renderer.domElement.getBoundingClientRect(), ray = new T.Raycaster();
+    ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
+    const refs = Object.keys(S.parts).filter(k => sceneObjs[k]);
+    const hit = ray.intersectObjects(refs.map(k => sceneObjs[k]), true)[0];
+    if (!hit) return;
+    let o = hit.object, ref;
+    while (o && !(ref = refs.find(k => sceneObjs[k] === o))) o = o.parent;
+    if (ref) { S.ref = +ref; render(); ui.querySelector('.row.on').scrollIntoView({ block: 'nearest' }); }
+  };
+  function tools() {
+    gz = document.createElement('div'); gz.id = 'an-gizmo';
+    gz.innerHTML = `<style>#an-gizmo svg{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:2147482000}
+#an-gizmo path{fill:none;stroke-linecap:round;touch-action:none}
+#an-tools{position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top));display:flex;gap:4px;z-index:2147482500}
+#an-tools button{height:40px;min-width:44px;border:0;border-radius:8px;background:#25282fee;color:#fff;font:13px system-ui}#an-tools .on{background:#2f7de1}</style>
+<svg>${COL.map(c => `<g><path stroke="${c}" stroke-width="4"/><path stroke="transparent" stroke-width="30" style="pointer-events:stroke"/></g>`).join('')}</svg>
+<div id="an-tools"><button data-tool="move">✥ Сдвиг</button><button data-tool="rotate">↻ Поворот</button><button data-snap>Шаг</button><button data-h="-1">↶</button><button data-h="1">↷</button></div>`;
+    document.body.appendChild(gz);
+    const mark = () => gz.querySelectorAll('[data-tool],[data-snap]').forEach(b => b.classList.toggle('on', b.dataset.tool ? b.dataset.tool === S.tool : S.snap));
+    gz.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { S.tool = b.dataset.tool; mark(); });
+    gz.querySelector('[data-snap]').onclick = () => { S.snap = !S.snap; mark(); };
+    gz.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { play(); history(+b.dataset.h); });
+    gz.querySelectorAll('g').forEach((g, i) => { g.lastChild.onpointerdown = e => grab(e, i); });
+    const sel = document.getElementById('tf-select'); if (sel) sel.click(); // the map's own Move tool must not catch drags
+    renderer.domElement.addEventListener('pointerdown', tapDown); renderer.domElement.addEventListener('pointerup', tapUp);
+    Object.assign(S, { undo: [], redo: [], tool: 'rotate', snap: false });
+    mark(); draw();
   }
 
   async function open() {
@@ -73,15 +184,17 @@
     let data = { length: 2, loop: true, tracks: {}, pivots: {} };
     const src = (rig.script && rig.script.source) || '';
     if (src.startsWith(MARK)) try { data = JSON.parse(src.slice(MARK.length, src.indexOf('\n'))); } catch (e) { notify('Старая анимация повреждена', 'err'); }
-    S = { root: node.ref, parts, data, t: 0, ref: +Object.keys(parts)[0], mode: 0, script: rig.script && rig.script.ref, play: 0, dirty: false };
-    build();
+    S = { frames: {}, root: node.ref, parts, data, t: 0, ref: +Object.keys(parts)[0], mode: 0, script: rig.script && rig.script.ref, play: 0, dirty: false };
+    build(); tools();
     if (dup) notify('Есть детали с одинаковыми именами — дайте им разные', 'err');
   }
 
   function close() {
     if (S.dirty && !S.ask) { S.ask = true; $('close').textContent = 'Выйти без сохранения?'; return; }
     S.data = { tracks: {}, pivots: {} }; pose(); // back to the rest pose
-    ui.remove(); S = ui = null;
+    cancelAnimationFrame(S.raf); gz.remove();
+    renderer.domElement.removeEventListener('pointerdown', tapDown); renderer.domElement.removeEventListener('pointerup', tapUp);
+    ui.remove(); S = ui = gz = null;
     removeEventListener('resize', frame); document.body.classList.remove('an-open');
     camera.clearViewOffset();
   }
@@ -148,7 +261,7 @@
     S.play = requestAnimationFrame(tick);
   }
 
-  const setAxis = (i, x) => { if (!isFinite(x)) return; const v = [...valueAt(S.ref, S.t)], fresh = !near(); v[i] = x; setKey(v); fresh ? render() : refresh(); };
+  const setAxis = (i, x) => { if (!isFinite(x)) return; const v = [...valueAt(S.ref, S.t)], fresh = !near(); remember(); v[i] = x; setKey(v); fresh ? render() : refresh(); };
 
   async function save() {
     const json = JSON.stringify(S.data);
@@ -225,8 +338,8 @@ body.an-open #toolbar-top,body.an-open #tf-bar{visibility:hidden}
       const last = Math.max(0.1, ...Object.values(S.data.tracks).flat().map(k => k.t)); // never cut off keys
       S.data.length = e.target.value = Math.max(last, +e.target.value || 2); S.t = snap(S.t); S.dirty = true; render();
     };
-    $('add').onclick = () => { setKey([...valueAt(S.ref, S.t)]); render(); };
-    $('del').onclick = () => { S.data.tracks[S.parts[S.ref].name] = keysOf(S.ref).filter(k => k !== near()); S.dirty = true; render(); };
+    $('add').onclick = () => { remember(); setKey([...valueAt(S.ref, S.t)]); render(); };
+    $('del').onclick = () => { remember(); S.data.tracks[S.parts[S.ref].name] = keysOf(S.ref).filter(k => k !== near()); S.dirty = true; render(); };
     $('ease').onchange = e => { const k = near(); if (k) { k.e = e.target.value; S.dirty = true; refresh(); } };
 
     $('io').onclick = () => { play(); ui.classList.remove('min'); $('min').textContent = '▾'; frame(); $('text').value = JSON.stringify(S.data); $('box').hidden = false; };
@@ -264,7 +377,7 @@ body.an-open #toolbar-top,body.an-open #tf-bar{visibility:hidden}
         const r = lane.getBoundingClientRect(), ref = +d.k;
         drag = { lane: { getBoundingClientRect: () => r } };
         if (d.t !== undefined) {
-          if (ref) { S.ref = ref; drag.key = keysOf(ref).find(k => k.t === +d.t); }
+          if (ref) { remember(); S.ref = ref; drag.key = keysOf(ref).find(k => k.t === +d.t); }
           S.t = +d.t; render();
         } else { S.t = timeAt(e.clientX, lane); refresh(); }
       } else return;
