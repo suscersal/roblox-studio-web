@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'app.py'
 BASE_URL = 'http://127.0.0.1:47182'   # PORT in app.py (may shift by a few ports if busy)
 
-JS_FILES = ('script.js', 'cloud.js', 'collab.js', 'assistant.js', 'plugins.js',
+JS_FILES = ('script.js', 'cloud.js', 'collab.js', 'anim.js', 'assistant.js', 'plugins.js',
             'material.js', 'script-pathfinding.js', 'index.html')
 
 GROUP_ORDER = (
