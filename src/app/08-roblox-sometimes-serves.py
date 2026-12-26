@@ -692,6 +692,41 @@ def style_css():
     return _no_cache(Response(CSS_TEMPLATE, mimetype='text/css'))
 
 
+@flask_app.route('/anim.js')
+def anim_js():
+    try:
+        with open('anim.js', 'r', encoding='utf-8') as f:
+            src = f.read()
+    except OSError:
+        src = '/* anim.js not found */'
+    return _no_cache(Response(src, mimetype='application/javascript'))
+
+
+@flask_app.route('/api/anim/rig/<int:ref>')
+def api_anim_rig(ref):
+    """Joints (Motor6D/Weld) under the object and its saved RSWAnimation script."""
+    parsed = state.get('parsed')
+    if not parsed:
+        return jsonify({'ok': False, 'joints': []})
+    r2c, props = parsed['referent_to_class'], parsed['props']
+    kids = {}  # fresh map: the cached one misses objects added after loading
+    for child, parent in parsed['parent_map'].items():
+        kids.setdefault(parent, []).append(child)
+    joints, script, stack = [], None, list(kids.get(ref, []))
+    while stack:
+        k = stack.pop()
+        stack.extend(kids.get(k, []))
+        p = props.get(k, {})
+        if r2c.get(k) == 'Script' and p.get('Name') == 'RSWAnimation' and parsed['parent_map'].get(k) == ref:
+            script = {'ref': k, 'source': p.get('Source', '') or ''}
+        if r2c.get(k) in ('Motor6D', 'Weld', 'ManualWeld') and isinstance(p.get('C0'), dict):
+            try:
+                joints.append({'part0': int(p.get('Part0')), 'part1': int(p.get('Part1')), 'c0': _cf12(p['C0'])})
+            except (TypeError, ValueError):
+                pass
+    return jsonify({'ok': True, 'joints': joints, 'script': script})
+
+
 @flask_app.route('/script.js')
 def script_js():
     return _no_cache(Response(JS_TEMPLATE, mimetype='application/javascript'))

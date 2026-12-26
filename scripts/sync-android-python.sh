@@ -19,7 +19,7 @@ DEST="android/app/src/main/python"
 
 echo "[sync] Copying app.py, rbxl_parser.py, index.html, style.css, script.js, assistant.js, collab.js, cloud.js, material.js, plugins.js, class_metadata.py, icons.txt -> $DEST/"
 mkdir -p "$DEST"
-cp app.py rbxl_parser.py index.html style.css script.js assistant.js collab.js cloud.js material.js plugins.js class_metadata.py icons.txt "$DEST/"
+cp app.py rbxl_parser.py index.html style.css script.js assistant.js collab.js anim.js cloud.js material.js plugins.js class_metadata.py icons.txt "$DEST/"
 
 echo "[sync] Copying icons/ -> $DEST/icons/"
 mkdir -p "$DEST/icons"
