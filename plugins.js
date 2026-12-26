@@ -678,6 +678,8 @@
             }
             el.addEventListener('pointerenter', () => fireEv(P, ref, 'MouseEnter', []));
             el.addEventListener('pointerleave', () => fireEv(P, ref, 'MouseLeave', []));
+            el.addEventListener('pointermove', (e) => fireEv(P, ref, 'MouseMoved', [e.clientX, e.clientY]));
+            el.addEventListener('wheel', (e) => fireEv(P, ref, e.deltaY < 0 ? 'MouseWheelForward' : 'MouseWheelBackward', [e.clientX, e.clientY]), { passive: true });
         }
         const inp = (state, e) => ({ UserInputType: en('UserInputType', e.pointerType === 'touch' ? 'Touch' : 'MouseButton1'),
             UserInputState: en('UserInputState', state), Position: { x: e.clientX, y: e.clientY, z: 0 } });
@@ -1517,7 +1519,8 @@ local function remap(v, s)
 end
 local EVENTS = {}
 for _, n in ipairs({'Changed', 'ChildAdded', 'ChildRemoved', 'DescendantAdded', 'DescendantRemoving', 'AncestryChanged', 'Destroying',
-  'Activated', 'MouseButton1Click', 'MouseButton1Down', 'MouseButton1Up', 'MouseEnter', 'MouseLeave', 'FocusLost', 'FocusGained',
+  'Activated', 'MouseButton1Click', 'MouseButton1Down', 'MouseButton1Up', 'MouseEnter', 'MouseLeave', 'MouseMoved', 'MouseWheelForward', 'MouseWheelBackward',
+  'MouseButton2Click', 'MouseButton2Down', 'MouseButton2Up', 'FocusLost', 'FocusGained',
   'WindowFocused', 'WindowFocusReleased', 'InputBegan', 'InputEnded', 'InputChanged', 'MouseDrag'}) do EVENTS[n] = true end
 local ENUM_PROPS = {Material = 'Material', Shape = 'PartType'}
 IMT.__index = function(self, k)

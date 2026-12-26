@@ -5255,6 +5255,9 @@
         }
 
         async function reloadScene() {
+            // three.js is loaded asynchronously and can arrive after the first call here
+            for (let i = 0; i < 150 && (typeof THREE === 'undefined' || !scene); i++) await new Promise(r => setTimeout(r, 100));
+            if (typeof THREE === 'undefined' || !scene) return;
             if (isPlaying) {
                 notify(t('notify_stop_play_first'), 'warn');
                 return;
