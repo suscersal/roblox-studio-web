@@ -1,6 +1,7 @@
 /* Animation editor (touch friendly). Preview only moves meshes; the map changes only on «Save». */
 (() => {
-  const T = THREE, ZERO = [0, 0, 0, 0, 0, 0], MARK = '--RSWANIM:';
+  let T; // three.js may load after this file
+  const ZERO = [0, 0, 0, 0, 0, 0], MARK = '--RSWANIM:';
   const EASE = { smooth: a => a * a * (3 - 2 * a), linear: a => a, step: () => 0 };
   let S = null, ui = null;
 
@@ -46,6 +47,7 @@
 
   async function open() {
     if (S) return;
+    T = THREE;
     const node = selectedRef !== null && findNodeByRef(treeData, selectedRef);
     if (!node) return notify('Выберите модель или деталь', 'err');
     const parts = {}, names = new Set();
@@ -161,6 +163,17 @@
     S.dirty = false; loadTree(); notify('Анимация сохранена в скрипт RSWAnimation');
   }
 
+  // Accepts exported JSON or the whole RSWAnimation script; rejects anything malformed.
+  function readData(text) {
+    const d = JSON.parse(text.startsWith(MARK) ? text.slice(MARK.length).split('\n')[0] : text);
+    const num = Number.isFinite;
+    if (!d || !(d.length > 0) || !d.tracks || Array.isArray(d.tracks)) throw new Error('нет дорожек или длины');
+    for (const k of Object.values(d.tracks))
+      if (!Array.isArray(k) || !k.every(x => num(x.t) && EASE[x.e] && Array.isArray(x.v) && x.v.length === 6 && x.v.every(num))) throw new Error('испорченный ключ');
+    for (const k of Object.values(d.tracks)) k.sort((a, b) => a.t - b.t);
+    return { length: +d.length, loop: !!d.loop, tracks: d.tracks, pivots: d.pivots || {} };
+  }
+
   function build() {
     ui = document.createElement('div'); ui.id = 'anim-panel';
     ui.innerHTML = `<style>
@@ -171,6 +184,8 @@
 #an-bar input{width:52px;text-align:center}
 #an-bar .on{background:#2f7de1}
 #an-rows{flex:1;overflow:auto}
+#an-box{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;gap:6px;padding:6px;background:#1b1d22}#an-box[hidden]{display:none}
+#an-box textarea{flex:1;min-height:0;background:#111;color:#ddd;border:0;user-select:text;-webkit-user-select:text}#an-box div{display:flex;flex-wrap:wrap;gap:4px}
 #anim-panel.min{height:auto}#anim-panel.min #an-rows{display:none}
 body.an-open #toolbar-top,body.an-open #tf-bar{visibility:hidden}
 .row{display:grid;grid-template-columns:minmax(150px,42%) 1fr;min-height:30px;border-bottom:1px solid #2c2f37}
@@ -190,7 +205,8 @@ body.an-open #toolbar-top,body.an-open #tf-bar{visibility:hidden}
 <div id="an-bar"><button id="an-first">⏮</button><button id="an-prev">|◀</button><button id="an-back">◀</button><button id="an-play">▶</button><button id="an-next">▶|</button><button id="an-end">⏭</button><button id="an-loop">⟳</button>
 <input id="an-now"> / <input id="an-len" type="number" min="0.1" step="0.5" title="Длина, с">
 <button id="an-add">+ ключ</button><button id="an-del">− ключ</button><select id="an-ease"><option value="smooth">плавно</option><option value="linear">ровно</option><option value="step">скачком</option></select>
-<span style="flex:1"></span><button id="an-save">Сохранить</button><button id="an-min">▾</button><button id="an-close">✕</button></div><div id="an-rows"></div>`;
+<span style="flex:1"></span><button id="an-save">Сохранить</button><button id="an-io">⇅</button><button id="an-min">▾</button><button id="an-close">✕</button></div><div id="an-rows"></div>
+<div id="an-box" hidden><textarea id="an-text" spellcheck="false"></textarea><div><button id="an-copy">Копировать</button><button id="an-down">Скачать</button><button id="an-file">Открыть файл</button><button id="an-load">Импортировать</button><button id="an-hide">Назад</button><input id="an-pick" type="file" accept=".json,application/json" hidden></div></div>`;
     document.body.appendChild(ui);
     document.body.classList.add('an-open');
     $('min').onclick = () => { $('min').textContent = ui.classList.toggle('min') ? '▴' : '▾'; frame(); };
@@ -212,6 +228,25 @@ body.an-open #toolbar-top,body.an-open #tf-bar{visibility:hidden}
     $('add').onclick = () => { setKey([...valueAt(S.ref, S.t)]); render(); };
     $('del').onclick = () => { S.data.tracks[S.parts[S.ref].name] = keysOf(S.ref).filter(k => k !== near()); S.dirty = true; render(); };
     $('ease').onchange = e => { const k = near(); if (k) { k.e = e.target.value; S.dirty = true; refresh(); } };
+
+    $('io').onclick = () => { play(); ui.classList.remove('min'); $('min').textContent = '▾'; frame(); $('text').value = JSON.stringify(S.data); $('box').hidden = false; };
+    $('hide').onclick = () => { $('box').hidden = true; };
+    $('copy').onclick = () => { $('text').select(); if (document.execCommand('copy')) notify('Скопировано'); };
+    $('down').onclick = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([$('text').value], { type: 'application/json' }));
+      a.download = 'animation.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    $('file').onclick = () => $('pick').click();
+    $('pick').onchange = e => { const f = e.target.files[0]; if (f) f.text().then(t => { $('text').value = t; }); e.target.value = ''; };
+    $('load').onclick = () => {
+      try {
+        const d = readData($('text').value);
+        S.data = d; S.t = 0; S.dirty = true; $('len').value = d.length; $('loop').classList.toggle('on', d.loop); $('box').hidden = true; render();
+        const have = new Set(Object.values(S.parts).map(p => p.name)), miss = Object.keys(d.tracks).filter(n => !have.has(n));
+        notify(miss.length ? 'Нет деталей: ' + miss.join(', ') : 'Импортировано, нажмите «Сохранить»', miss.length ? 'err' : undefined);
+      } catch (e) { notify('Это не анимация: ' + e.message, 'err'); }
+    };
 
     const rows = $('rows');
     let drag = null;
@@ -264,6 +299,8 @@ body.an-open #toolbar-top,body.an-open #tf-bar{visibility:hidden}
 
   // Runtime stored in the place. Same maths as pose(): joints via C0, loose parts around their pivot.
   const LUA = `local data = game:GetService("HttpService"):JSONDecode(RAW)
+local n = 0
+for _, d in ipairs(script.Parent:GetDescendants()) do if d:IsA("BasePart") then n = n + 1 end end
 local parts, joints = {}, {}
 for _, d in ipairs(script.Parent:GetDescendants()) do
   if d:IsA("BasePart") then parts[d.Name] = {p = d, cf = d.CFrame, s = d.Size}
@@ -301,8 +338,10 @@ while true do
 end
 `;
 
-  const bar = document.getElementById('toolbar-top');
   const btn = document.createElement('button');
-  btn.textContent = '🎬'; btn.dataset.l = ' Анимации'; btn.title = 'Редактор анимаций'; btn.onclick = () => open().catch(e => notify(String(e), 'err'));
-  if (bar) bar.appendChild(btn);
+  btn.id = 'an-open-btn'; btn.textContent = '🎬'; btn.title = 'Анимация';
+  btn.onclick = () => open().catch(e => notify(String(e), 'err'));
+  // The tool bar is created later by script.js, so wait for it. It goes first to stay on screen.
+  const attach = () => { const bar = document.getElementById('tf-bar'); if (bar) bar.prepend(btn); else setTimeout(attach, 500); };
+  attach();
 })();
