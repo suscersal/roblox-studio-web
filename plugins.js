@@ -207,6 +207,7 @@
         if (p) return p;
         const r = sj('GET', '/api/instance/' + ref);
         p = (r && r.ok && r.props) || {};
+        for (const k in p) p[k] = typed(p[k]);
         PC.set(ref, p);
         return p;
     }
@@ -236,6 +237,7 @@
             return d === undefined ? NONE : d;
         }
         const p = sceneProps(ref);
+        if (name === 'ViewportSize') return { '$t': 'V2', x: window.innerWidth, y: window.innerHeight };
         if (name === 'CFrame') {
             if (p.CFrame && p.CFrame.matrix && p.CFrame.position) return p.CFrame;
             return p.Position ? identityCF(p.Position) : NONE;
@@ -329,6 +331,15 @@
     function coreGuiOf(P) {
         if (!P.coreGui) { P.coreGui = newVirtual('CoreGui', P); VS.get(P.coreGui).name = 'CoreGui'; }
         return P.coreGui;
+    }
+    // The file stores UDim/UDim2/Vector2 without a type tag; the Lua side and the GUI renderer need one
+    function typed(v) {
+        if (!v || typeof v !== 'object' || v['$t']) return v;
+        const keys = Object.keys(v).sort().join();
+        if (keys === 'x,y' && v.x && typeof v.x === 'object') return { '$t': 'UDim2', xs: v.x.scale, xo: v.x.offset, ys: v.y.scale, yo: v.y.offset };
+        if (keys === 'x,y') return { '$t': 'V2', x: v.x, y: v.y };
+        if (keys === 'offset,scale') return { '$t': 'UDim', s: v.scale, o: v.offset };
+        return v;
     }
     function newVirtual(cls, P) {
         const ref = vNext--;
@@ -1527,15 +1538,24 @@ for _, n in ipairs({'Changed', 'ChildAdded', 'ChildRemoved', 'DescendantAdded', 
   'MouseButton2Click', 'MouseButton2Down', 'MouseButton2Up', 'FocusLost', 'FocusGained',
   'WindowFocused', 'WindowFocusReleased', 'InputBegan', 'InputEnded', 'InputChanged', 'MouseDrag'}) do EVENTS[n] = true end
 local ENUM_PROPS = {Material = 'Material', Shape = 'PartType'}
+local KF_METHODS = {AddPose = {Keyframe = true}, RemovePose = {Keyframe = true}, AddSubPose = {Pose = true}, RemoveSubPose = {Pose = true},
+  AddKeyframe = {KeyframeSequence = true}, RemoveKeyframe = {KeyframeSequence = true}, AddMarker = {Keyframe = true}, RemoveMarker = {Keyframe = true}}
 IMT.__index = function(self, k)
-  local m = IM[k]
-  if m then return m end
   local ref = rawget(self, '__ref')
+  local m = IM[k]
+  if m then
+    -- AddPose and friends exist only on keyframe classes; elsewhere the name may be a child (e.g. a GUI called AddPose)
+    local only = KF_METHODS[k]
+    if not only or only[call('get', {ref = ref, p = 'ClassName'}).v] then return m end
+  end
   if EVENTS[k] then return getsig(ref, k) end
   local r = call('get', {ref = ref, p = k})
   if r.none then
     local c = call('q', {ref = ref, m = 'FindFirstChild', a = {k}})
     if c then return c end
+    if (k == 'CoreGui' or k == 'Selection') and call('get', {ref = ref, p = 'ClassName'}).v == 'DataModel' then
+      return IM.GetService(self, k)    -- game.CoreGui works like game:GetService('CoreGui')
+    end
     local msg = tostring(k) .. ' is not a valid member of ' .. tostring(call('get', {ref = ref, p = 'ClassName'}).v)
     if r.n then msg = msg .. ' "' .. tostring(r.n) .. '"' .. (r.k and #r.k > 0 and (' (children: ' .. table.concat(r.k, ', ') .. ')') or ' (no children)') end
     error(msg, 2)
@@ -1658,6 +1678,7 @@ local function getService(self, name, strict)
   if strict then error(tostring(name) .. ' is not available as a service here', 3) end
 end
 function IM.GetService(self, name) return getService(self, name, true) end
+function IM.GetUserThumbnailAsync(self, userId) return 'rbxthumb://type=AvatarHeadShot&id=' .. tostring(userId) .. '&w=100&h=100', true end
 function IM.FindService(self, name) return getService(self, name, false) end
 Instance = {new = function(cls, parent)
   local inst = call('new', {cls = tostring(cls), parent = parent})
@@ -1753,7 +1774,7 @@ function __loadscript(scr, src, name)       -- script/require come from the chun
   local fn, err = __load(src, '=' .. name)
   if not fn and err and string.find(err, 'invalid escape sequence', 1, true) then fn, err = __load(__fix_escapes(src), '=' .. name) end
   if not fn then return nil, err end
-  debug.setupvalue(fn, 1, setmetatable({script = scr, require = __mkrequire(scr)}, {__index = _G, __newindex = _G}))
+  debug.setupvalue(fn, 1, setmetatable({script = scr, require = __mkrequire(scr)}, {__index = _G}))    -- as in Roblox, each script has its own globals (_G and shared stay common)
   return fn
 end
 function __mkrequire(scr)
@@ -1834,7 +1855,17 @@ function getfenv(f)
     local fn = f
     if f == nil then f = 1 end
     if type(f) == "number" then
-        if f == 0 then return _G end
+        if f == 0 then      -- the thread's environment: that of the innermost script whose main chunk is running
+            for level = 2, 200 do
+                local info = debug.getinfo(level, "Sf")
+                if not info then break end
+                if info.what == "main" then
+                    local env = getfenv(info.func)
+                    if env ~= _G then return env end
+                end
+            end
+            f = 1           -- in a callback there is no main chunk: use the caller's
+        end
         local info = debug.getinfo(f + 1, "f")
         fn = info and info.func
     end
@@ -1949,6 +1980,16 @@ function bit32.countrz(a) a = tou(toi(a)) + 0.0 if a == 0 then return 32 end loc
 local function noopService() return setmetatable({}, {__index = function() return function() end end}) end
 services.RbxAnalyticsService = noopService()     -- analytics are dropped
 services.AnalyticsService = noopService()
+-- Cloud services: present so that plugins can start; calls that need Roblox servers fail with a clear message
+local function cloudOnly(what) return function() error(what .. ' is not supported here (needs Roblox servers)', 2) end end
+services.InsertService = {LoadAsset = cloudOnly('InsertService:LoadAsset'), LoadAssetVersion = cloudOnly('InsertService:LoadAssetVersion')}
+services.AssetService = {CreatePlaceAsync = cloudOnly('AssetService:CreatePlaceAsync')}
+services.MarketplaceService = {GetProductInfo = cloudOnly('MarketplaceService:GetProductInfo'),
+  UserOwnsGamePassAsync = function() return false end, PlayerOwnsAsset = function() return false end,
+  PromptPurchase = function() end, PromptGamePassPurchase = function() end}
+services.KeyframeSequenceProvider = {RegisterKeyframeSequence = cloudOnly('RegisterKeyframeSequence'),
+  RegisterActiveKeyframeSequence = cloudOnly('RegisterActiveKeyframeSequence'), GetKeyframeSequenceAsync = cloudOnly('GetKeyframeSequenceAsync')}
+services.TestService = noopService()
 services.ContentProvider = {PreloadAsync = function(_, _, cb) if cb then cb() end end}
 services.Debris = {AddItem = function(_, item, t) task.delay(t or 10, function() pcall(function() item:Destroy() end) end) end}
 services.TextService = {GetTextSize = function(_, text, size)       -- an estimate: no font metrics here
@@ -2371,7 +2412,7 @@ end
                 const o = VS.get(vr);
                 o.name = it.name;
                 if (it.source !== undefined) o.props.Source = it.source;
-                if (it.props) Object.assign(o.props, it.props);
+                if (it.props) for (const [key, val] of Object.entries(it.props)) o.props[key] = typed(val);
                 map.set(it.ref, vr);
             }
             for (const it of src.items) {
