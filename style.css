@@ -2033,3 +2033,11 @@ body:has(#start-screen.show) #m-nav { display: none !important; }
     #start-screen .st-main { padding: 10px 14px 20px; }
     #start-screen .st-main button, #start-screen .st-main input { min-height: 34px; height: 34px; padding-top: 0; padding-bottom: 0; font-size: 13px; }
 }
+
+/* Landscape phones: the Scene/Panels switch used to sit in the middle of the top bar, over the plugin buttons.
+   It now has its own place on the right, and the buttons to its left scroll sideways when they do not fit. */
+@media (orientation: landscape) and (max-height: 520px) {
+    body.m-ui #m-nav { left: auto; right: calc(8px + env(safe-area-inset-right, 0px)); transform: none; width: 176px; }
+    body.m-ui:not(.m-menu-open) #toolbar-top { padding-right: calc(192px + env(safe-area-inset-right, 0px)); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+    body.m-ui:not(.m-menu-open) #toolbar-top > #play-btn { position: sticky; right: 0; z-index: 1; min-width: 84px; }
+}

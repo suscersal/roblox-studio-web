@@ -1069,6 +1069,232 @@ def _rbx_ai_chat(system, msgs, image=None, thread_id=None):
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
+# ---------- Agentic mode: Studio tool catalog, agent prompt, turns ----------
+import threading
+import atexit as _mcp_atexit
+import hashlib as _mcp_hashlib
+import queue as _mcp_queue
+
+_DM_PROP = {'type': 'string', 'enum': ['Edit', 'Client', 'Server'],
+            'description': 'Target DataModel: Edit (the open place), Client or Server (during a playtest).'}
+_DM_REQUIRED = ['datamodel_type']
+
+
+def _rbx_tool(name, description, props=None, required=None):
+    return {
+        'name': name,
+        'description': description,
+        'input_schema': {
+            'type': 'object',
+            'properties': props or {},
+            'required': list(required or []),
+        },
+    }
+
+
+def _dm_prop():
+    return dict(_DM_PROP)
+
+
+def _obj(props=None):
+    return {'type': 'object', 'properties': props or {}}
+
+
+def _arr(items=None):
+    return {'type': 'array', 'items': items or {'type': 'string'}}
+
+
+_STR = {'type': 'string'}
+_BOOL = {'type': 'boolean'}
+_NUM = {'type': 'number'}
+_INT = {'type': 'integer'}
+_STR_ARR = _arr({'type': 'string'})
+
+# Mirrors the 42-tool catalog captured from Roblox Studio (docs/studio-reference/assistant-api.md).
+_RBX_STUDIO_TOOLS = [
+    _rbx_tool('studio_upload_image',
+              'Upload images from local HTTP/img URLs to Roblox Asset Server and map each imagePath to an assetId.',
+              {'imagePaths': _arr(_STR)}, ['imagePaths']),
+    _rbx_tool('studio_search_game_tree',
+              'Explore the game hierarchy with flat JSON filters. path is a slash-separated instance path; '
+              'keywords filter by name; instance_type filters by ClassName; head_limit caps the result count.',
+              {'datamodel_type': _dm_prop(), 'path': _STR, 'head_limit': _INT,
+               'instance_type': _STR, 'keywords': _arr(_STR), 'max_depth': _INT},
+              ['datamodel_type']),
+    _rbx_tool('studio_script_search',
+              'Fuzzy search scripts by name and return matching script paths.',
+              {'keywords': _STR, 'datamodel_type': _dm_prop()}, ['keywords', 'datamodel_type']),
+    _rbx_tool('studio_skill',
+              'Retrieve detailed skill/reference knowledge by skill_name.',
+              {'skill_name': _STR}, ['skill_name']),
+    _rbx_tool('studio_multi_edit',
+              'Apply multiple edits to one script file at file_path (a script path); can also create a new script when className is given. '
+              'Each edit has old_string/new_string or search/replace (optionally replace_all).',
+              {'file_path': _STR, 'edits': _arr(_obj({'old_string': _STR, 'new_string': _STR,
+                                                      'search': _STR, 'replace': _STR,
+                                                      'start_line': _INT, 'end_line': _INT,
+                                                      'insert_after_line': _INT, 'replace_all': _BOOL})),
+               'datamodel_type': _dm_prop(), 'className': _STR},
+              ['file_path', 'edits', 'datamodel_type']),
+    _rbx_tool('studio_get_console_output',
+              'Read the Studio output/console log (prints, warnings and errors).',
+              {}),
+    _rbx_tool('studio_user_mouse_input',
+              'Send mouse actions (move/click/scroll/wait) to the playtest client or a plugin GUI.',
+              {'actions': _arr(_obj()), 'datamodel_type': _dm_prop(), 'plugin_gui_id': _STR},
+              ['actions', 'datamodel_type']),
+    _rbx_tool('studio_auto_setup_avatar',
+              'Rig a static Model as an R15 avatar.',
+              {'enable_additional_head_processing': _BOOL, 'reduce_triangles': _BOOL,
+               'non_humanoid_rigging': _BOOL, 'r15_plus': _BOOL, 'decal_to_dynamic_head': _BOOL,
+               'setup_type': _STR, 'instance_path': _STR, 'align_front_angle': _NUM,
+               'classifications': _arr(), 'async': _BOOL}),
+    _rbx_tool('studio_from_history', 'Recall content from compacted conversation history.',
+              {'key': _STR, 'type': _STR}, ['key', 'type']),
+    _rbx_tool('studio_complete_todo_items', 'Mark persistent plan todo items completed (1-based indices).',
+              {'indices': _arr(_INT)}, ['indices']),
+    _rbx_tool('studio_ask_questions',
+              'Ask the user structured questions and collect answers. questions is an array of objects with a question text and options.',
+              {'questions': _arr(_obj({'question': _STR, 'options': _arr(_STR), 'header': _STR})),
+               'skipReview': _BOOL}, ['questions']),
+    _rbx_tool('studio_execute_luau',
+              'Execute Luau code in the Edit/Client/Server DataModel and return its result (use return ... to return a value). '
+              'The code runs with access to workspace, game, script and the Roblox API.',
+              {'code': _STR, 'datamodel_type': _dm_prop(), 'timeout': _NUM},
+              ['code', 'datamodel_type']),
+    _rbx_tool('studio_inspect_instance',
+              'Inspect an instance: its class, properties, attributes and children. path is a slash-separated instance path.',
+              {'path': _STR, 'datamodel_type': _dm_prop()}, ['path', 'datamodel_type']),
+    _rbx_tool('studio_store_image', 'Load a local image and return an IMAGEID_<id> URI.',
+              {'filePath': _STR}, ['filePath']),
+    _rbx_tool('studio_http_get', 'HTTP GET content from a URL, optionally searching it for a keyword.',
+              {'url': _STR, 'return_full': _BOOL, 'context_lines': _INT, 'query': _STR}, ['url']),
+    _rbx_tool('studio_character_navigation',
+              'Navigate the playtest character to a position (x,y,z) or to an instance_path.',
+              {'datamodel_type': _dm_prop(), 'x': _NUM, 'y': _NUM, 'z': _NUM,
+               'speed_multiplier': _NUM, 'instance_path': _STR}, ['datamodel_type']),
+    _rbx_tool('studio_list_plugin_actions',
+              'List Studio toggle actions (plugins/settings/tools) with ids and state.', {}),
+    _rbx_tool('studio_list_plugin_guis', 'List visible plugin GUIs/widgets.', {}),
+    _rbx_tool('studio_save_place',
+              'Save the place open in Roblox Studio, the same way the user pressing Ctrl+S would. Never publishes.',
+              {'notes': _STR}),
+    _rbx_tool('studio_script_read', 'Read a script with line numbers.',
+              {'target_file': _STR, 'datamodel_type': _dm_prop(),
+               'start_line_one_indexed': _INT, 'end_line_one_indexed_inclusive': _INT,
+               'should_read_entire_file': _BOOL}, ['target_file', 'datamodel_type']),
+    _rbx_tool('studio_generate_animation_from_video',
+              'Convert a local .mp4/.mov video into a KeyframeSequence.',
+              {'video_path': _STR, 'datamodel_type': _dm_prop(), 'instance_path': _STR},
+              ['video_path', 'datamodel_type']),
+    _rbx_tool('studio_start_stop_play', 'Start or stop a playtest.',
+              {'is_start': _BOOL}, ['is_start']),
+    _rbx_tool('studio_create_skill', 'Create and publish a custom skill.',
+              {'skill_name': _STR, 'skill_description': _STR, 'skill_body': _STR},
+              ['skill_name', 'skill_description', 'skill_body']),
+    _rbx_tool('studio_subagent', 'Launch a specialized subagent.',
+              {'task': _STR, 'description': _STR, 'subagent_type': _STR},
+              ['task', 'description', 'subagent_type']),
+    _rbx_tool('studio_get_studio_state',
+              'Get the play state (whether a playtest is running) and the available DataModel types.', {}),
+    _rbx_tool('studio_generate_texture', 'AI re-texture a MeshPart/Model.',
+              {'model': _STR, 'keepExistingUv': _BOOL, 'textPrompt': _STR, 'async': _BOOL,
+               'instance_path': _STR, 'hintImage': _STR}),
+    _rbx_tool('studio_generate_scene', 'AI-generate a scene from text/images.',
+              {'textPrompt': _STR, 'images': _arr(), 'boundingBoxSize': _arr(_NUM),
+               'boundingBoxPosition': _arr(_NUM), 'useMeshGen': _BOOL, 'async': _BOOL}),
+    _rbx_tool('studio_open_plugin', 'Toggle a Studio plugin action/window.',
+              {'plugin_id': _STR, 'item_id': _STR, 'plugin_type': _STR, 'data_model': _STR, 'open': _BOOL},
+              ['plugin_id', 'item_id']),
+    _rbx_tool('studio_script_grep', 'Search all script contents for query (capped at 50 matches).',
+              {'query': _STR, 'datamodel_type': _dm_prop()}, ['query', 'datamodel_type']),
+    _rbx_tool('studio_wait_job_finished', 'Wait for a background job to reach a terminal state.',
+              {'jobId': _STR, 'timeout': _NUM}, ['jobId']),
+    _rbx_tool('studio_generate_procedural_model',
+              'Create a ProceduralModel from a prompt/image.',
+              {'prompt': _STR, 'attachedImageUri': _STR, 'partNames': _arr(_STR),
+               'async': _BOOL, 'segmentation': _BOOL}, ['prompt']),
+    _rbx_tool('studio_generate_animation',
+              'Generate an R15+ animation or upscale an R6 animation.',
+              {'textPrompt': _STR, 'datamodel_type': _dm_prop(), 'duration': _NUM,
+               'instance_path': _STR, 'inputAssetId': _STR}),
+    _rbx_tool('studio_segment_mesh', 'Split a mesh into up to 5 named sub-parts.',
+              {'parts': _arr(), 'instance_path': _STR}, ['parts']),
+    _rbx_tool('studio_update_plan', 'Update an existing persistent plan.',
+              {'planId': _STR, 'completeDescription': _STR, 'todo': _arr(), 'summary': _STR, 'title': _STR},
+              ['planId']),
+    _rbx_tool('studio_generate_material',
+              'Generate a material variant and return its BaseMaterial/Name.',
+              {'materialPattern': _STR, 'materialId': _STR, 'baseMaterial': _STR,
+               'materialDescription': _STR, 'async': _BOOL},
+              ['materialPattern', 'materialId', 'baseMaterial', 'materialDescription']),
+    _rbx_tool('studio_generate_avatar', 'Generate and insert a rigged R15 avatar.',
+              {'textPrompt': _STR, 'attachedImageUri': _STR, 'async': _BOOL, 'r15Plus': _BOOL,
+               'avatarName': _STR, 'dynamicHead': _BOOL, 'pipelineName': _STR}, ['textPrompt']),
+    _rbx_tool('studio_user_keyboard_input',
+              'Send keyboard/text input during a playtest or to a plugin window.',
+              {'actions': _arr(_obj()), 'datamodel_type': _dm_prop(), 'plugin_gui_id': _STR},
+              ['actions', 'datamodel_type']),
+    _rbx_tool('studio_video_capture', 'Start or stop recording playtest video.',
+              {'is_start': _BOOL, 'datamodel_type': _dm_prop()}, ['is_start', 'datamodel_type']),
+    _rbx_tool('studio_generate_mesh', 'Generate a textured 3D mesh from text/image.',
+              {'maxTriangles': _INT, 'partNames': _arr(_STR), 'size': _arr(_NUM),
+               'textPrompt': _STR, 'segmentation': _BOOL, 'async': _BOOL, 'hintImage': _STR}),
+    _rbx_tool('studio_search_asset',
+              'Search Creator Store and Creator Inventory assets.',
+              {'tags': _arr(_STR), 'verifiedCreatorsOnly': _BOOL, 'excludeSources': _arr(_STR),
+               'maxPriceCents': _INT, 'maxResults': _INT, 'facets': _arr(_STR), 'groupId': _STR,
+               'includeSources': _arr(_STR), 'scope': _STR, 'groupName': _STR,
+               'audioMinDuration': _NUM, 'audioMaxDuration': _NUM, 'priceFilter': _STR,
+               'query': _STR, 'minPriceCents': _INT, 'assetType': _STR}),
+    _rbx_tool('studio_edit_skill', 'Edit a user-created skill.',
+              {'skill_name': _STR, 'new_name': _STR, 'new_description': _STR, 'new_skill_body': _STR},
+              ['skill_name']),
+    _rbx_tool('studio_insert_asset',
+              'Insert an asset by numeric Roblox asset ID into the scene (parentPath defaults to Workspace).',
+              {'assetId': _STR, 'datamodel_type': _dm_prop(), 'parentPath': _STR,
+               'assetName': _STR, 'assetType': _STR}, ['assetId', 'datamodel_type']),
+]
+
+_RBX_AGENT_SYSTEM = {
+    'ru': (
+        "Ты ИИ-ассистент веб-редактора Roblox Studio (клон на Flask). Ты работаешь в открытом месте через "
+        "настоящие вызовы инструментов (tools): просмотр дерева и свойств, чтение/поиск/редактирование скриптов, "
+        "создание и изменение объектов, запуск Luau и playtest, сохранение места, а также MCP-инструменты. "
+        "Меняй сцену и скрипты сам через инструменты, не проси пользователя делать это вручную и не пиши блоки "
+        "rbx-actions. Используй только реальный Roblox API.\n"
+        "Отвечай на языке пользователя, кратко и по делу. Рассуждай про себя: не выводи черновики и планы "
+        "рассуждений. Ты не модератор: никаких меток и оценок безопасности (User Safety, Response Safety и т.п.).\n"
+        "Контекст редактора ниже — источник правды о сцене и открытом скрипте. Если данных не хватает, сначала "
+        "посмотри их инструментами (studio_inspect_instance, studio_search_game_tree, studio_script_read и т.п.), "
+        "а если вопрос всё же неясен — задай один уточняющий вопрос. Для проверки кода можно запустить playtest "
+        "(studio_start_stop_play) и прочитать вывод (studio_get_console_output). После изменения сцены или скриптов "
+        "кратко сообщи, что сделано. Если инструмент вернул ошибку — исправь причину и повтори, либо объясни пользователю."
+    ),
+    'en': (
+        "You are the AI assistant built into a web-based Roblox Studio editor (a Flask clone). You work on the open "
+        "place through real tool calls: inspect the hierarchy and properties, read/search/edit scripts, create and "
+        "modify instances, run Luau and playtests, save the place, and call MCP tools. Make scene and script changes "
+        "yourself through the tools; never ask the user to do them by hand and never emit rbx-actions blocks. "
+        "Use only the real Roblox API.\n"
+        "Reply in the user's language, concisely and to the point. Think silently: do not write out drafts or "
+        "reasoning plans. You are not a moderator: no safety labels or ratings (User Safety, Response Safety, etc.).\n"
+        "The editor context below is the source of truth about the scene and the open script. If data is missing, "
+        "look it up with tools first (studio_inspect_instance, studio_search_game_tree, studio_script_read, etc.); "
+        "if the request is still unclear, ask one clarifying question. To test code you can start a playtest "
+        "(studio_start_stop_play) and read the output (studio_get_console_output). After changing the scene or scripts, "
+        "briefly state what was done. If a tool returns an error, fix the cause and retry, or explain it to the user."
+    ),
+}
+
+_AI_TURNS = {}
+_AI_TURNS_LOCK = threading.Lock()
+_AI_TURN_TTL = 900
+_AI_TURN_MAX = 16
+_AI_TURN_MAX_ROUNDS = 12
+_AI_TOOL_RESULT_MAX = 60000
+
+
 def _assistant_cfg_path():
     p = os.environ.get('RSW_ASSISTANT_CONFIG')
     if p:
@@ -1080,13 +1306,20 @@ def _assistant_cfg_path():
 
 
 def _assistant_load():
-    cfg = {'base_url': _RBX_AI_URL, 'api_key': '', 'model': 'auto'}
+    cfg = {'base_url': _RBX_AI_URL, 'api_key': '', 'model': 'auto', 'mcp': {}}
     try:
         with open(_assistant_cfg_path(), 'r', encoding='utf-8') as f:
             saved = json.load(f)
-        for k in cfg:
+        if not isinstance(saved, dict):
+            return cfg
+        for k in ('base_url', 'api_key', 'model'):
             if isinstance(saved.get(k), str):
                 cfg[k] = saved[k]
+        if 'mcp' in saved:
+            try:
+                cfg['mcp'] = _mcp_parse_config(saved.get('mcp'))
+            except ValueError:
+                cfg['mcp'] = {}
     except (OSError, ValueError):
         pass
     return cfg
@@ -1094,8 +1327,24 @@ def _assistant_load():
 
 def _assistant_save(cfg):
     path = _assistant_cfg_path()
+    data = {}
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            old = json.load(f)
+        if isinstance(old, dict):
+            data = old        # keep unknown fields written by future versions
+    except (OSError, ValueError):
+        pass
+    for k in ('base_url', 'api_key', 'model'):
+        if k in cfg:
+            data[k] = cfg[k]
+    data.setdefault('base_url', _RBX_AI_URL)
+    data.setdefault('api_key', '')
+    data.setdefault('model', 'auto')
+    if isinstance(cfg.get('mcp'), dict):
+        data['mcp'] = cfg['mcp']
     with open(path, 'w', encoding='utf-8') as f:
-        json.dump(cfg, f, ensure_ascii=False)
+        json.dump(data, f, ensure_ascii=False)
     try:
         os.chmod(path, 0o600)
     except OSError:
@@ -1139,6 +1388,693 @@ def _assistant_error(e):
             body = ''
         return 'HTTP %d: %s' % (e.code, body)
     return str(e)
+
+
+# ---------- MCP client (standard library only: stdio JSON-RPC and Streamable HTTP) ----------
+import re as _mcp_re
+
+_MCP_PROTOCOL = '2025-03-26'
+_MCP_CATALOG_TTL = 60.0
+_MCP_CACHE = {'key': None, 'ts': 0.0, 'servers': [], 'tools': [], 'map': {}}
+_MCP_LOCK = threading.RLock()
+_MCP_STDIO = {}
+
+
+def _mcp_server_key(name):
+    return _mcp_re.sub(r'[^A-Za-z0-9_-]', '_', str(name))
+
+
+def _mcp_tool_key(tool):
+    return _mcp_re.sub(r'[^A-Za-z0-9_-]', '_', str(tool))
+
+
+def _mcp_full_name(server, tool):
+    return 'mcp__' + _mcp_server_key(server) + '__' + _mcp_tool_key(tool)
+
+
+def _mcp_norm_spec(name, spec):
+    if not isinstance(spec, dict):
+        raise ValueError('%s: server config must be an object' % name)
+    raw_timeout = spec.get('timeout')
+    try:
+        timeout = float(raw_timeout) if raw_timeout is not None else 30.0
+    except (TypeError, ValueError):
+        timeout = 30.0
+    if timeout != timeout or timeout <= 0:
+        timeout = 30.0
+    timeout = max(5.0, min(300.0, timeout))
+    url = spec.get('url')
+    if isinstance(url, str) and url.strip():
+        url = url.strip()
+        if len(url) > 2048:
+            raise ValueError('%s: url is too long' % name)
+        try:
+            pu = _urlparse.urlparse(url)
+        except Exception:
+            raise ValueError('%s: invalid url' % name)
+        if pu.scheme not in ('http', 'https') or not pu.hostname:
+            raise ValueError('%s: url must be http:// or https://' % name)
+        headers = {}
+        raw_h = spec.get('headers')
+        if raw_h is not None:
+            if not isinstance(raw_h, dict):
+                raise ValueError('%s: headers must be an object' % name)
+            for k, v in list(raw_h.items())[:64]:
+                if isinstance(k, str) and k.strip() and isinstance(v, (str, int, float, bool)):
+                    headers[k.strip()[:200]] = str(v)[:4096]
+        return {'url': url, 'headers': headers, 'timeout': timeout}
+    cmd = spec.get('command')
+    args = spec.get('args')
+    if isinstance(cmd, list):
+        parts = [str(x) for x in cmd[:128]]
+        if not parts:
+            raise ValueError('%s: empty command' % name)
+        cmd, args = parts[0], parts[1:] + ([str(x) for x in args] if isinstance(args, list) else [])
+    if not isinstance(cmd, str) or not cmd.strip():
+        raise ValueError('%s: command or url is required' % name)
+    if len(cmd) > 512 or '\x00' in cmd:
+        raise ValueError('%s: invalid command' % name)
+    if args is None:
+        args = []
+    if not isinstance(args, list) or len(args) > 128:
+        raise ValueError('%s: args must be an array (max 128)' % name)
+    args = [str(a)[:4096] for a in args]
+    env = {}
+    raw_e = spec.get('env')
+    if raw_e is not None:
+        if not isinstance(raw_e, dict):
+            raise ValueError('%s: env must be an object' % name)
+        for k, v in list(raw_e.items())[:64]:
+            if isinstance(k, str) and k.strip() and isinstance(v, (str, int, float, bool)):
+                env[k.strip()[:200]] = str(v)[:4096]
+    return {'command': cmd.strip(), 'args': args, 'env': env, 'timeout': timeout}
+
+
+def _mcp_parse_config(raw):
+    if raw is None or raw == '':
+        return {}
+    if isinstance(raw, str):
+        txt = raw.strip()
+        if not txt:
+            return {}
+        try:
+            raw = json.loads(txt)
+        except ValueError as e:
+            raise ValueError('invalid JSON: %s' % str(e)[:200])
+    if not isinstance(raw, dict):
+        raise ValueError('the MCP config must be a JSON object')
+    src = raw.get('mcpServers') if isinstance(raw.get('mcpServers'), dict) else raw
+    if not isinstance(src, dict):
+        raise ValueError('the MCP config must be an object')
+    out = {}
+    for i, (name, spec) in enumerate(src.items()):
+        if i >= 32:
+            raise ValueError('too many MCP servers (max 32)')
+        if not isinstance(name, str) or not name.strip() or len(name) > 64 or any(ord(c) < 32 for c in name):
+            raise ValueError('invalid MCP server name')
+        out[name.strip()] = _mcp_norm_spec(name.strip(), spec)
+    return out
+
+
+def _mcp_mask_url(url):
+    s = str(url or '')
+    m = _mcp_re.match(r'^([A-Za-z][A-Za-z0-9+.-]*://)([^/?#]*)(.*)$', s)
+    if m:
+        auth = m.group(2)
+        if '@' in auth:
+            hostport = auth.rsplit('@', 1)[1]
+            s = m.group(1) + '***@' + hostport + m.group(3)
+    head, fsep, frag = s.partition('#')
+    if fsep:
+        head += '#***' if frag else '#'
+    pre, qsep, q = head.partition('?')
+    if qsep:
+        parts = []
+        for seg in q.split('&'):
+            if '=' in seg:
+                parts.append(seg.split('=', 1)[0] + '=***')
+            elif seg:
+                parts.append('***')
+            else:
+                parts.append(seg)
+        head = pre + '?' + '&'.join(parts)
+    return head
+
+
+def _mcp_unmask_url(new, old):
+    new, old = str(new or ''), str(old or '')
+    nm = _mcp_re.match(r'^([A-Za-z][A-Za-z0-9+.-]*://)([^/?#]*)(.*)$', new)
+    om = _mcp_re.match(r'^([A-Za-z][A-Za-z0-9+.-]*://)([^/?#]*)(.*)$', old)
+    if nm and nm.group(2).startswith('***@') and om and '@' in om.group(2):
+        userinfo = om.group(2).rsplit('@', 1)[0]
+        new = nm.group(1) + userinfo + '@' + nm.group(2)[4:] + nm.group(3)
+    old_head, old_fs, old_frag = old.partition('#')
+    new_head, new_fs, new_frag = new.partition('#')
+    if new_fs and new_frag == '***' and old_fs:
+        new_head += '#' + old_frag
+    npre, nqs, nq = new_head.partition('?')
+    opre, oqs, oq = old_head.partition('?')
+    if nqs:
+        old_map = {}
+        old_order = []
+        if oqs:
+            for seg in oq.split('&'):
+                if '=' in seg:
+                    k, v = seg.split('=', 1)
+                    old_map[k] = v
+                    old_order.append(v)
+        parts = []
+        pos = 0
+        for seg in nq.split('&'):
+            if '=' in seg:
+                k, v = seg.split('=', 1)
+                if v == '***':
+                    if k in old_map:
+                        v = old_map[k]
+                    elif pos < len(old_order):
+                        v = old_order[pos]
+                parts.append(k + '=' + v)
+                pos += 1
+            else:
+                parts.append(old_order[0] if seg == '***' and old_order else seg)
+        new_head = npre + '?' + '&'.join(parts)
+    return new_head
+
+
+def _mcp_unmask_config(norm, old):
+    old = old if isinstance(old, dict) else {}
+    for name, spec in norm.items():
+        ospec = old.get(name) if isinstance(old.get(name), dict) else {}
+        if 'url' in spec:
+            spec['url'] = _mcp_unmask_url(spec.get('url', ''), ospec.get('url', ''))
+            oh = ospec.get('headers') if isinstance(ospec.get('headers'), dict) else {}
+            for k, v in list((spec.get('headers') or {}).items()):
+                if v == '***':
+                    if k in oh:
+                        spec['headers'][k] = oh[k]
+                    else:
+                        spec['headers'].pop(k, None)
+        else:
+            oe = ospec.get('env') if isinstance(ospec.get('env'), dict) else {}
+            for k, v in list((spec.get('env') or {}).items()):
+                if v == '***':
+                    if k in oe:
+                        spec['env'][k] = oe[k]
+                    else:
+                        spec['env'].pop(k, None)
+    return norm
+
+
+def _mcp_masked_config(mcp):
+    out = {}
+    for name, spec in (mcp or {}).items():
+        if not isinstance(spec, dict):
+            continue
+        if 'url' in spec:
+            out[name] = {
+                'url': _mcp_mask_url(spec.get('url', '')),
+                'headers': {k: '***' for k in (spec.get('headers') or {})},
+                'timeout': spec.get('timeout', 30),
+            }
+        else:
+            out[name] = {
+                'command': spec.get('command', ''),
+                'args': list(spec.get('args') or []),
+                'env': {k: '***' for k in (spec.get('env') or {})},
+                'timeout': spec.get('timeout', 30),
+            }
+    return json.dumps(out, ensure_ascii=False, indent=2)
+
+
+def _mcp_sanitize(err, spec=None):
+    s = str(err or '')
+    s = _mcp_re.sub(r'https?://[^\s\'"<>]+', lambda m: _mcp_mask_url(m.group(0)), s)
+    vals = []
+    if isinstance(spec, dict):
+        vals += list((spec.get('headers') or {}).values())
+        vals += list((spec.get('env') or {}).values())
+        try:
+            pu = _urlparse.urlparse(spec.get('url') or '')
+            if pu.password:
+                vals.append(pu.password)
+            if pu.username:
+                vals.append(pu.username)
+            for _k, v in _urlparse.parse_qsl(pu.query, keep_blank_values=True):
+                if v:
+                    vals.append(v)
+        except Exception:
+            pass
+    for v in vals:
+        if isinstance(v, str) and len(v) >= 4:
+            s = s.replace(v, '***')
+    return s[:600]
+
+
+class _McpStdio:
+    """A persistent stdio MCP server: newline-delimited JSON-RPC, one process per server."""
+
+    def __init__(self, name, spec):
+        self.name = name
+        self.spec = spec
+        self.sig = json.dumps(spec, sort_keys=True, ensure_ascii=False)
+        self.proc = None
+        self.q = None
+        self.reader = None
+        self.ready = False
+        self._id = 0
+        self.lock = threading.RLock()
+        self.op_lock = threading.RLock()
+
+    def _start(self):
+        import subprocess
+        if self.proc is not None and self.proc.poll() is None:
+            return
+        env = dict(os.environ)
+        for k, v in (self.spec.get('env') or {}).items():
+            env[str(k)] = str(v)
+        self.proc = subprocess.Popen(
+            [self.spec['command']] + list(self.spec.get('args') or []),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            env=env, bufsize=0)
+        self.q = _mcp_queue.Queue()
+
+        def reader(proc=self.proc, q=self.q):
+            try:
+                while True:
+                    line = proc.stdout.readline()
+                    if not line:
+                        break
+                    q.put(line)
+            except Exception:
+                pass
+            try:
+                q.put(None)
+            except Exception:
+                pass
+
+        self.reader = threading.Thread(target=reader, daemon=True)
+        self.reader.start()
+        self.ready = False
+
+    def _send(self, obj):
+        data = (json.dumps(obj, ensure_ascii=False) + '\n').encode('utf-8')
+        self.proc.stdin.write(data)
+        self.proc.stdin.flush()
+
+    def _recv_id(self, want, deadline):
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise OSError('MCP server %s timed out' % self.name)
+            try:
+                line = self.q.get(timeout=left)
+            except _mcp_queue.Empty:
+                raise OSError('MCP server %s timed out' % self.name)
+            if line is None:
+                raise OSError('MCP server %s closed stdout' % self.name)
+            try:
+                msg = json.loads(line.decode('utf-8', 'replace'))
+            except ValueError:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            if 'id' in msg and msg.get('method') and 'result' not in msg and 'error' not in msg:
+                # server -> client request: answer ping, reject the rest
+                try:
+                    if msg.get('method') == 'ping':
+                        self._send({'jsonrpc': '2.0', 'id': msg['id'], 'result': {}})
+                    else:
+                        self._send({'jsonrpc': '2.0', 'id': msg['id'],
+                                    'error': {'code': -32601, 'message': 'Method not found'}})
+                except Exception:
+                    pass
+                continue
+            if msg.get('id') == want:
+                if msg.get('error'):
+                    err = msg['error']
+                    raise OSError(str(err.get('message') if isinstance(err, dict) else err))
+                res = msg.get('result')
+                return res if isinstance(res, dict) else {}
+
+    def request(self, method, params=None, timeout=None):
+        with self.lock:
+            self._start()
+            self._id += 1
+            rid = self._id
+            self._send({'jsonrpc': '2.0', 'id': rid, 'method': method, 'params': params or {}})
+            return self._recv_id(rid, time.monotonic() + float(timeout or self.spec.get('timeout') or 30))
+
+    def notify(self, method, params=None):
+        with self.lock:
+            self._start()
+            self._send({'jsonrpc': '2.0', 'method': method, 'params': params or {}})
+
+    def _ensure_init(self):
+        with self.lock:
+            if self.proc is None or self.proc.poll() is not None:
+                self._start()
+            if not self.ready:
+                self.request('initialize', {
+                    'protocolVersion': _MCP_PROTOCOL,
+                    'capabilities': {},
+                    'clientInfo': {'name': 'roblox-studio-web', 'version': '1.0'},
+                })
+                try:
+                    self.notify('notifications/initialized', {})
+                except Exception:
+                    pass
+                self.ready = True
+
+    def list_tools(self):
+        with self.op_lock:
+            self._ensure_init()
+            tools = []
+            cursor = None
+            for _ in range(20):
+                res = self.request('tools/list', {'cursor': cursor} if cursor else {})
+                for t in (res.get('tools') or []):
+                    if isinstance(t, dict):
+                        tools.append(t)
+                cursor = res.get('nextCursor')
+                if not cursor:
+                    break
+            return tools
+
+    def call_tool(self, name, args):
+        with self.op_lock:
+            self._ensure_init()
+            return self.request('tools/call', {'name': name, 'arguments': args if isinstance(args, dict) else {}})
+
+    def close(self):
+        p = self.proc
+        self.proc = None
+        self.ready = False
+        if p is not None:
+            try:
+                if p.stdin:
+                    p.stdin.close()
+            except Exception:
+                pass
+            try:
+                p.terminate()
+            except Exception:
+                pass
+            try:
+                p.wait(timeout=2)
+            except Exception:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+        try:
+            if self.q is not None:
+                self.q.put(None)
+        except Exception:
+            pass
+
+
+def _mcp_stdio(name, spec):
+    with _MCP_LOCK:
+        sig = json.dumps(spec, sort_keys=True, ensure_ascii=False)
+        cur = _MCP_STDIO.get(name)
+        if cur is not None and cur.sig == sig:
+            return cur
+        if cur is not None:
+            cur.close()
+        inst = _McpStdio(name, spec)
+        _MCP_STDIO[name] = inst
+        return inst
+
+
+def _mcp_stdio_close(names=None):
+    with _MCP_LOCK:
+        targets = list(_MCP_STDIO) if names is None else [n for n in names if n in _MCP_STDIO]
+        for n in targets:
+            inst = _MCP_STDIO.pop(n, None)
+            if inst is not None:
+                inst.close()
+
+
+def _mcp_stdio_drop(name):
+    with _MCP_LOCK:
+        inst = _MCP_STDIO.pop(name, None)
+    if inst is not None:
+        inst.close()
+
+
+def _mcp_cache_clear():
+    with _MCP_LOCK:
+        _MCP_CACHE.update({'key': None, 'ts': 0.0, 'servers': [], 'tools': [], 'map': {}})
+
+
+def _mcp_atexit_cleanup():
+    try:
+        _mcp_stdio_close()
+    except Exception:
+        pass
+
+
+_mcp_atexit.register(_mcp_atexit_cleanup)
+
+
+def _mcp_http_rpc(spec, method, params=None, session=None, notify=False, rid=1, protocol=_MCP_PROTOCOL):
+    url = spec['url']
+    timeout = float(spec.get('timeout') or 30)
+    headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json, text/event-stream',
+        'User-Agent': 'roblox-studio-web/1.0',
+        'MCP-Protocol-Version': protocol,
+    }
+    for k, v in (spec.get('headers') or {}).items():
+        headers[str(k)] = str(v)
+    if session:
+        headers['Mcp-Session-Id'] = session
+    obj = {'jsonrpc': '2.0', 'method': method}
+    if params is not None:
+        obj['params'] = params
+    if not notify:
+        obj['id'] = rid
+    data = json.dumps(obj, ensure_ascii=False).encode('utf-8')
+    rq = _req.Request(url, data=data, headers=headers, method='POST')
+    try:
+        resp = _req.urlopen(rq, timeout=timeout)
+    except _urlerr.HTTPError as e:
+        try:
+            e.read(256)
+        except Exception:
+            pass
+        raise OSError('HTTP %d' % e.code)
+    with resp:
+        sess = resp.headers.get('Mcp-Session-Id') or session
+        if notify:
+            try:
+                resp.read(65536)
+            except Exception:
+                pass
+            return None, sess
+        ctype = (resp.headers.get('Content-Type') or '').lower()
+        if 'text/event-stream' in ctype:
+            data_lines = []
+
+            def take_event():
+                if not data_lines:
+                    return None
+                try:
+                    msg = json.loads('\n'.join(data_lines))
+                except ValueError:
+                    msg = None
+                data_lines[:] = []
+                return msg
+
+            while True:
+                raw = resp.readline()
+                if not raw:
+                    msg = take_event()
+                    if isinstance(msg, dict) and msg.get('id') == rid:
+                        if msg.get('error'):
+                            err = msg['error']
+                            raise OSError(str(err.get('message') if isinstance(err, dict) else err))
+                        res = msg.get('result')
+                        return (res if isinstance(res, dict) else {}), sess
+                    break
+                line = raw.decode('utf-8', 'replace').rstrip('\r\n')
+                if line == '':
+                    msg = take_event()
+                    if isinstance(msg, dict) and msg.get('id') == rid:
+                        if msg.get('error'):
+                            err = msg['error']
+                            raise OSError(str(err.get('message') if isinstance(err, dict) else err))
+                        res = msg.get('result')
+                        return (res if isinstance(res, dict) else {}), sess
+                    continue
+                if line.startswith('data:'):
+                    data_lines.append(line[5:].lstrip(' '))
+                elif line.startswith('{') and not data_lines:
+                    data_lines.append(line)
+            raise OSError('MCP SSE stream ended without a response')
+        raw = resp.read()
+        try:
+            j = json.loads(raw.decode('utf-8', 'replace'))
+        except ValueError:
+            raise OSError('MCP server returned invalid JSON')
+        msgs = j if isinstance(j, list) else [j]
+        for msg in msgs:
+            if isinstance(msg, dict) and msg.get('id') == rid:
+                if msg.get('error'):
+                    err = msg['error']
+                    raise OSError(str(err.get('message') if isinstance(err, dict) else err))
+                res = msg.get('result')
+                return (res if isinstance(res, dict) else {}), sess
+        raise OSError('MCP server returned no matching response')
+
+
+def _mcp_http_open(spec, fn):
+    res, sess = _mcp_http_rpc(spec, 'initialize', {
+        'protocolVersion': _MCP_PROTOCOL,
+        'capabilities': {},
+        'clientInfo': {'name': 'roblox-studio-web', 'version': '1.0'},
+    })
+    proto = _MCP_PROTOCOL
+    if isinstance(res, dict) and isinstance(res.get('protocolVersion'), str) and res['protocolVersion']:
+        proto = res['protocolVersion']
+    try:
+        _mcp_http_rpc(spec, 'notifications/initialized', {}, sess, notify=True, protocol=proto)
+    except Exception:
+        pass
+    return fn(sess, proto)
+
+
+def _mcp_http_list_tools(spec):
+    def run(sess, proto):
+        tools = []
+        cursor = None
+        rid = 2
+        for _ in range(20):
+            res, _sess = _mcp_http_rpc(spec, 'tools/list', {'cursor': cursor} if cursor else {},
+                                       sess, False, rid, proto)
+            rid += 1
+            for t in (res.get('tools') or []):
+                if isinstance(t, dict):
+                    tools.append(t)
+            cursor = res.get('nextCursor')
+            if not cursor:
+                break
+        return tools
+    return _mcp_http_open(spec, run)
+
+
+def _mcp_http_call_tool(spec, name, args):
+    def run(sess, proto):
+        res, _sess = _mcp_http_rpc(spec, 'tools/call', {
+            'name': name, 'arguments': args if isinstance(args, dict) else {},
+        }, sess, False, 2, proto)
+        return res
+    return _mcp_http_open(spec, run)
+
+
+def _mcp_list_server_tools(sname, spec):
+    if 'url' in spec:
+        return _mcp_http_list_tools(spec)
+    inst = _mcp_stdio(sname, spec)
+    try:
+        return inst.list_tools()
+    except Exception:
+        _mcp_stdio_drop(sname)
+        raise
+
+
+def _mcp_config_key(mcp):
+    try:
+        return _mcp_hashlib.sha256(json.dumps(mcp or {}, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
+    except Exception:
+        return repr(mcp)
+
+
+def _mcp_catalog(cfg=None, refresh=False):
+    if cfg is None:
+        cfg = _assistant_load()
+    mcp = (cfg or {}).get('mcp') if isinstance(cfg, dict) else {}
+    if not isinstance(mcp, dict):
+        mcp = {}
+    key = _mcp_config_key(mcp)
+    now = time.time()
+    if not refresh:
+        with _MCP_LOCK:
+            c = _MCP_CACHE
+            if c.get('key') == key and now - c.get('ts', 0.0) < _MCP_CATALOG_TTL:
+                return {'servers': list(c['servers']), 'tools': list(c['tools']), 'map': dict(c['map'])}
+    servers, tools, tmap = [], [], {}
+    for sname, spec in mcp.items():
+        entry = {'name': sname, 'transport': 'http' if 'url' in spec else 'stdio',
+                 'status': 'ok', 'tools': 0, 'error': ''}
+        try:
+            raw_tools = _mcp_list_server_tools(sname, spec)
+            count = 0
+            for t in raw_tools[:200]:
+                if len(tools) >= 128:
+                    break
+                tname = t.get('name')
+                if not isinstance(tname, str) or not tname.strip():
+                    continue
+                full = _mcp_full_name(sname, tname)
+                if full in tmap:
+                    continue
+                schema = t.get('inputSchema')
+                if not isinstance(schema, dict):
+                    schema = {'type': 'object', 'properties': {}}
+                elif schema.get('type') != 'object':
+                    schema = {'type': 'object', 'properties': schema.get('properties') or {}}
+                desc = t.get('description') if isinstance(t.get('description'), str) else ''
+                tools.append({'name': full, 'server': sname, 'tool': tname,
+                              'description': desc[:2000], 'input_schema': schema})
+                tmap[full] = (sname, tname)
+                count += 1
+            entry['tools'] = count
+        except Exception as e:
+            entry['status'] = 'error'
+            entry['error'] = _mcp_sanitize(e, spec)
+        servers.append(entry)
+    with _MCP_LOCK:
+        _MCP_CACHE.update({'key': key, 'ts': time.time(), 'servers': servers,
+                           'tools': tools, 'map': tmap})
+    return {'servers': servers, 'tools': tools, 'map': tmap}
+
+
+def _mcp_tools_for_agent(cfg):
+    try:
+        cat = _mcp_catalog(cfg)
+    except Exception:
+        return []
+    out = []
+    for t in cat.get('tools') or []:
+        schema = t.get('input_schema')
+        if not isinstance(schema, dict):
+            schema = {'type': 'object', 'properties': {}}
+        desc = (t.get('description') or ('MCP tool from server ' + str(t.get('server') or '')))[:1500]
+        out.append({'name': t['name'], 'description': desc, 'input_schema': schema})
+    return out
+
+
+def _mcp_call_tool_by_name(full_name, args):
+    cfg = _assistant_load()
+    cat = _mcp_catalog(cfg)
+    hit = cat['map'].get(full_name)
+    if not hit:
+        cfg = _assistant_load()
+        cat = _mcp_catalog(cfg, refresh=True)
+        hit = cat['map'].get(full_name)
+    if not hit:
+        return None, None, cfg
+    sname, tname = hit
+    spec = (cfg.get('mcp') or {}).get(sname)
+    if not spec:
+        return None, None, cfg
+    if 'url' in spec:
+        res = _mcp_http_call_tool(spec, tname, args)
+    else:
+        res = _mcp_stdio(sname, spec).call_tool(tname, args)
+    return res, spec, cfg
 
 
 import re as _re_ai
@@ -1393,7 +2329,7 @@ def _ai_context(d, window):
     return '\n\n'.join(out), truncated
 
 
-def _ai_prepare(d, cfg):
+def _ai_prepare(d, cfg, agentic=False):
     """Shared preparation for the chat and the indicator: history, context, mode tag, fitting to the window."""
     window = _ai_window(cfg)
     msgs = []
@@ -1416,11 +2352,14 @@ def _ai_prepare(d, cfg):
         elif len(c) > 1000:
             m['content'] = c[:400] + '\n[…]\n' + c[-600:]
     ctx_text, truncated = _ai_context(d, window)
-    base_system = _alang(_ASSISTANT_SYSTEM['ru'], _ASSISTANT_SYSTEM['en'])
+    if agentic:
+        base_system = _alang(_RBX_AGENT_SYSTEM['ru'], _RBX_AGENT_SYSTEM['en'])
+    else:
+        base_system = _alang(_ASSISTANT_SYSTEM['ru'], _ASSISTANT_SYSTEM['en'])
     system = base_system
     if ctx_text:
         system += _alang('\n\nКонтекст редактора:\n', '\n\nEditor context:\n') + ctx_text
-    if msgs and msgs[-1]['role'] == 'user':
+    if (not agentic) and msgs and msgs[-1]['role'] == 'user':
         if _ai_text_only(msgs[-1]['content']):
             msgs[-1]['content'] += _alang(
                 "\n\n[Вопрос/обсуждение: ответь только текстом, 2-5 предложений, без rbx-actions.]",
@@ -1446,6 +2385,418 @@ def _ai_prepare(d, cfg):
             'ctx_text': ctx_text, 'truncated': truncated, 'dropped': dropped}
 
 
+# ---------- Agentic Roblox Assistant: NDJSON stream + tool-result follow-ups ----------
+def _ai_nd(obj):
+    return json.dumps(obj, ensure_ascii=False) + '\n'
+
+
+def _ai_ndjson_response(gen):
+    return Response(gen, mimetype='application/x-ndjson; charset=utf-8',
+                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+
+def _ai_turns_gc():
+    now = time.time()
+    with _AI_TURNS_LOCK:
+        for k in [k for k, v in _AI_TURNS.items()
+                  if not v.get('busy') and now - v.get('last', 0.0) > _AI_TURN_TTL]:
+            _AI_TURNS.pop(k, None)
+        if len(_AI_TURNS) > _AI_TURN_MAX:
+            for k, v in sorted(list(_AI_TURNS.items()), key=lambda kv: kv[1].get('last', 0.0)):
+                if len(_AI_TURNS) <= _AI_TURN_MAX:
+                    break
+                if not v.get('busy'):
+                    _AI_TURNS.pop(k, None)
+
+
+def _rbx_ai_agent_body(thread_id, message_id, msgs, tools, first, use_agentic, request_id=None):
+    uid = lambda: str(uuid.uuid4())
+    try:
+        thread_id = str(uuid.UUID(str(thread_id)))
+    except (ValueError, TypeError, AttributeError):
+        thread_id = uid()
+    try:
+        message_id = str(uuid.UUID(str(message_id)))
+    except (ValueError, TypeError, AttributeError):
+        message_id = uid()
+    return {
+        'isDebugMode': True,
+        'threadId': thread_id,
+        'useAgenticMode': bool(use_agentic),
+        'assistantMode': 'agent',
+        'messageId': message_id,
+        'requestId': request_id or uid(),
+        'newQuotaChecking': True,
+        'firstMessage': bool(first),
+        'conversation': {
+            'system': '',
+            'tools': tools,
+            'llm_config': {
+                'parallel_tool_calls': True,
+                'model': 'auto',
+                'max_tokens': 16000,
+                'thinking_mode': 'auto',
+            },
+            'messages': msgs,
+        },
+    }
+
+
+def _rbx_ai_post(body):
+    return _oc_cookie_call('POST', _RBX_AI_API, body=body, headers={
+        'User-Agent': _RBX_AI_UA, 'Requester': 'Client', 'PlayerCount': '0',
+        'Roblox-Place-Id': '0', 'Roblox-Universe-Id': '0'})
+
+
+_AI_TERMINAL_STOPS = ('message_end', 'end_turn', 'max_tokens', 'token_limit', 'stop_sequence',
+                      'refusal', 'safety_filter', 'pause_turn')
+
+
+def _agent_final_block(rec):
+    t = rec.get('type') or ''
+    if t == 'text':
+        return {'type': 'text', 'text': rec.get('text') or ''}
+    if t == 'thinking':
+        return {'type': 'thinking', 'thinking': rec.get('thinking') or '',
+                'signature': rec.get('signature') or ''}
+    if t == 'tool_use':
+        inp = rec.get('input') if isinstance(rec.get('input'), dict) else {}
+        raw = rec.get('json') or ''
+        if raw.strip():
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    inp = parsed
+            except ValueError:
+                inp = {'_raw': raw[:8000]}
+        return {'type': 'tool_use',
+                'id': rec.get('id') or ('call_' + uuid.uuid4().hex[:24]),
+                'name': rec.get('name') or '',
+                'input': inp}
+    raw_block = rec.get('raw_block')
+    if isinstance(raw_block, dict) and raw_block.get('type'):
+        return raw_block
+    return None
+
+
+def _rbx_ai_agent_stream(ws, st, body):
+    tid = st['id']
+    blocks = {}
+    stop_reason = ''
+    errored = None
+    sent_stop = False
+
+    def clean():
+        try:
+            ws.close()
+        except Exception:
+            pass
+        with _AI_TURNS_LOCK:
+            if errored or not st.get('awaiting_tools'):
+                _AI_TURNS.pop(tid, None)
+            else:
+                st['busy'] = False
+                st['last'] = time.time()
+
+    try:
+        yield _ai_nd({'type': 'turn', 'turn_id': tid, 'thread_id': st['thread_id']})
+        for ev in _rbx_ai_events(ws, body['requestId']):
+            if ev is None:
+                continue
+            kind = ev.get('type') or ''
+            if kind == 'message_start':
+                md = ev.get('metadata') if isinstance(ev.get('metadata'), dict) else {}
+                st['agentic_mode'] = bool(md.get('agenticMode', True))
+                yield _ai_nd({'type': 'message_start',
+                              'agentic_mode': st['agentic_mode'],
+                              'model': md.get('modelName') or ''})
+            elif kind == 'content_start':
+                try:
+                    cid = int(ev.get('contentId') or 0)
+                except (TypeError, ValueError):
+                    cid = 0
+                b = ev.get('contentBlock') if isinstance(ev.get('contentBlock'), dict) else {}
+                bt = b.get('type') or ''
+                rec = {
+                    'type': bt,
+                    'text': b.get('text') if isinstance(b.get('text'), str) else '',
+                    'thinking': b.get('thinking') if isinstance(b.get('thinking'), str) else '',
+                    'signature': b.get('signature') if isinstance(b.get('signature'), str) else '',
+                    'json': '',
+                    'id': b.get('id') if isinstance(b.get('id'), str) else '',
+                    'name': b.get('name') if isinstance(b.get('name'), str) else '',
+                    'input': b.get('input') if isinstance(b.get('input'), dict) else {},
+                    'raw_block': b,
+                }
+                blocks[cid] = rec
+                yield _ai_nd({'type': 'content_start', 'content_id': cid, 'block': b})
+            elif kind == 'content_delta':
+                try:
+                    cid = int(ev.get('contentId') or 0)
+                except (TypeError, ValueError):
+                    cid = 0
+                delta = ev.get('delta') if isinstance(ev.get('delta'), dict) else {}
+                dt = delta.get('type') or ''
+                rec = blocks.setdefault(cid, {
+                    'type': '', 'text': '', 'thinking': '', 'signature': '',
+                    'json': '', 'id': '', 'name': '', 'input': {}, 'raw_block': {}})
+                if dt == 'text_delta':
+                    t = delta.get('text') if isinstance(delta.get('text'), str) else ''
+                    rec['text'] += t
+                    if t:
+                        yield _ai_nd({'type': 'text_delta', 'content_id': cid, 'text': t})
+                elif dt == 'thinking_delta':
+                    t = delta.get('thinking') if isinstance(delta.get('thinking'), str) else ''
+                    sg = delta.get('signature') if isinstance(delta.get('signature'), str) else ''
+                    rec['thinking'] += t
+                    rec['signature'] += sg
+                    if t or sg:
+                        yield _ai_nd({'type': 'thinking_delta', 'content_id': cid,
+                                      'thinking': t, 'signature': sg})
+                elif dt == 'signature_delta':
+                    rec['signature'] += delta.get('signature') if isinstance(delta.get('signature'), str) else ''
+                elif dt in ('json_delta', 'input_json_delta'):
+                    t = delta.get('jsonDelta')
+                    if not isinstance(t, str):
+                        t = delta.get('partial_json')
+                    if not isinstance(t, str):
+                        t = delta.get('json_delta') if isinstance(delta.get('json_delta'), str) else ''
+                    rec['json'] += t
+                    if t:
+                        yield _ai_nd({'type': 'json_delta', 'content_id': cid, 'json_delta': t})
+            elif kind == 'content_end':
+                try:
+                    cid = int(ev.get('contentId') or 0)
+                except (TypeError, ValueError):
+                    cid = 0
+                rec = blocks.get(cid)
+                if rec is not None:
+                    final = _agent_final_block(rec)
+                    if final is not None:
+                        yield _ai_nd({'type': 'content_end', 'content_id': cid, 'block': final})
+            elif kind == 'message_delta':
+                d = ev.get('delta') if isinstance(ev.get('delta'), dict) else {}
+                stop_reason = d.get('stopReason') or d.get('stop_reason') or ev.get('stopReason') or ''
+                yield _ai_nd({'type': 'message_delta', 'stop_reason': stop_reason})
+            elif kind == 'message_stop':
+                sent_stop = True
+                yield _ai_nd({'type': 'message_stop'})
+                break
+            elif kind and ('error' in kind or kind in (
+                    'stream_error', 'input_token_limit_error', 'user_cancelled', 'client_error')):
+                detail = ev.get('detail') or ev.get('error') or ev.get('message') or \
+                    json.dumps(ev, ensure_ascii=False)[:400]
+                if isinstance(detail, dict):
+                    detail = detail.get('message') or detail.get('detail') or json.dumps(detail, ensure_ascii=False)
+                errored = str(detail)[:1000]
+                yield _ai_nd({'type': 'error', 'error': errored})
+                break
+        if errored:
+            return
+        final_blocks = []
+        for cid in sorted(blocks):
+            b = _agent_final_block(blocks[cid])
+            if b is not None:
+                final_blocks.append(b)
+        has_tools = any(b.get('type') == 'tool_use' for b in final_blocks)
+        if final_blocks:
+            st['msgs'].append({'role': 'assistant', 'content': final_blocks})
+        st['rounds'] = st.get('rounds', 0) + 1
+        if has_tools and st['rounds'] >= _AI_TURN_MAX_ROUNDS:
+            st['awaiting_tools'] = False
+            errored = 'tool call round limit reached'
+            yield _ai_nd({'type': 'error', 'error': errored})
+            return
+        st['awaiting_tools'] = has_tools and (stop_reason not in _AI_TERMINAL_STOPS)
+        if not sent_stop:
+            yield _ai_nd({'type': 'message_stop'})
+    except Exception as e:
+        errored = str(e)[:1000]
+        try:
+            yield _ai_nd({'type': 'error', 'error': errored})
+        except Exception:
+            pass
+    finally:
+        clean()
+
+
+def _rbx_ai_agent_start(system, msgs, image, thread_id):
+    if _roblox_cookie() is None:
+        return jsonify({'ok': False, 'error': _alang(
+            'Войди в аккаунт Roblox (окно «Аккаунт») или выбери другого провайдера в ⚙',
+            'Sign in to Roblox («Account» window) or pick another provider in ⚙')}), 400
+    if not msgs:
+        return jsonify({'ok': False, 'error': _alang('Пустой запрос', 'Empty request')}), 400
+    conv = []
+    for m in msgs[:-1]:
+        conv.append({'role': m['role'], 'content': [{'type': 'text', 'text': m['content']}]})
+    last = msgs[-1]
+    content = [
+        {'type': 'text', 'text': last['content']},
+        {'type': 'text', 'text': '<system_reminder>' + system + '</system_reminder>'},
+        {'type': 'text', 'text': '<system_reminder>- Current Studio Mode: Edit\n'
+                                '- Available DataModels: Edit\n'
+                                '- Focused DataModel in the viewport: Edit</system_reminder>'},
+    ]
+    if image:
+        media, _, b64 = image[5:].partition(';base64,')
+        content.append({'type': 'image', 'source': {'type': 'base64', 'media_type': media, 'data': b64}})
+    conv.append({'role': 'user', 'content': content})
+    uid = lambda: str(uuid.uuid4())
+    try:
+        thread_id = str(uuid.UUID(str(thread_id)))
+    except (ValueError, TypeError, AttributeError):
+        thread_id = uid()
+    cfg = _assistant_load()
+    tools = list(_RBX_STUDIO_TOOLS) + _mcp_tools_for_agent(cfg)
+    st = {
+        'id': uid(),
+        'thread_id': thread_id,
+        'message_id': uid(),
+        'msgs': conv,
+        'tools': tools,
+        'rounds': 0,
+        'awaiting_tools': False,
+        'busy': True,
+        'agentic_mode': True,
+        'created': time.time(),
+        'last': time.time(),
+    }
+    _ai_turns_gc()
+    with _AI_TURNS_LOCK:
+        if len(_AI_TURNS) >= _AI_TURN_MAX:
+            for k, v in sorted(list(_AI_TURNS.items()), key=lambda kv: kv[1].get('last', 0.0)):
+                if len(_AI_TURNS) < _AI_TURN_MAX:
+                    break
+                if not v.get('busy'):
+                    _AI_TURNS.pop(k, None)
+        _AI_TURNS[st['id']] = st
+    body = _rbx_ai_agent_body(st['thread_id'], st['message_id'], st['msgs'], tools,
+                             first=True, use_agentic=False)
+    ws = None
+    try:
+        ws = _rbx_ai_connect()
+        status, data = _rbx_ai_post(body)
+        if not 200 <= status < 300:
+            raise OSError('HTTP %d: %s' % (status, str(data)[:500]))
+    except Exception as e:
+        if ws:
+            ws.close()
+        with _AI_TURNS_LOCK:
+            _AI_TURNS.pop(st['id'], None)
+        return jsonify({'ok': False, 'error': 'Roblox Assistant: %s' % e}), 502
+    return _ai_ndjson_response(_rbx_ai_agent_stream(ws, st, body))
+
+
+def _agent_tool_result(tr, now_ms):
+    if not isinstance(tr, dict):
+        return None
+    id_ = tr.get('id')
+    name = tr.get('name')
+    if not isinstance(id_, str) or not id_ or not isinstance(name, str) or not name:
+        return None
+    content = tr.get('content')
+    if isinstance(content, str):
+        content = [{'type': 'text', 'text': content}]
+    if not isinstance(content, list):
+        content = []
+    norm = []
+    total = 0
+    for c in content[:20]:
+        if isinstance(c, dict) and c.get('type') == 'text':
+            txt = c.get('text')
+            if not isinstance(txt, str):
+                txt = str(txt)
+        elif isinstance(c, str):
+            txt = c
+        else:
+            continue
+        if total + len(txt) > _AI_TOOL_RESULT_MAX:
+            txt = txt[:_AI_TOOL_RESULT_MAX - total]
+        if txt:
+            norm.append({'type': 'text', 'text': txt})
+            total += len(txt)
+        if total >= _AI_TOOL_RESULT_MAX:
+            break
+    if not norm:
+        norm = [{'type': 'text', 'text': ''}]
+    try:
+        start = int(tr.get('startTime') or now_ms)
+    except (TypeError, ValueError):
+        start = now_ms
+    try:
+        start2 = int(tr.get('startTimeAfterConfirmation') or start)
+    except (TypeError, ValueError):
+        start2 = start
+    return {
+        'type': 'tool_result',
+        'id': id_[:200],
+        'name': name[:200],
+        'content': norm,
+        'isError': bool(tr.get('isError')),
+        'startTime': start,
+        'startTimeAfterConfirmation': start2,
+    }
+
+
+def _rbx_ai_agent_followup(d):
+    tid = d.get('turn_id')
+    trs = d.get('tool_results')
+    if not isinstance(tid, str) or not tid or not isinstance(trs, list):
+        return jsonify({'ok': False, 'error': _alang('Некорректный follow-up', 'Invalid follow-up')}), 400
+    if _roblox_cookie() is None:
+        return jsonify({'ok': False, 'error': _alang(
+            'Войди в аккаунт Roblox (окно «Аккаунт»)', 'Sign in to Roblox («Account» window)')}), 400
+    _ai_turns_gc()
+    with _AI_TURNS_LOCK:
+        st = _AI_TURNS.get(tid)
+        if not st:
+            return jsonify({'ok': False, 'error': _alang(
+                'Ход ассистента истёк или не найден — отправь сообщение заново',
+                'The assistant turn expired or was not found — send the message again')}), 404
+        if st.get('busy'):
+            return jsonify({'ok': False, 'error': _alang(
+                'Ход ассистента ещё выполняется', 'The assistant turn is still running')}), 409
+        if not st.get('awaiting_tools'):
+            return jsonify({'ok': False, 'error': _alang(
+                'Ход не ожидает результатов инструментов', 'The turn is not waiting for tool results')}), 409
+        if st.get('rounds', 0) >= _AI_TURN_MAX_ROUNDS:
+            _AI_TURNS.pop(tid, None)
+            return jsonify({'ok': False, 'error': _alang(
+                'Превышен лимит раундов вызова инструментов', 'Tool call round limit reached')}), 400
+        st['busy'] = True
+        st['awaiting_tools'] = False
+        st['last'] = time.time()
+    now_ms = int(time.time() * 1000)
+    blocks = []
+    for tr in trs[:64]:
+        b = _agent_tool_result(tr, now_ms)
+        if b is not None:
+            blocks.append(b)
+    if not blocks:
+        with _AI_TURNS_LOCK:
+            st['busy'] = False
+            st['awaiting_tools'] = True
+        return jsonify({'ok': False, 'error': _alang('Пустой список результатов инструментов',
+                                                     'Empty tool results list')}), 400
+    st['msgs'].append({'role': 'user', 'content': blocks})
+    body = _rbx_ai_agent_body(st['thread_id'], st['message_id'], st['msgs'], st.get('tools') or list(_RBX_STUDIO_TOOLS),
+                             first=False, use_agentic=st.get('agentic_mode', True))
+    ws = None
+    try:
+        ws = _rbx_ai_connect()
+        status, data = _rbx_ai_post(body)
+        if not 200 <= status < 300:
+            raise OSError('HTTP %d: %s' % (status, str(data)[:500]))
+    except Exception as e:
+        if ws:
+            ws.close()
+        with _AI_TURNS_LOCK:
+            _AI_TURNS.pop(tid, None)
+        return jsonify({'ok': False, 'error': 'Roblox Assistant: %s' % e}), 502
+    return _ai_ndjson_response(_rbx_ai_agent_stream(ws, st, body))
+
+
 @flask_app.route('/assistant.js')
 def assistant_js():
     return _no_cache(Response(ASSISTANT_JS, mimetype='application/javascript'))
@@ -1467,12 +2818,77 @@ def assistant_config():
             cfg['api_key'] = ''
         elif isinstance(d.get('api_key'), str) and d['api_key'].strip():
             cfg['api_key'] = d['api_key'].strip()
+        if 'mcp' in d:
+            old_mcp = dict(cfg.get('mcp') or {})
+            try:
+                new_mcp = _mcp_parse_config(d.get('mcp'))
+                new_mcp = _mcp_unmask_config(new_mcp, old_mcp)
+                for name, spec in new_mcp.items():
+                    new_mcp[name] = _mcp_norm_spec(name, spec)
+            except ValueError as e:
+                return jsonify({'ok': False, 'error': _alang(
+                    'Некорректный MCP-конфиг: %s', 'Invalid MCP config: %s') % str(e)[:300]}), 400
+            changed = [n for n in set(old_mcp) | set(new_mcp) if old_mcp.get(n) != new_mcp.get(n)]
+            cfg['mcp'] = new_mcp
+            _mcp_cache_clear()
+            _mcp_stdio_close(changed)
         try:
             _assistant_save(cfg)
         except OSError as e:
             return jsonify({'ok': False, 'error': _alang('Не удалось сохранить настройки: %s', 'Could not save settings: %s') % e}), 500
     return jsonify({'ok': True, 'base_url': cfg['base_url'], 'model': cfg['model'],
-                    'has_key': bool(cfg['api_key'])})
+                    'has_key': bool(cfg['api_key']), 'mcp': _mcp_masked_config(cfg.get('mcp') or {})})
+
+
+@flask_app.route('/api/assistant/mcp', methods=['GET'])
+def assistant_mcp():
+    deny = _assistant_guard()
+    if deny:
+        return deny
+    refresh = request.args.get('refresh') == '1'
+    cat = _mcp_catalog(_assistant_load(), refresh=refresh)
+    return jsonify({
+        'ok': True,
+        'servers': cat.get('servers') or [],
+        'tools': [{'name': t['name'], 'server': t['server'], 'tool': t['tool'],
+                   'description': t.get('description', '')} for t in (cat.get('tools') or [])],
+    })
+
+
+@flask_app.route('/api/assistant/mcp/call', methods=['POST'])
+def assistant_mcp_call():
+    deny = _assistant_guard()
+    if deny:
+        return deny
+    d = request.get_json(silent=True) or {}
+    name = d.get('name')
+    args = d.get('arguments')
+    if not isinstance(name, str) or not name.startswith('mcp__'):
+        return jsonify({'ok': False, 'error': _alang('Неизвестный MCP-инструмент', 'Unknown MCP tool')}), 400
+    if args is None:
+        args = {}
+    if not isinstance(args, dict):
+        return jsonify({'ok': False, 'error': _alang('Аргументы должны быть объектом', 'Arguments must be an object')}), 400
+    try:
+        res, spec, _cfg = _mcp_call_tool_by_name(name, args)
+    except Exception as e:
+        cfg = _assistant_load()
+        cat = _mcp_catalog(cfg)
+
+        def _err_for(nm):
+            hit = (cat.get('map') or {}).get(nm)
+            if hit:
+                return _mcp_sanitize(e, (cfg.get('mcp') or {}).get(hit[0]))
+            return _mcp_sanitize(e)
+        # drop the stdio process of the failing server, if any
+        for sname in list(_MCP_STDIO):
+            _mcp_stdio_drop(sname)
+        return jsonify({'ok': False, 'error': 'MCP: ' + _err_for(name)}), 502
+    if res is None:
+        return jsonify({'ok': False, 'error': _alang('MCP-инструмент не найден: %s', 'MCP tool not found: %s') % name[:200]}), 404
+    if not isinstance(res, dict):
+        res = {'content': [{'type': 'text', 'text': str(res)}]}
+    return jsonify({'ok': True, 'result': res})
 
 
 @flask_app.route('/api/assistant/models')
@@ -1513,7 +2929,8 @@ def assistant_usage():
     if has_draft:
         d = dict(d)
         d['messages'] = list(d.get('messages') or []) + [{'role': 'user', 'content': draft[:3000]}]
-    p = _ai_prepare(d, cfg)
+    agentic = bool(d.get('agentic')) and cfg.get('base_url') == _RBX_AI_URL
+    p = _ai_prepare(d, cfg, agentic=agentic)
     msgs = p['msgs']
     k = _AI_CALIB.get(cfg.get('model'), 1.0)
     inp = _ai_est_tokens(msgs[-1]['content']) + 4 if (has_draft and msgs and msgs[-1]['role'] == 'user') else 0
@@ -1536,11 +2953,13 @@ def assistant_chat():
     if deny:
         return deny
     cfg = _assistant_load()
+    d = request.get_json(silent=True) or {}
+    if isinstance(d.get('turn_id'), str) and isinstance(d.get('tool_results'), list):
+        return _rbx_ai_agent_followup(d)
     if not cfg['model'] and cfg['base_url'] != _RBX_AI_URL:
         return jsonify({'ok': False, 'error': _alang('Не выбрана модель (⚙ в панели ассистента)', 'No model selected (⚙ in the assistant panel)')}), 400
-        
-    d = request.get_json(silent=True) or {}
-    p = _ai_prepare(d, cfg)
+    agentic = bool(d.get('agentic')) and cfg['base_url'] == _RBX_AI_URL
+    p = _ai_prepare(d, cfg, agentic=agentic)
     system, msgs = p['system'], p['msgs']
     if not msgs:
         return jsonify({'ok': False, 'error': _alang('Пустой запрос', 'Empty request')}), 400
@@ -1555,6 +2974,8 @@ def assistant_chat():
             ('data:image/jpeg;base64,', 'data:image/png;base64,', 'data:image/webp;base64,'))):
         img = None
     if base == _RBX_AI_URL:
+        if agentic:
+            return _rbx_ai_agent_start(system, msgs, img, d.get('thread_id'))
         return _rbx_ai_chat(system, msgs, img, d.get('thread_id'))
     plain_msgs = [{'role': 'system', 'content': system}] + msgs
     img_msgs = None
