@@ -207,7 +207,7 @@
         if (p) return p;
         const r = sj('GET', '/api/instance/' + ref);
         p = (r && r.ok && r.props) || {};
-        for (const k in p) p[k] = typed(p[k]);
+        for (const k in p) p[k] = typed(p[k], k);
         PC.set(ref, p);
         return p;
     }
@@ -354,7 +354,16 @@
             y: Math.max(...rects.map(r => r.bottom)) - Math.min(...rects.map(r => r.top)) };
     }
     // The file stores UDim/UDim2/Vector2 without a type tag; the Lua side and the GUI renderer need one
-    function typed(v) {
+    // Enum properties are plain numbers in a model file; names by number
+    const FILE_ENUMS = {
+        FillDirection: ['FillDirection', ['Horizontal', 'Vertical']], SortOrder: ['SortOrder', ['Name', 'Custom', 'LayoutOrder']],
+        HorizontalAlignment: ['HorizontalAlignment', ['Center', 'Left', 'Right']], VerticalAlignment: ['VerticalAlignment', ['Center', 'Top', 'Bottom']],
+        TextXAlignment: ['TextXAlignment', ['Left', 'Right', 'Center']], TextYAlignment: ['TextYAlignment', ['Top', 'Center', 'Bottom']],
+        AutomaticSize: ['AutomaticSize', ['None', 'X', 'Y', 'XY']], ScaleType: ['ScaleType', ['Stretch', 'Slice', 'Tile', 'Fit', 'Crop']],
+    };
+    function typed(v, key) {
+        const en_ = typeof v === 'number' && FILE_ENUMS[key];
+        if (en_ && en_[1][v] !== undefined) return { '$t': 'Enum', e: en_[0], n: en_[1][v], v: v, k: true };
         if (!v || typeof v !== 'object' || v['$t']) return v;
         const keys = Object.keys(v).sort().join();
         if (keys === 'x,y' && v.x && typeof v.x === 'object') return { '$t': 'UDim2', xs: v.x.scale, xo: v.x.offset, ys: v.y.scale, yo: v.y.offset };
@@ -803,6 +812,7 @@
                 t.style.textAlign = xa === 'Left' ? 'left' : xa === 'Right' ? 'right' : 'center';
                 t.style.alignItems = ya === 'Top' ? 'flex-start' : ya === 'Bottom' ? 'flex-end' : 'center';
                 t.style.whiteSpace = gv(o, 'TextWrapped') ? 'pre-wrap' : 'pre';
+                t.style.overflow = 'visible';      // Roblox never cuts text at the edge of its own label
             }
         }
     }
@@ -1745,6 +1755,8 @@ local function getService(self, name, strict)
   if strict then error(tostring(name) .. ' is not available as a service here', 3) end
 end
 function IM.GetService(self, name) return getService(self, name, true) end
+function IM.GetNameFromUserIdAsync(self, userId) return 'Player' .. tostring(userId) end   -- no Roblox servers here
+function IM.GetUserIdFromNameAsync() error('GetUserIdFromNameAsync is not supported here (needs Roblox servers)', 2) end
 function IM.GetUserThumbnailAsync(self, userId) return 'rbxthumb://type=AvatarHeadShot&id=' .. tostring(userId) .. '&w=100&h=100', true end
 function IM.FindService(self, name) return getService(self, name, false) end
 Instance = {new = function(cls, parent)
@@ -2479,7 +2491,7 @@ end
                 const o = VS.get(vr);
                 o.name = it.name;
                 if (it.source !== undefined) o.props.Source = it.source;
-                if (it.props) for (const [key, val] of Object.entries(it.props)) o.props[key] = typed(val);
+                if (it.props) for (const [key, val] of Object.entries(it.props)) o.props[key] = typed(val, key);
                 map.set(it.ref, vr);
             }
             for (const it of src.items) {
