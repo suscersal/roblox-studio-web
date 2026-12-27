@@ -232,6 +232,7 @@
                 const el = GEL.get(ref), r = el ? el.getBoundingClientRect() : { width: 0, height: 0, left: 0, top: 0 };
                 return name === 'AbsoluteSize' ? { '$t': 'V2', x: r.width, y: r.height } : { '$t': 'V2', x: r.left, y: r.top };
             }
+            if (name === 'AbsoluteContentSize' && (o.cls === 'UIListLayout' || o.cls === 'UIGridLayout')) return contentSize(o);
             if (name in o.props) return o.props[name];
             const d = guiDefault(o.cls, name);
             return d === undefined ? NONE : d;
@@ -332,12 +333,31 @@
         if (!P.coreGui) { P.coreGui = newVirtual('CoreGui', P); VS.get(P.coreGui).name = 'CoreGui'; }
         return P.coreGui;
     }
+    // Size of what a UIListLayout / UIGridLayout arranges inside its parent
+    function contentSize(o) {
+        renderNow();
+        const par = VS.get(o.parent), el = GEL.get(o.parent);
+        const items = par ? par.kids.filter(c => { const k = VS.get(c); return k && !k.cls.startsWith('UI') && !/Script/.test(k.cls) && k.props.Visible !== false; }) : [];
+        const size = el ? el.getBoundingClientRect() : { width: 0, height: 0 };
+        if (o.cls === 'UIGridLayout') {
+            const cell = o.props.CellSize || { xs: 0, xo: 100, ys: 0, yo: 100 }, pad = o.props.CellPadding || { xs: 0, xo: 5, ys: 0, yo: 5 };
+            const cw = cell.xs * size.width + cell.xo, ch = cell.ys * size.height + cell.yo;
+            const px = pad.xs * size.width + pad.xo, py = pad.ys * size.height + pad.yo;
+            const cols = Math.max(1, Math.min(items.length, Math.floor((size.width + px) / Math.max(1, cw + px)))), rows = Math.ceil(items.length / cols);
+            return { '$t': 'V2', x: items.length ? cols * (cw + px) - px : 0, y: rows ? rows * (ch + py) - py : 0 };
+        }
+        const rects = items.map(c => GEL.get(c)).filter(Boolean).map(e => e.getBoundingClientRect());
+        if (!rects.length) return { '$t': 'V2', x: 0, y: 0 };
+        return { '$t': 'V2', x: Math.max(...rects.map(r => r.right)) - Math.min(...rects.map(r => r.left)),
+            y: Math.max(...rects.map(r => r.bottom)) - Math.min(...rects.map(r => r.top)) };
+    }
     // The file stores UDim/UDim2/Vector2 without a type tag; the Lua side and the GUI renderer need one
     function typed(v) {
         if (!v || typeof v !== 'object' || v['$t']) return v;
         const keys = Object.keys(v).sort().join();
         if (keys === 'x,y' && v.x && typeof v.x === 'object') return { '$t': 'UDim2', xs: v.x.scale, xo: v.x.offset, ys: v.y.scale, yo: v.y.offset };
         if (keys === 'x,y') return { '$t': 'V2', x: v.x, y: v.y };
+        if (keys === 'b,g,r') return { '$t': 'C3', r: v.r, g: v.g, b: v.b };
         if (keys === 'offset,scale') return { '$t': 'UDim', s: v.scale, o: v.offset };
         return v;
     }
@@ -1169,6 +1189,7 @@ Vector3.zero, Vector3.one = v3(0, 0, 0), v3(1, 1, 1)
 Vector3.xAxis, Vector3.yAxis, Vector3.zAxis = v3(1, 0, 0), v3(0, 1, 0), v3(0, 0, 1)
 
 local C3mt = {__type = 'Color3'}
+C3mt.__index = function(c, k) if k == 'r' then return c.R elseif k == 'g' then return c.G elseif k == 'b' then return c.B end return C3mt[k] end
 local function c3(r, g, b) return setmetatable({R = r, G = g, B = b}, C3mt) end
 C3mt.__enc = function(c) return '{"r":' .. num(c.R) .. ',"g":' .. num(c.G) .. ',"b":' .. num(c.B) .. '}' end
 C3mt.__eq = function(a, b) return a.R == b.R and a.G == b.G and a.B == b.B end
@@ -1409,6 +1430,7 @@ function revive(o, shape)
     if t == 'UDim2' then return UDim2.new(o.xs, o.xo, o.ys, o.yo)
     elseif t == 'UDim' then return UDim.new(o.s, o.o)
     elseif t == 'V2' then return v2(o.x, o.y)
+    elseif t == 'C3' then return c3(o.r, o.g, o.b)
     elseif t == 'Enum' then return Enum[o.e][o.n] end
     return o
   end
