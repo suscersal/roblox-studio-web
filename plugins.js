@@ -1188,7 +1188,23 @@ Vector3 = {new = function(x, y, z) return v3(x or 0, y or 0, z or 0) end}
 Vector3.zero, Vector3.one = v3(0, 0, 0), v3(1, 1, 1)
 Vector3.xAxis, Vector3.yAxis, Vector3.zAxis = v3(1, 0, 0), v3(0, 1, 0), v3(0, 0, 1)
 
+-- The interpreter rejects the '#' flag (it throws just "1"), e.g. "%#.3f". For f/e it changes nothing once a precision is given.
+do
+  local format = string.format
+  string.format = function(f, ...)
+    if type(f) == 'string' then f = f:gsub('%%([-+ 0]*)#(%d*%.%d+[fFeE])', '%%%1%2') end
+    return format(f, ...)
+  end
+end
 local C3mt = {__type = 'Color3'}
+function C3mt.ToHSV(c)
+  local hi, lo = math.max(c.R, c.G, c.B), math.min(c.R, c.G, c.B)
+  local d, h = hi - lo, 0
+  if d > 0 then
+    if hi == c.R then h = ((c.G - c.B) / d) % 6 elseif hi == c.G then h = (c.B - c.R) / d + 2 else h = (c.R - c.G) / d + 4 end
+  end
+  return h / 6, hi > 0 and d / hi or 0, hi
+end
 C3mt.__index = function(c, k) if k == 'r' then return c.R elseif k == 'g' then return c.G elseif k == 'b' then return c.B end return C3mt[k] end
 local function c3(r, g, b) return setmetatable({R = r, G = g, B = b}, C3mt) end
 C3mt.__enc = function(c) return '{"r":' .. num(c.R) .. ',"g":' .. num(c.G) .. ',"b":' .. num(c.B) .. '}' end
@@ -1196,7 +1212,7 @@ C3mt.__eq = function(a, b) return a.R == b.R and a.G == b.G and a.B == b.B end
 C3mt.__tostring = function(c) return c.R .. ', ' .. c.G .. ', ' .. c.B end
 Color3 = {
   new = function(r, g, b) return c3(r or 0, g or 0, b or 0) end,
-  fromRGB = function(r, g, b) return c3((r or 0) / 255, (g or 0) / 255, (b or 0) / 255) end,
+  fromRGB = function(r, g, b) return c3((tonumber(r) or 0) / 255, (tonumber(g) or 0) / 255, (tonumber(b) or 0) / 255) end,    -- Roblox accepts numeric strings
   fromHex = function(h) h = h:gsub('#', '') return c3(tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255) end,
   fromHSV = function(h, s, v)
     local i = math.floor(h * 6) local f = h * 6 - i
@@ -1226,7 +1242,7 @@ local function mulm(a, b)
 end
 CFmt.__index = function(t, k)
   local m = rawget(t, 'm')
-  if k == 'Position' then return v3(t.X, t.Y, t.Z)
+  if k == 'Position' or k == 'p' then return v3(t.X, t.Y, t.Z)
   elseif k == 'x' then return t.X elseif k == 'y' then return t.Y elseif k == 'z' then return t.Z
   elseif k == 'RightVector' then return v3(m[1], m[4], m[7])
   elseif k == 'UpVector' then return v3(m[2], m[5], m[8])
@@ -1276,6 +1292,11 @@ function CFm.ToOrientation(c)      -- YXZ order, the inverse of CFrame.fromOrien
   return math.asin(math.max(-1, math.min(1, -m[6]))), math.atan(m[3], m[9]), math.atan(m[4], m[5])
 end
 CFm.ToEulerAnglesYXZ = CFm.ToOrientation
+function CFm.ToEulerAngles(c, order)
+  if order ~= nil and tostring(order):find('YXZ') then return CFm.ToOrientation(c) end
+  return CFm.ToEulerAnglesXYZ(c)
+end
+CFm.components = CFm.GetComponents
 function CFm.ToAxisAngle(c)
   local m = c.m
   local an = math.acos(math.max(-1, math.min(1, (m[1] + m[5] + m[9] - 1) / 2)))
@@ -1450,6 +1471,21 @@ local function call(op, args)
   return r.r
 end
 local function logmsg(level, msg) call('log', {l = level, m = tostring(msg)}) end
+
+function CFrame.fromEulerAngles(x, y, z, order)
+  if order ~= nil and tostring(order):find('YXZ') then return CFrame.fromOrientation(x, y, z) end
+  return CFrame.Angles(x, y, z)
+end
+function CFrame.fromAxisAngle(axis, angle)
+  local u = axis.Unit
+  local x, y, z, c, s = u.X, u.Y, u.Z, math.cos(angle), math.sin(angle)
+  local t = 1 - c
+  return CFrame.new(0, 0, 0, t*x*x + c, t*x*y - s*z, t*x*z + s*y, t*x*y + s*z, t*y*y + c, t*y*z - s*x, t*x*z - s*y, t*y*z + s*x, t*z*z + c)
+end
+function CFrame.fromMatrix(p, vx, vy, vz)
+  vz = vz or vx:Cross(vy).Unit
+  return CFrame.new(p.X, p.Y, p.Z, vx.X, vy.X, vz.X, vx.Y, vy.Y, vz.Y, vx.Z, vy.Z, vz.Z)
+end
 
 -- ---------- threads and signals ----------
 local sleepers, cancelled, nextSleep = {}, setmetatable({}, {__mode = 'k'}), 0
