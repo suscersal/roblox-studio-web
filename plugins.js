@@ -259,6 +259,8 @@
     }
     function enumNumber(v) {
         if (v && v['$t'] === 'Enum') {
+            // the camera type only matters to the running game: accept it and keep the number
+            if (!v.k && v.e === 'CameraType') return ['Fixed', 'Attach', 'Watch', 'Track', 'Follow', 'Custom', 'Scriptable', 'Orbital'].indexOf(v.n);
             if (!v.k) throw new Error('Enum.' + v.e + ' cannot be assigned to a property of the place here');
             return v.v;
         }
@@ -769,7 +771,14 @@
         }
         if (o.cls === 'TextLabel' || o.cls === 'TextButton' || o.cls === 'TextBox') {
             st.color = rgb(gv(o, 'TextColor3'));
-            st.fontSize = (gv(o, 'TextSize') || 14) + 'px';
+            // Roblox TextSize is about the height of a line, a CSS font-size gives taller lines: shrink to match
+            let size = (gv(o, 'TextSize') || 14) * 0.85;
+            if (gv(o, 'TextScaled') === true && el.clientHeight) {
+                const chars = Math.max(1, String(gv(o, 'Text')).length);
+                size = Math.max(6, Math.min(el.clientHeight * 0.85, el.clientWidth / (chars * 0.55)));
+            }
+            st.fontSize = size + 'px';
+            st.lineHeight = '1.1';
             const fnt = String(enName(gv(o, 'Font')) || '');
             st.fontWeight = /Bold|Black|Heavy/.test(fnt) ? '700' : '';
             st.fontStyle = /Italic/.test(fnt) ? 'italic' : '';

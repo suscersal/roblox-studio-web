@@ -2038,6 +2038,9 @@ body:has(#start-screen.show) #m-nav { display: none !important; }
    It now has its own place on the right, and the buttons to its left scroll sideways when they do not fit. */
 @media (orientation: landscape) and (max-height: 520px) {
     body.m-ui #m-nav { left: auto; right: calc(8px + env(safe-area-inset-right, 0px)); transform: none; width: 176px; }
-    body.m-ui:not(.m-menu-open) #toolbar-top { padding-right: calc(192px + env(safe-area-inset-right, 0px)); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-    body.m-ui:not(.m-menu-open) #toolbar-top > #play-btn { position: sticky; right: 0; z-index: 1; min-width: 84px; }
+    body.m-ui:not(.m-menu-open) #toolbar-top { padding-right: calc(288px + env(safe-area-inset-right, 0px)); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+    body.m-ui #toolbar-top::-webkit-scrollbar { display: none; }
+    /* Play has its own fixed place too: as a sticky item it covered the buttons scrolling under it */
+    body.m-ui:not(.m-menu-open) #toolbar-top > #play-btn { position: fixed; right: calc(192px + env(safe-area-inset-right, 0px)); top: calc(env(safe-area-inset-top, 0px) + 3px); height: 34px; width: 84px; min-width: 0; }
+    body.m-ui:not(.m-menu-open) #toolbar-top { clip-path: none; }
 }
