@@ -402,6 +402,8 @@
         }
         // an object of the place
         if (isV(parent)) throw new Error('An object of the place cannot be put into a plugin window');
+        // plugins park their empty helper containers with Parent = nil and put them back later: leave such a one where it is
+        if ((parent === null || parent === undefined) && ['Model', 'Folder'].includes(clsOf(ref)) && !(kidsOf(ref) || []).length) return aliases;
         if (parent === null || parent === undefined) throw new Error('Moving an object out of the place (Parent = nil) is not supported; use :Destroy()');
         const r = sj('POST', '/api/reparent', { refs: [ref], parent: parent });
         if (!r || !r.ok) throw new Error((r && r.error) || 'Could not change the parent');
@@ -1265,7 +1267,7 @@ CFmt.__index = function(t, k)
   elseif k == 'x' then return t.X elseif k == 'y' then return t.Y elseif k == 'z' then return t.Z
   elseif k == 'RightVector' then return v3(m[1], m[4], m[7])
   elseif k == 'UpVector' then return v3(m[2], m[5], m[8])
-  elseif k == 'LookVector' then return v3(-m[3], -m[6], -m[9]) end
+  elseif k == 'LookVector' or k == 'lookVector' then return v3(-m[3], -m[6], -m[9]) end
   return CFm[k]
 end
 CFmt.__mul = function(a, b)
@@ -1619,6 +1621,8 @@ local KF_METHODS = {AddPose = {Keyframe = true}, RemovePose = {Keyframe = true},
   AddKeyframe = {KeyframeSequence = true}, RemoveKeyframe = {KeyframeSequence = true}, AddMarker = {Keyframe = true}, RemoveMarker = {Keyframe = true}}
 IMT.__index = function(self, k)
   local ref = rawget(self, '__ref')
+  -- game.Selection must be the same service as game:GetService('Selection') (it has the events), not a tree node
+  if k == 'Selection' and call('get', {ref = ref, p = 'ClassName'}).v == 'DataModel' then return IM.GetService(self, k) end
   local m = IM[k]
   if m then
     -- AddPose and friends exist only on keyframe classes; elsewhere the name may be a child (e.g. a GUI called AddPose)
@@ -1755,8 +1759,29 @@ local function getService(self, name, strict)
   if strict then error(tostring(name) .. ' is not available as a service here', 3) end
 end
 function IM.GetService(self, name) return getService(self, name, true) end
-function IM.GetNameFromUserIdAsync(self, userId) return 'Player' .. tostring(userId) end   -- no Roblox servers here
-function IM.GetUserIdFromNameAsync() error('GetUserIdFromNameAsync is not supported here (needs Roblox servers)', 2) end
+local function rbxuser(q)
+  local d = call('rbxuser', q).v
+  if not (d and d.ok) then error('Roblox: ' .. tostring(d and (d.message or d.error) or 'no answer'), 3) end
+  return d
+end
+function IM.GetNameFromUserIdAsync(self, userId) return rbxuser({id = tostring(userId)}).name end
+function IM.GetUserIdFromNameAsync(self, name) return rbxuser({name = tostring(name)}).id end
+function IM.CaptureFocus() end
+function IM.IsFocused() return false end
+function IM.Emit() end
+function IM.BreakJoints() end
+function IM.ChangeState() end
+function IM.TakeDamage() end
+function IM.PlayEmote() return false end
+function IM.EquipTool() end
+function IM.UnequipTools() end
+function IM.MoveTo(self, pos) local cf = self:GetPivot() self:PivotTo(cf + (pos - cf.Position)) end
+function IM.SetPrimaryPartCFrame(self, cf) self:PivotTo(cf) end
+local function noRig() error('Building a character from a Roblox account is not supported here yet', 2) end
+IM.CreateHumanoidModelFromUserId, IM.CreateHumanoidModelFromDescription = noRig, noRig
+IM.GetHumanoidDescriptionFromUserId, IM.GetHumanoidDescriptionFromOutfitId, IM.GetCharacterAppearanceAsync = noRig, noRig, noRig
+math.pow = math.pow or function(a, b) return a ^ b end
+math.lerp = math.lerp or function(a, b, t) return a + (b - a) * t end
 function IM.GetUserThumbnailAsync(self, userId) return 'rbxthumb://type=AvatarHeadShot&id=' .. tostring(userId) .. '&w=100&h=100', true end
 function IM.FindService(self, name) return getService(self, name, false) end
 Instance = {new = function(cls, parent)
@@ -2391,6 +2416,8 @@ end
     function bridgeOp(P, op, a) {
         switch (op) {
             case 'log': logOut(a.l, a.m, P); return;
+            case 'rbxuser':
+                return { v: sj('GET', a.id ? '/api/roblox/username?id=' + encodeURIComponent(a.id) : '/api/roblox/userid?username=' + encodeURIComponent(a.name)) };
             case 'sleep': {
                 const h = setTimeout(() => { P.timers.delete(h); callLua(P, '__wake', a.id); }, Math.max(0, a.t) * 1000);
                 P.timers.add(h); return;

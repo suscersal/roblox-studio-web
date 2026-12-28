@@ -527,6 +527,16 @@ def _rbx_post_json(url, data):
         raise RuntimeError(str(e))
 
 
+@flask_app.route('/api/roblox/username', methods=['GET'])
+def api_roblox_username():
+    """Nickname by user ID (for plugins: Players:GetNameFromUserIdAsync)."""
+    try:
+        d = _rbx_get_json('https://users.roblox.com/v1/users/%d' % int(request.args.get('id', '')))
+        return jsonify({'ok': True, 'name': d['name']})
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 502
+
+
 @flask_app.route('/api/roblox/userid', methods=['GET'])
 def api_roblox_userid():
     """Get a User ID by nickname via the official Roblox API.
