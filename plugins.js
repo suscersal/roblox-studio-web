@@ -320,7 +320,13 @@
         const o = VS.get(vref);
         const ref = sceneAdd(o.cls, o.name, sceneParent);
         if (o.debugId !== undefined) sceneDebugIds.set(ref, o.debugId);
-        for (const k in o.props) writeScene(ref, k, o.props[k]);
+        // references (Part0, Part1, PrimaryPart) may point at objects that are not in the place yet: written at the end
+        const later = aliases.later || (aliases.later = []);
+        for (const k in o.props) {
+            const v = o.props[k];
+            if (v && typeof v === 'object' && v['$ref'] !== undefined) later.push([ref, k, v['$ref']]);
+            else writeScene(ref, k, v);
+        }
         VS.delete(vref);
         aliases.push([vref, ref]);
         for (const c of o.kids) { VS.get(c).parent = undefined; materialize(c, ref, aliases); }
@@ -397,6 +403,11 @@
             }
             if (VS.get(ref).P && isA(VS.get(ref).cls, 'GuiBase2d')) throw new Error('A GUI object cannot be put into the place');
             materialize(ref, parent, aliases);       // parent is a ref of the place (or -1 = game)
+            const moved = new Map(aliases);
+            for (const [obj, key, target] of aliases.later || []) {
+                const to = moved.has(target) ? moved.get(target) : target;
+                if (!isV(to)) writeScene(obj, key, to);
+            }
             markDirty();
             return aliases;
         }
@@ -1777,9 +1788,52 @@ function IM.EquipTool() end
 function IM.UnequipTools() end
 function IM.MoveTo(self, pos) local cf = self:GetPivot() self:PivotTo(cf + (pos - cf.Position)) end
 function IM.SetPrimaryPartCFrame(self, cf) self:PivotTo(cf) end
-local function noRig() error('Building a character from a Roblox account is not supported here yet', 2) end
-IM.CreateHumanoidModelFromUserId, IM.CreateHumanoidModelFromDescription = noRig, noRig
-IM.GetHumanoidDescriptionFromUserId, IM.GetHumanoidDescriptionFromOutfitId, IM.GetCharacterAppearanceAsync = noRig, noRig, noRig
+-- A character from an account: a standard R6 rig with Motor6D joints in the user's body colours (no clothes or accessories)
+function IM.GetHumanoidDescriptionFromUserId(self, userId) return {UserId = userId} end
+local function buildR6(userId)
+  local d = call('rbxcolors', {id = tostring(userId)}).v
+  if not (d and d.ok) then error('Roblox: ' .. tostring(d and d.error or 'no answer'), 3) end
+  local model = Instance.new('Model')
+  model.Name = 'Player' .. tostring(userId)
+  local base, parts = Vector3.new(0, 3, 0), {}
+  local function part(name, size, offset, color)
+    local p = Instance.new('Part')
+    p.Name, p.Size, p.Anchored = name, size, name == 'HumanoidRootPart'
+    p.CFrame = CFrame.new(base + offset)
+    if color then p.Color = Color3.fromHex(d.colors[color]) else p.Transparency = 1 end
+    p.Parent, parts[name] = model, p
+  end
+  part('HumanoidRootPart', Vector3.new(2, 2, 1), Vector3.new(0, 0, 0))
+  part('Torso', Vector3.new(2, 2, 1), Vector3.new(0, 0, 0), 'torsoColor3')
+  part('Head', Vector3.new(2, 1, 1), Vector3.new(0, 1.5, 0), 'headColor3')
+  part('Right Arm', Vector3.new(1, 2, 1), Vector3.new(1.5, 0, 0), 'rightArmColor3')
+  part('Left Arm', Vector3.new(1, 2, 1), Vector3.new(-1.5, 0, 0), 'leftArmColor3')
+  part('Right Leg', Vector3.new(1, 2, 1), Vector3.new(0.5, -2, 0), 'rightLegColor3')
+  part('Left Leg', Vector3.new(1, 2, 1), Vector3.new(-0.5, -2, 0), 'leftLegColor3')
+  local UP = {-1, 0, 0, 0, 0, 1, 0, 1, 0}
+  local R = {0, 0, 1, 0, 1, 0, -1, 0, 0}
+  local L = {0, 0, -1, 0, 1, 0, 1, 0, 0}
+  local function joint(name, a, b, x0, y0, x1, y1, m)
+    local j = Instance.new('Motor6D')
+    j.Name, j.Part0, j.Part1 = name, parts[a], parts[b]
+    j.C0 = CFrame.new(x0, y0, 0, table.unpack(m))
+    j.C1 = CFrame.new(x1, y1, 0, table.unpack(m))
+    j.Parent = parts[a]
+  end
+  joint('RootJoint', 'HumanoidRootPart', 'Torso', 0, 0, 0, 0, UP)
+  joint('Neck', 'Torso', 'Head', 0, 1, 0, -0.5, UP)
+  joint('Right Shoulder', 'Torso', 'Right Arm', 1, 0.5, -0.5, 0.5, R)
+  joint('Left Shoulder', 'Torso', 'Left Arm', -1, 0.5, 0.5, 0.5, L)
+  joint('Right Hip', 'Torso', 'Right Leg', 1, -1, 0.5, 1, R)
+  joint('Left Hip', 'Torso', 'Left Leg', -1, -1, -0.5, 1, L)
+  Instance.new('Humanoid').Parent = model
+  model.PrimaryPart = parts.HumanoidRootPart
+  return model
+end
+function IM.CreateHumanoidModelFromUserId(self, userId) return buildR6(userId) end
+function IM.CreateHumanoidModelFromDescription(self, desc) return buildR6(desc.UserId) end
+local function noRig() error('Outfits and character appearance are not supported here yet', 2) end
+IM.GetHumanoidDescriptionFromOutfitId, IM.GetCharacterAppearanceAsync = noRig, noRig
 math.pow = math.pow or function(a, b) return a ^ b end
 math.lerp = math.lerp or function(a, b, t) return a + (b - a) * t end
 function IM.GetUserThumbnailAsync(self, userId) return 'rbxthumb://type=AvatarHeadShot&id=' .. tostring(userId) .. '&w=100&h=100', true end
@@ -2416,6 +2470,8 @@ end
     function bridgeOp(P, op, a) {
         switch (op) {
             case 'log': logOut(a.l, a.m, P); return;
+            case 'rbxcolors':
+                return { v: sj('GET', '/api/roblox/bodycolors?id=' + encodeURIComponent(a.id)) };
             case 'rbxuser':
                 return { v: sj('GET', a.id ? '/api/roblox/username?id=' + encodeURIComponent(a.id) : '/api/roblox/userid?username=' + encodeURIComponent(a.name)) };
             case 'sleep': {

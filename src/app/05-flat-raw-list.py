@@ -527,6 +527,16 @@ def _rbx_post_json(url, data):
         raise RuntimeError(str(e))
 
 
+@flask_app.route('/api/roblox/bodycolors', methods=['GET'])
+def api_roblox_bodycolors():
+    """Body colours of a user's avatar, for building a character rig in plugins."""
+    try:
+        d = _rbx_get_json('https://avatar.roblox.com/v2/avatar/users/%d/avatar' % int(request.args.get('id', '')))
+        return jsonify({'ok': True, 'colors': d['bodyColor3s']})
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 502
+
+
 @flask_app.route('/api/roblox/username', methods=['GET'])
 def api_roblox_username():
     """Nickname by user ID (for plugins: Players:GetNameFromUserIdAsync)."""
