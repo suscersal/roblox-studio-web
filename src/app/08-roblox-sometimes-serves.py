@@ -2797,6 +2797,309 @@ def _rbx_ai_agent_followup(d):
     return _ai_ndjson_response(_rbx_ai_agent_stream(ws, st, body))
 
 
+# ---------- studio_http_get: SSRF-safe HTTP GET for the assistant ----------
+_ASSIST_HTTP_MAX_BYTES = 2000000
+_ASSIST_HTTP_MAX_URL = 2048
+_ASSIST_HTTP_TIMEOUT = 15
+
+
+def _assist_http_ip_public(addr):
+    """True only for globally routable unicast addresses."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(str(addr).split('%', 1)[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif ip.sixtofour is not None:
+            ip = ip.sixtofour
+        elif ip.teredo is not None:
+            return False
+        elif ip.is_site_local:
+            return False
+    if not ip.is_global:
+        return False
+    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
+                or ip.is_reserved or ip.is_unspecified)
+
+
+def _assist_http_validate_url(url):
+    """Validate scheme, credentials and every resolved address; returns (url, host, port)."""
+    import socket
+    if not isinstance(url, str):
+        raise ValueError(_alang('URL должен быть строкой', 'URL must be a string'))
+    url = url.strip()
+    if not url or len(url) > _ASSIST_HTTP_MAX_URL:
+        raise ValueError(_alang('Некорректный или слишком длинный URL', 'Invalid or too long URL'))
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        raise ValueError(_alang('Недопустимые символы в URL', 'Invalid characters in URL'))
+    try:
+        pu = _urlparse.urlsplit(url)
+    except ValueError as e:
+        raise ValueError(_alang('Некорректный URL: %s', 'Invalid URL: %s') % str(e)[:120])
+    scheme = (pu.scheme or '').lower()
+    if scheme not in ('http', 'https'):
+        raise ValueError(_alang('Разрешены только http и https', 'Only http and https are allowed'))
+    if pu.username is not None or pu.password is not None:
+        raise ValueError(_alang('URL с логином/паролем запрещён', 'URLs with credentials are not allowed'))
+    host = pu.hostname
+    if not host:
+        raise ValueError(_alang('В URL нет хоста', 'URL has no host'))
+    host_l = host.rstrip('.').lower()
+    if host_l in ('localhost',) or host_l.endswith('.localhost') or host_l.endswith('.local'):
+        raise ValueError(_alang('Доступ к локальным адресам запрещён', 'Access to local addresses is denied'))
+    try:
+        port = pu.port
+    except ValueError:
+        raise ValueError(_alang('Некорректный порт', 'Invalid port'))
+    if port is None:
+        port = 443 if scheme == 'https' else 80
+    if not (1 <= port <= 65535):
+        raise ValueError(_alang('Некорректный порт', 'Invalid port'))
+    # A literal IP bypasses getaddrinfo; validate it as well.
+    try:
+        import ipaddress
+        literal = ipaddress.ip_address(host_l)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if not _assist_http_ip_public(literal):
+            raise ValueError(_alang('Доступ к локальным и служебным адресам запрещён',
+                                    'Access to local and special-purpose addresses is denied'))
+        return url, host, port
+    try:
+        infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    except Exception as e:
+        raise ValueError(_alang('Не удалось разрешить хост %s: %s', 'Could not resolve host %s: %s')
+                         % (host, str(e)[:160]))
+    if not infos:
+        raise ValueError(_alang('Хост не найден: %s', 'Host not found: %s') % host)
+    for info in infos:
+        sockaddr = info[4]
+        addr = sockaddr[0] if isinstance(sockaddr, tuple) and sockaddr else ''
+        if not _assist_http_ip_public(addr):
+            raise ValueError(_alang('Доступ к локальным и служебным адресам запрещён',
+                                    'Access to local and special-purpose addresses is denied'))
+    return url, host, port
+
+
+def _assist_html_to_text(raw):
+    """Extract readable text from HTML without third-party dependencies."""
+    from html.parser import HTMLParser
+    BLOCK = {'p', 'div', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav',
+             'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'table', 'tr',
+             'blockquote', 'pre', 'form', 'fieldset', 'figure', 'figcaption', 'dl', 'dt', 'dd',
+             'address', 'details', 'summary', 'hr'}
+    SKIP = {'script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'object', 'embed'}
+
+    class _Extract(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.out = []
+            self.skip = 0
+            self.title = []
+            self.in_title = False
+
+        def handle_starttag(self, tag, attrs):
+            tag = tag.lower()
+            if tag in SKIP:
+                self.skip += 1
+                return
+            if tag in ('br',):
+                self.out.append('\n')
+            elif tag == 'li':
+                self.out.append('\n- ')
+            elif tag == 'td' or tag == 'th':
+                self.out.append(' ')
+            elif tag in BLOCK:
+                self.out.append('\n')
+            if tag == 'title':
+                self.in_title = True
+
+        def handle_startendtag(self, tag, attrs):
+            tag = tag.lower()
+            if tag in ('br', 'hr'):
+                self.out.append('\n')
+            elif tag in BLOCK:
+                self.out.append('\n')
+
+        def handle_endtag(self, tag):
+            tag = tag.lower()
+            if tag in SKIP:
+                if self.skip:
+                    self.skip -= 1
+                return
+            if tag == 'title':
+                self.in_title = False
+            elif tag in BLOCK:
+                self.out.append('\n')
+
+        def handle_data(self, data):
+            if self.skip:
+                return
+            if self.in_title:
+                self.title.append(data.strip())
+                return
+            self.out.append(data)
+
+    p = _Extract()
+    try:
+        p.feed(raw)
+        p.close()
+    except Exception:
+        return raw[:200000]
+    text = ''.join(p.out)
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    text = _re.sub(r'[ \t\f\v]+', ' ', text)
+    lines = [ln.strip() for ln in text.split('\n')]
+    cleaned = []
+    blank = 0
+    for ln in lines:
+        if ln:
+            cleaned.append(ln)
+            blank = 0
+        elif blank < 2:
+            cleaned.append('')
+            blank += 1
+    body = '\n'.join(cleaned).strip()
+    title = ' '.join(t for t in p.title if t).strip()
+    if title and not body.startswith(title):
+        body = title + ('\n\n' + body if body else '')
+    return body
+
+
+def _assist_http_extract_query(text, query, context_lines, max_matches=40):
+    if not query:
+        return text, 0
+    lines = text.splitlines()
+    q = query.casefold()
+    ctx = max(0, min(20, int(context_lines if context_lines is not None else 2)))
+    hits = [i for i, ln in enumerate(lines) if q in ln.casefold()]
+    if not hits:
+        return '', 0
+    sections = []
+    for i in hits[:max_matches]:
+        lo = max(0, i - ctx)
+        hi = min(len(lines), i + ctx + 1)
+        block = []
+        for n in range(lo, hi):
+            mark = '>' if n == i else ' '
+            block.append('%s%5d: %s' % (mark, n + 1, lines[n]))
+        sections.append('\n'.join(block))
+    out = ('\n\n---\n\n').join(sections)
+    if len(hits) > max_matches:
+        out += _alang('\n\n[Показаны первые %d совпадений из %d]',
+                      '\n\n[Showing the first %d of %d matches]') % (max_matches, len(hits))
+    return out, len(hits)
+
+
+@flask_app.route('/api/assistant/http_get', methods=['POST'])
+def assistant_http_get():
+    deny = _assistant_guard()
+    if deny:
+        return deny
+    import socket
+    d = request.get_json(silent=True) or {}
+    url = d.get('url')
+    query = d.get('query')
+    if query is not None and not isinstance(query, str):
+        query = str(query)
+    query = (query or '').strip()[:300]
+    try:
+        context_lines = int(d.get('context_lines', 2))
+    except (TypeError, ValueError):
+        context_lines = 2
+    context_lines = max(0, min(20, context_lines))
+    return_full = bool(d.get('return_full'))
+    try:
+        url, _host, _port = _assist_http_validate_url(url)
+    except ValueError as e:
+        return jsonify({'ok': False, 'error': str(e)}), 400
+
+    class _SafeRedirect(_req.HTTPRedirectHandler):
+        max_repeats = 4
+        max_redirections = 5
+
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            target = _urlparse.urljoin(req.full_url, newurl or '')
+            _assist_http_validate_url(target)
+            return super().redirect_request(req, fp, code, msg, headers, target)
+
+    opener = _req.build_opener(_req.ProxyHandler({}), _SafeRedirect())
+    headers = {
+        'User-Agent': 'roblox-studio-web/1.0 (assistant http_get)',
+        'Accept': 'text/html,application/xhtml+xml,text/plain;q=0.9,application/json;q=0.8,*/*;q=0.5',
+        'Accept-Encoding': 'identity',
+    }
+    req = _req.Request(url, headers=headers, method='GET')
+    try:
+        with opener.open(req, timeout=_ASSIST_HTTP_TIMEOUT) as resp:
+            status = getattr(resp, 'status', None) or resp.getcode()
+            final_url = resp.geturl()
+            ctype = resp.headers.get('Content-Type', '') or ''
+            raw = resp.read(_ASSIST_HTTP_MAX_BYTES + 1)
+            truncated = len(raw) > _ASSIST_HTTP_MAX_BYTES
+            if truncated:
+                raw = raw[:_ASSIST_HTTP_MAX_BYTES]
+    except _urlerr.HTTPError as e:
+        try:
+            detail = e.read(500).decode('utf-8', 'replace').strip().replace('\n', ' ')
+        except Exception:
+            detail = ''
+        return jsonify({'ok': False, 'error': _alang('HTTP %d: %s', 'HTTP %d: %s')
+                        % (e.code, (detail or e.reason or '')[:300])}), 502
+    except ValueError as e:
+        return jsonify({'ok': False, 'error': str(e)[:300]}), 400
+    except Exception as e:
+        if isinstance(e, (socket.timeout, TimeoutError)):
+            msg = _alang('Превышено время ожидания (%d с)', 'Request timed out (%d s)') % _ASSIST_HTTP_TIMEOUT
+        else:
+            msg = str(e)[:300]
+        return jsonify({'ok': False, 'error': msg}), 502
+
+    charset = None
+    m = _re.search(r'charset\s*=\s*["\']?([A-Za-z0-9._-]+)', ctype, _re.I)
+    if m:
+        charset = m.group(1)
+    try:
+        raw_text = raw.decode(charset or 'utf-8', 'replace')
+    except LookupError:
+        raw_text = raw.decode('utf-8', 'replace')
+    lower_ct = ctype.lower()
+    is_html = ('html' in lower_ct or 'xml' in lower_ct and 'xhtml' in lower_ct
+               or (not lower_ct and _re.match(r'\s*<(!doctype|html)', raw_text[:200], _re.I)))
+    if is_html and not ('json' in lower_ct):
+        text = _assist_html_to_text(raw_text)
+    else:
+        text = raw_text
+    full_text = text
+    matches = None
+    if query:
+        text, matches = _assist_http_extract_query(text, query, context_lines)
+        if matches == 0:
+            text = _alang('Совпадений для «%s» не найдено.', 'No matches for "%s".') % query
+    elif not return_full and len(text) > 12000:
+        text = text[:12000]
+        truncated = True
+    # Guard against pathological payloads reaching the model.
+    if len(text) > 50000:
+        text = text[:50000]
+        truncated = True
+    return jsonify({
+        'ok': True,
+        'url': url,
+        'final_url': final_url,
+        'status': status,
+        'content_type': ctype.split(';', 1)[0].strip(),
+        'charset': charset or '',
+        'truncated': truncated,
+        'matches': matches,
+        'text': text,
+    })
+
+
 @flask_app.route('/assistant.js')
 def assistant_js():
     return _no_cache(Response(ASSISTANT_JS, mimetype='application/javascript'))

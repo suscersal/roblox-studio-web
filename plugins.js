@@ -202,6 +202,11 @@
     // ---------- reading / writing properties of the place's objects ----------
     const DEFAULTS = { Transparency: 0, Reflectance: 0, Anchored: false, CanCollide: true, CanQuery: true, CanTouch: true, Massless: false, Locked: false, Archivable: true, Enabled: true, Material: 256, CastShadow: true };
     const SKIP_CLONE = new Set(['AttributesSerialize', 'Tags', 'Name']);
+    // Plugin GUI lives over the 3D view: positions given to Lua start at its corner, the same origin as Position
+    function guiPoint(x, y) {
+        const v = document.getElementById('viewport'), o = v ? v.getBoundingClientRect() : { left: 0, top: 0 };
+        return { x: x - o.left, y: y - o.top };
+    }
     function sceneProps(ref) {
         let p = PC.get(ref);
         if (p) return p;
@@ -230,7 +235,8 @@
             if (name === 'AbsoluteSize' || name === 'AbsolutePosition') {
                 renderNow();
                 const el = GEL.get(ref), r = el ? el.getBoundingClientRect() : { width: 0, height: 0, left: 0, top: 0 };
-                return name === 'AbsoluteSize' ? { '$t': 'V2', x: r.width, y: r.height } : { '$t': 'V2', x: r.left, y: r.top };
+                const at = guiPoint(r.left, r.top);
+                return name === 'AbsoluteSize' ? { '$t': 'V2', x: r.width, y: r.height } : { '$t': 'V2', x: at.x, y: at.y };
             }
             if (name === 'AbsoluteContentSize' && (o.cls === 'UIListLayout' || o.cls === 'UIGridLayout')) return contentSize(o);
             if (name in o.props) return o.props[name];
@@ -728,19 +734,20 @@
             if (o.cls === 'TextButton' || o.cls === 'ImageButton') {
                 el.style.cursor = 'pointer'; el.style.userSelect = 'none';
                 el.addEventListener('click', () => { fireEv(P, ref, 'Activated', []); fireEv(P, ref, 'MouseButton1Click', []); });
-                el.addEventListener('pointerdown', () => fireEv(P, ref, 'MouseButton1Down', []));
-                el.addEventListener('pointerup', () => fireEv(P, ref, 'MouseButton1Up', []));
+                el.addEventListener('pointerdown', (e) => { const at = guiPoint(e.clientX, e.clientY); fireEv(P, ref, 'MouseButton1Down', [at.x, at.y]); });
+                el.addEventListener('pointerup', (e) => { const at = guiPoint(e.clientX, e.clientY); fireEv(P, ref, 'MouseButton1Up', [at.x, at.y]); });
             }
             el.addEventListener('pointerenter', () => fireEv(P, ref, 'MouseEnter', []));
             el.addEventListener('pointerleave', () => fireEv(P, ref, 'MouseLeave', []));
-            el.addEventListener('pointermove', (e) => fireEv(P, ref, 'MouseMoved', [e.clientX, e.clientY]));
+            el.addEventListener('pointermove', (e) => { const at = guiPoint(e.clientX, e.clientY); fireEv(P, ref, 'MouseMoved', [at.x, at.y]); });
             el.addEventListener('wheel', (e) => fireEv(P, ref, e.deltaY < 0 ? 'MouseWheelForward' : 'MouseWheelBackward', [e.clientX, e.clientY]), { passive: true });
         }
-        const inp = (state, e) => ({ UserInputType: en('UserInputType', e.pointerType === 'touch' ? 'Touch' : 'MouseButton1'),
-            UserInputState: en('UserInputState', state), Position: { x: e.clientX, y: e.clientY, z: 0 } });
+        const inp = (state, e) => ({ UserInputType: en('UserInputType', 'MouseButton1'),
+            UserInputState: en('UserInputState', state), Position: { x: lastMouse.x, y: lastMouse.y, z: 0 } });
         el.addEventListener('pointerdown', (e) => fireEv(P, ref, 'InputBegan', [inp('Begin', e)]));
         el.addEventListener('pointerup', (e) => fireEv(P, ref, 'InputEnded', [inp('End', e)]));
         if (o.cls === 'TextButton' || o.cls === 'ImageButton' || o.cls === 'TextBox' || o.cls === 'ScrollingFrame') el.dataset.i = '1';
+        if (o.cls === 'TextButton' || o.cls === 'ImageButton') el.style.touchAction = 'none';
         el._gui = true;
         return el;
     }
@@ -2402,14 +2409,15 @@ end
         if (uisOn) return;
         uisOn = true;
         const ptr = (state) => (e) => {
-            lastMouse = { x: e.clientX, y: e.clientY };
-            const mouseType = state === 'Change' ? 'MouseMovement' : (e.pointerType === 'touch' ? 'Touch' : 'MouseButton1');
+            lastMouse = guiPoint(e.clientX, e.clientY);
+            const mouseType = state === 'Change' ? 'MouseMovement' : 'MouseButton1';
             if (state === 'Begin') KEYS.add('MouseButton1'); else if (state === 'End') KEYS.delete('MouseButton1');
             uisFire(state === 'Begin' ? 'InputBegan' : state === 'End' ? 'InputEnded' : 'InputChanged',
-                { UserInputType: en('UserInputType', mouseType), UserInputState: en('UserInputState', state), Position: { x: e.clientX, y: e.clientY, z: 0 } });
+                { UserInputType: en('UserInputType', mouseType), UserInputState: en('UserInputState', state), Position: { x: lastMouse.x, y: lastMouse.y, z: 0 } });
         };
         window.addEventListener('pointerdown', ptr('Begin'), true);
         window.addEventListener('pointerup', ptr('End'), true);
+        window.addEventListener('pointercancel', ptr('End'), true);
         window.addEventListener('pointermove', ptr('Change'), true);
         const key = (state) => (e) => {
             const n = keyName(e);
