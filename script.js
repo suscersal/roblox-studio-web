@@ -5370,7 +5370,7 @@
             }
 
             const shown = Object.keys(sceneObjs).length;
-            notify(t('notify_scene_loaded', { n: shown }) + (totalAvailable > shown ? t('notify_scene_of', { total: totalAvailable }) : ''));
+            if (!window.rswQuietReload) notify(t('notify_scene_loaded', { n: shown }) + (totalAvailable > shown ? t('notify_scene_of', { total: totalAvailable }) : ''));
             updateInventoryCount();
 
             // Update the selection if there was one

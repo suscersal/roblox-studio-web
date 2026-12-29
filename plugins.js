@@ -207,6 +207,7 @@
         const v = document.getElementById('viewport'), o = v ? v.getBoundingClientRect() : { left: 0, top: 0 };
         return { x: x - o.left, y: y - o.top };
     }
+    const HOVERED = new Map();   // elements a finger touched: still "under the mouse"
     function sceneProps(ref) {
         let p = PC.get(ref);
         if (p) return p;
@@ -307,7 +308,7 @@
         if (dirtyTimer) clearTimeout(dirtyTimer);
         dirtyTimer = setTimeout(async () => {
             dirtyTimer = null;
-            try { if (typeof isPlaying !== 'undefined' && isPlaying) return; await loadTree(); await reloadScene(); } catch (e) { console.warn('[plugins] refresh', e); }
+            try { if (typeof isPlaying !== 'undefined' && isPlaying) return; await loadTree(); window.rswQuietReload = true; try { await reloadScene(); } finally { window.rswQuietReload = false; } } catch (e) { console.warn('[plugins] refresh', e); }
         }, 120);
     }
     function sceneAdd(cls, name, parent) {
@@ -737,8 +738,15 @@
                 el.addEventListener('pointerdown', (e) => { const at = guiPoint(e.clientX, e.clientY); fireEv(P, ref, 'MouseButton1Down', [at.x, at.y]); });
                 el.addEventListener('pointerup', (e) => { const at = guiPoint(e.clientX, e.clientY); fireEv(P, ref, 'MouseButton1Up', [at.x, at.y]); });
             }
-            el.addEventListener('pointerenter', () => fireEv(P, ref, 'MouseEnter', []));
-            el.addEventListener('pointerleave', () => fireEv(P, ref, 'MouseLeave', []));
+            el.addEventListener('pointerenter', () => {
+                // leave what was hovered by touch and is not an ancestor of the new element
+                for (const [old, leave] of HOVERED) if (old !== el && !old.contains(el)) { HOVERED.delete(old); leave(); }
+                if (!HOVERED.delete(el)) fireEv(P, ref, 'MouseEnter', []);
+            });
+            el.addEventListener('pointerleave', (e) => {
+                const leave = () => fireEv(P, ref, 'MouseLeave', []);
+                if (e.pointerType === 'touch') HOVERED.set(el, leave); else leave();
+            });
             el.addEventListener('pointermove', (e) => { const at = guiPoint(e.clientX, e.clientY); fireEv(P, ref, 'MouseMoved', [at.x, at.y]); });
             el.addEventListener('wheel', (e) => fireEv(P, ref, e.deltaY < 0 ? 'MouseWheelForward' : 'MouseWheelBackward', [e.clientX, e.clientY]), { passive: true });
         }
@@ -780,7 +788,12 @@
         st.border = gv(o, 'BorderSizePixel') > 0 ? gv(o, 'BorderSizePixel') + 'px solid ' + rgb(gv(o, 'BorderColor3')) : 'none';
         st.display = gv(o, 'Visible') ? '' : 'none';
         st.overflow = o.cls === 'ScrollingFrame' ? 'auto' : (gv(o, 'ClipsDescendants') ? 'hidden' : '');
-        st.zIndex = String(gv(o, 'ZIndex') || 1);
+        const z = gv(o, 'ZIndex') || 1;
+        let gui = o;
+        for (let g = 0; gui && gui.cls !== 'ScreenGui' && g < 100; g++) gui = VS.get(gui.parent);
+        const behavior = gui && gui.props.ZIndexBehavior;
+        const global = behavior === 0 || (behavior && behavior.n === 'Global');
+        st.zIndex = global && z === 1 ? 'auto' : String(z);
         if (o.cls === 'ScrollingFrame') {
             const cs = gv(o, 'CanvasSize'), c = el._c;
             c.style.width = (cs.xs || cs.xo) ? calc(cs.xs, cs.xo) : '100%';
