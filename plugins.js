@@ -855,6 +855,15 @@
         if (!po) return;
         let layout = null, padding = null, corner = null, stroke = null;
         const gui = [];
+        // GUI objects inside a Folder are drawn as if they were in the folder's parent (menu backgrounds live like that)
+        const inFolders = (kids, depth) => {
+            for (const k of kids) {
+                const o = VS.get(k);
+                if (!o) continue;
+                if (o.cls === 'Folder' && depth < 8) inFolders(o.kids, depth + 1);
+                else if (GUI_OBJ.has(o.cls)) gui.push([k, o]);
+            }
+        };
         for (const k of po.kids) {
             const o = VS.get(k);
             if (!o) continue;
@@ -863,6 +872,7 @@
             else if (o.cls === 'UICorner') corner = o;
             else if (o.cls === 'UIStroke') stroke = o;
             else if (GUI_OBJ.has(o.cls)) gui.push([k, o]);
+            else if (o.cls === 'Folder') inFolders(o.kids, 0);
         }
         // the container's own layout (UIListLayout -> flex) and padding
         const cs = cont.style;
@@ -2395,8 +2405,18 @@ end
         const id = P.nextBtn++;
         const b = document.createElement('button');
         b.className = 'rsw-plg-btn m-keep';
-        b.textContent = a.text || a.id;
+        // the button's icon (rbxassetid://...), loaded through the same proxy as other plugin pictures
+        const picture = /(?:id=|rbxassetid:\/\/|^)(\d{3,})/.exec(String(a.icon || ''));
+        // a button without its own text is named by the first lines of its tooltip ("Easy / Weld / ----")
+        b.textContent = a.text || String(a.tip || '').split(/\n-{3,}/)[0].replace(/\s+/g, ' ').trim() || a.id;
         b.title = tb.name + ': ' + (a.tip || a.text || a.id);
+        if (picture) {
+            const img = document.createElement('img');
+            img.alt = ''; img.src = '/api/asset-proxy?id=' + picture[1];
+            img.style.cssText = 'width:20px;height:20px;object-fit:contain;margin-right:6px;vertical-align:middle;flex:none';
+            img.onerror = () => { img.remove(); console.warn('[plugins] icon not loaded: ' + picture[1]); };
+            b.prepend(img);
+        }
         b.onclick = () => callLua(P, '__btn_click', id);
         bar.insertBefore(b, end); P.els.push(b);
         P.buttons.set(id, b);
