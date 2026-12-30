@@ -381,6 +381,8 @@
         const keys = Object.keys(v).sort().join();
         if (keys === 'x,y' && v.x && typeof v.x === 'object') return { '$t': 'UDim2', xs: v.x.scale, xo: v.x.offset, ys: v.y.scale, yo: v.y.offset };
         if (keys === 'x,y') return { '$t': 'V2', x: v.x, y: v.y };
+        if (keys === 'matrix,position') return { '$t': 'CF', matrix: v.matrix, position: v.position };
+        if (keys === 'x,y,z') return { '$t': 'V3', x: v.x, y: v.y, z: v.z };
         if (keys === 'b,g,r') return { '$t': 'C3', r: v.r, g: v.g, b: v.b };
         if (keys === 'offset,scale') return { '$t': 'UDim', s: v.scale, o: v.offset };
         return v;
@@ -1321,7 +1323,7 @@ CFmt.__mul = function(a, b)
     return v3(am[1] * b.X + am[2] * b.Y + am[3] * b.Z + a.X, am[4] * b.X + am[5] * b.Y + am[6] * b.Z + a.Y,
       am[7] * b.X + am[8] * b.Y + am[9] * b.Z + a.Z)
   end
-  error('CFrame * expects a CFrame or Vector3', 2)
+  error('CFrame * expects a CFrame or Vector3, got ' .. (type(b) == 'table' and ('table ' .. tostring(b['$t'] or next(b))) or type(b)), 2)
 end
 CFmt.__add = function(a, v) return cf(a.X + v.X, a.Y + v.Y, a.Z + v.Z, a.m) end
 CFmt.__sub = function(a, v) return cf(a.X - v.X, a.Y - v.Y, a.Z - v.Z, a.m) end
@@ -1514,6 +1516,8 @@ function revive(o, shape)
     elseif t == 'UDim' then return UDim.new(o.s, o.o)
     elseif t == 'V2' then return v2(o.x, o.y)
     elseif t == 'C3' then return c3(o.r, o.g, o.b)
+    elseif t == 'CF' then return cffromjson(o)
+    elseif t == 'V3' then return v3(o.x, o.y, o.z)
     elseif t == 'Enum' then return Enum[o.e][o.n] end
     return o
   end
@@ -1805,7 +1809,7 @@ local function rbxuser(q)
   if not (d and d.ok) then error('Roblox: ' .. tostring(d and (d.message or d.error) or 'no answer'), 3) end
   return d
 end
-function IM.GetNameFromUserIdAsync(self, userId) return rbxuser({id = tostring(userId)}).name end
+function IM.GetNameFromUserIdAsync(self, userId) if (tonumber(userId) or 0) < 1 then return 'Player' end return rbxuser({id = tostring(userId)}).name end
 function IM.GetUserIdFromNameAsync(self, name) return rbxuser({name = tostring(name)}).id end
 function IM.CaptureFocus() end
 function IM.IsFocused() return false end
@@ -1821,7 +1825,11 @@ function IM.SetPrimaryPartCFrame(self, cf) self:PivotTo(cf) end
 -- A character from an account: a standard R6 rig with Motor6D joints in the user's body colours (no clothes or accessories)
 function IM.GetHumanoidDescriptionFromUserId(self, userId) return {UserId = userId} end
 local function buildR6(userId)
-  local d = call('rbxcolors', {id = tostring(userId)}).v
+  local d
+  if (tonumber(userId) or 0) < 1 then     -- no user chosen: the default grey character
+    local g = 'A3A2A5'
+    d = {ok = true, colors = {headColor3 = g, torsoColor3 = g, rightArmColor3 = g, leftArmColor3 = g, rightLegColor3 = g, leftLegColor3 = g}}
+  else d = call('rbxcolors', {id = tostring(userId)}).v end
   if not (d and d.ok) then error('Roblox: ' .. tostring(d and d.error or 'no answer'), 3) end
   local model = Instance.new('Model')
   model.Name = 'Player' .. tostring(userId)
