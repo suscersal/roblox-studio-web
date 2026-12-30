@@ -31,6 +31,7 @@
             act_play: '▶ Run the game{sec}', act_stop: '⏹ Stop the game', act_play_fail: 'The game did not start', act_nofn: 'Play/Stop is not available here', sec_u: 's',
             run_on: '▶ Game is running…', run_done: '■ Game stopped. Errors: {e}, warnings: {w}', run_clean: '■ Game stopped, no errors',
             btn_fix: '🛠 Ask AI to fix', btn_out: '📋 Send output to AI', autofix: 'Auto-fix errors (up to 2 tries)',
+            mcp: 'MCP tools (Roblox Assistant only)', mcp_ph: 'MCP servers (JSON)', mcp_ask: 'Run MCP tool {name}?\n{args}',
             ctx_output: 'Game output ({state}; E = error, W = warning, P = print):', st_running: 'running', st_stopped: 'stopped',
             fix_json: 'The rbx-actions block could not be read: {msg}\nResend the complete corrected block. Inside JSON strings newlines must be written as \\n and quotes as \\".',
             fix_run: 'The patch failed: {msg}\nDone before the error: {done}. Do not repeat what is done; send a corrected block for the rest.',
@@ -68,6 +69,7 @@
             act_play: '▶ Запустить игру{sec}', act_stop: '⏹ Остановить игру', act_play_fail: 'Игра не запустилась', act_nofn: 'Запуск/остановка здесь недоступны', sec_u: 'с',
             run_on: '▶ Игра запущена…', run_done: '■ Игра остановлена. Ошибок: {e}, предупреждений: {w}', run_clean: '■ Игра остановлена, ошибок нет',
             btn_fix: '🛠 Попросить ИИ исправить', btn_out: '📋 Отправить вывод ИИ', autofix: 'Авто-исправление ошибок (до 2 раз)',
+            mcp: 'MCP-инструменты (только Roblox Assistant)', mcp_ph: 'MCP-серверы (JSON)', mcp_ask: 'Запустить MCP-инструмент {name}?\n{args}',
             ctx_output: 'Вывод игры ({state}; E — ошибка, W — предупреждение, P — print):', st_running: 'идёт', st_stopped: 'остановлена',
             fix_json: 'Блок rbx-actions не удалось прочитать: {msg}\nПришли исправленный блок целиком. Внутри строк JSON переводы строк пиши как \\n, кавычки как \\".',
             fix_run: 'Патч не применился: {msg}\nДо ошибки выполнено: {done}. Не повторяй сделанное — пришли исправленный блок для остального.',
@@ -217,6 +219,7 @@
   <input id="ai-key" type="password" placeholder="${esc(T('key_ph'))}" autocomplete="off">
   <div class="row"><input id="ai-model" autocomplete="off" aria-label="${esc(T('model_aria'))}" placeholder="${esc(T('model_ph'))}"><button id="ai-load">${esc(T('list'))}</button></div>
   <div id="ai-modlist" class="ai-modlist" hidden></div>
+  <div class="row"><textarea id="ai-mcpcfg" rows="4" style="width:100%" spellcheck="false" placeholder="${esc(T('mcp_ph'))}"></textarea></div>
   <div class="row"><button id="ai-save">${esc(T('save'))}</button><button id="ai-clrkey">${esc(T('clrkey'))}</button></div>
   <div id="ai-note"></div>
 </div>
@@ -227,6 +230,7 @@
     <label><input type="checkbox" id="ai-ctx" checked> ${esc(T('ctx'))}</label>
     <label><input type="checkbox" id="ai-auto" checked> ${esc(T('auto'))}</label>
     <label><input type="checkbox" id="ai-autofix"> ${esc(T('autofix'))}</label>
+    <label><input type="checkbox" id="ai-mcp"> ${esc(T('mcp'))}</label>
     <label><input type="checkbox" id="ai-shot"> ${esc(T('shot'))}</label>
   </div>
   <div class="row">
@@ -254,6 +258,7 @@
             if (!c.ok) { setNote(c.error || T('error')); return; }
             $('ai-url').value = c.base_url;
             $('ai-model').value = c.model;
+            $('ai-mcpcfg').value = c.mcp && c.mcp !== '{}' ? c.mcp : '';
             setChip(c.model);
             scheduleMeter();
             $('ai-key').value = '';
@@ -807,6 +812,57 @@
         return true;
     }
 
+    // Reads one reply: plain text, or NDJSON events in agentic mode
+    async function readReply(resp, onText) {
+        const type = resp.headers.get('content-type') || '';
+        if (!resp.ok || type.includes('application/json')) {
+            const j = await resp.json().catch(() => ({}));
+            throw new Error(j.error || ('HTTP ' + resp.status));
+        }
+        const ndjson = type.includes('ndjson');
+        const turn = { id: '', tools: [] };
+        const reader = resp.body.getReader();
+        const dec = new TextDecoder('utf-8');
+        let buf = '';
+        const event = line => {
+            if (!line.trim()) return;
+            const ev = JSON.parse(line);
+            if (ev.type === 'turn') turn.id = ev.turn_id;
+            else if (ev.type === 'text_delta') onText(ev.text);
+            else if (ev.type === 'content_end' && ev.block && ev.block.type === 'tool_use') turn.tools.push(ev.block);
+            else if (ev.type === 'error') throw new Error(ev.error);
+        };
+        for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            const part = dec.decode(value, { stream: true });
+            if (!ndjson) { onText(part); continue; }
+            const lines = (buf + part).split('\n');
+            buf = lines.pop();
+            lines.forEach(event);
+        }
+        if (ndjson) event(buf);
+        return turn;
+    }
+
+    // Executes one tool call from the model; only MCP tools can run here, each after confirmation
+    async function runTool(t) {
+        const out = (text, isError) => ({ id: t.id, name: t.name, content: [{ type: 'text', text: text }], isError: isError, startTime: Date.now() });
+        if (!t.name.startsWith('mcp__')) return out('This Studio tool is not available in the web editor. Use a ```json actions block instead.', true);
+        const args = t.input || {};
+        if (!confirm(T('mcp_ask', { name: t.name, args: JSON.stringify(args).slice(0, 500) }))) return out('The user rejected this tool call.', true);
+        const note = document.createElement('div');
+        note.className = 'ai-actmark';
+        note.textContent = '🔧 ' + t.name;
+        $('ai-msgs').appendChild(note);
+        try {
+            const r = await jpost('/api/assistant/mcp/call', { name: t.name, arguments: args });
+            if (!r.ok) return out(r.error || 'MCP call failed', true);
+            const text = (r.result.content || []).map(c => c.type === 'text' ? c.text : '[' + c.type + ']').join('\n');
+            return out(text || JSON.stringify(r.result), !!r.result.isError);
+        } catch (e) { return out(String(e), true); }
+    }
+
     async function send(textArg, opts) {
         const text = (textArg != null ? textArg : $('ai-input').value).trim();
         if (!text || busy) return;
@@ -826,26 +882,29 @@
         const bubble = addMsg('assistant', '');
         bubble.classList.add('ai-caret');
         bubble.textContent = T('thinking');
-        let acc = '';
+        let acc = '', usedTools = false;
         try {
-            for (let attempt = 0; attempt < 2 && !shown(acc); attempt++) {   // the free router sometimes returns an empty reply — try again
-                const resp = await fetch('/api/assistant/chat', {
-                    method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, HDR),
-                    body: JSON.stringify({ messages: history, thread_id: rbxThreadId, ctx: await buildContext(), image: shot || undefined })
-                });
-                if (!resp.ok || (resp.headers.get('content-type') || '').includes('application/json')) {
-                    const j = await resp.json().catch(() => ({}));
-                    throw new Error(j.error || ('HTTP ' + resp.status));
-                }
-                const reader = resp.body.getReader();
-                const dec = new TextDecoder('utf-8');
-                for (;;) {
-                    const { value, done } = await reader.read();
-                    if (done) break;
-                    acc += dec.decode(value, { stream: true });
-                    const vis = shown(acc);
-                    bubble.innerHTML = vis ? fmt(vis) : esc(T('thinking'));
-                    $('ai-msgs').scrollTop = $('ai-msgs').scrollHeight;
+            for (let attempt = 0; attempt < 2 && !shown(acc) && !usedTools; attempt++) {   // the free router sometimes returns an empty reply — try again
+                const agentic = $('ai-mcp').checked;
+                let body = { messages: history, thread_id: rbxThreadId, ctx: await buildContext(), image: shot || undefined, agentic: agentic };
+                while (body) {
+                    const turn = await readReply(await fetch('/api/assistant/chat', {
+                        method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, HDR),
+                        body: JSON.stringify(body)
+                    }), text => {
+                        acc += text;
+                        const vis = shown(acc);
+                        bubble.innerHTML = vis ? fmt(vis) : esc(T('thinking'));
+                        $('ai-msgs').scrollTop = $('ai-msgs').scrollHeight;
+                    });
+                    body = null;
+                    if (turn.tools.length) {
+                        usedTools = true;
+                        const results = [];
+                        for (const t of turn.tools) results.push(await runTool(t));
+                        body = { turn_id: turn.id, tool_results: results };
+                        if (acc) acc += '\n\n';
+                    }
                 }
             }
             acc = acc.replace(/\x1f/g, '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, '').trim();
@@ -1013,7 +1072,7 @@
     });
     $('ai-preset').onchange = () => { const p = PRESETS[+$('ai-preset').value]; if (p[1]) $('ai-url').value = p[1]; };
     $('ai-save').onclick = async () => {
-        const body = { base_url: $('ai-url').value, model: $('ai-model').value };
+        const body = { base_url: $('ai-url').value, model: $('ai-model').value, mcp: $('ai-mcpcfg').value };
         if ($('ai-key').value.trim()) body.api_key = $('ai-key').value;
         const c = await jpost('/api/assistant/config', body);
         setNote(c.ok ? T('saved') : (c.error || T('error')));
@@ -1055,6 +1114,9 @@
     $('ai-auto').onchange = () => { try { localStorage.setItem('rsw_ai_auto', $('ai-auto').checked ? '1' : '0'); } catch (e) { /* no storage */ } };
     try { if (localStorage.getItem('rsw_ai_autofix') === '1') $('ai-autofix').checked = true; } catch (e) { /* no storage */ }
     $('ai-autofix').onchange = () => { try { localStorage.setItem('rsw_ai_autofix', $('ai-autofix').checked ? '1' : '0'); } catch (e) { /* no storage */ } };
+
+    try { if (localStorage.getItem('rsw_ai_mcp') === '1') $('ai-mcp').checked = true; } catch (e) { /* no storage */ }
+    $('ai-mcp').onchange = () => { try { localStorage.setItem('rsw_ai_mcp', $('ai-mcp').checked ? '1' : '0'); } catch (e) { /* no storage */ } };
 
     try { if (localStorage.getItem('rsw_ai_shot') === '1') $('ai-shot').checked = true; } catch (e) { /* no storage */ }
     $('ai-shot').onchange = () => { try { localStorage.setItem('rsw_ai_shot', $('ai-shot').checked ? '1' : '0'); } catch (e) { /* no storage */ } updateMeter(); };
