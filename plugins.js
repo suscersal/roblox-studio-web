@@ -1381,9 +1381,10 @@ local unpack = table.unpack
 local wrap, encode
 local ESC = {['"'] = '\\"', ['\\'] = '\\\\', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t'}
 local function escch(c) return ESC[c] or string.format('\\u%04x', c:byte()) end
+local format = string.format
 local function num(v)
   if v ~= v or v == math.huge or v == -math.huge then return 'null' end
-  return string.format('%.14g', v)
+  return format('%.14g', v)
 end
 local function nkeys(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
 
@@ -1466,12 +1467,11 @@ end
 Axes, Faces = {new = directions}, {new = directions}
 
 -- The interpreter rejects the '#' flag (it throws just "1"), e.g. "%#.3f". For f/e it changes nothing once a precision is given.
-do
-  local format = string.format
-  string.format = function(f, ...)
-    if type(f) == 'string' then f = f:gsub('%%([-+ 0]*)#(%d*%.%d+[fFeE])', '%%%1%2') end
-    return format(f, ...)
+string.format = function(f, ...)
+  if type(f) == 'string' and f:find('#', 1, true) then
+    f = f:gsub('%%([-+ 0]*)#(%d*%.%d+[fFeE])', '%%%1%2')
   end
+  return format(f, ...)
 end
 local C3mt = {__type = 'Color3'}
 function C3mt.ToHSV(c)
@@ -1768,16 +1768,19 @@ local function revive(o, shape)
   return o
 end
 
-local function call(op, args, ...)
+local function instance(op, ref, ...)
+  local value, isRef = __call(op, ref, ...)
+  if isRef then return wrap(value) end
+  if type(value) == 'table' then return revive(value, true) end
+  return value
+end
+local function call(op, args)
   if type(args) == 'table' then
     local out = {}
     encode(args, out)
     args = table.concat(out)
   end
-  local result, err = __call(op, args, ...)
-  if err then error(err, 3) end
-  if type(result) == 'table' then return revive(result, op ~= 'json') end
-  return result
+  return revive(__call(op, args), op ~= 'json')
 end
 local function logmsg(level, msg) call('log', {l = level, m = tostring(msg)}) end
 
@@ -1845,9 +1848,8 @@ SigM.connect = SigM.Connect
 function SigM:Once(fn) local c c = self:Connect(function(...) c:Disconnect() fn(...) end) return c end
 function SigM:Wait() local co = coroutine.running() self:Once(function(...) runco(co, ...) end) return coroutine.yield() end
 function SigM:Fire(...)
-  local args = table.pack(...)
-  local hs = {unpack(self.h)}
-  for _, c in ipairs(hs) do if c.Connected then spawnco(c.fn, unpack(args, 1, args.n)) end end
+  local handlers = table.move(self.h, 1, #self.h, 1, {})
+  for _, c in ipairs(handlers) do if c.Connected then spawnco(c.fn, ...) end end
 end
 function ConnM:Disconnect()
   self.Connected = false
@@ -1912,83 +1914,78 @@ local ENUM_PROPS = {Material = 'Material', Shape = 'PartType', EasingStyle = 'Po
 local KF_METHODS = {AddPose = {Keyframe = true}, RemovePose = {Keyframe = true}, AddSubPose = {Pose = true}, RemoveSubPose = {Pose = true},
   AddKeyframe = {KeyframeSequence = true}, RemoveKeyframe = {KeyframeSequence = true}, AddMarker = {Keyframe = true}, RemoveMarker = {Keyframe = true}}
 IMT.__index = function(self, k)
-  local ref = rawget(self, '__ref')
-  -- game.Selection must be the same service as game:GetService('Selection') (it has the events), not a tree node
-  if k == 'Event' and self.ClassName == 'BindableEvent' then return getsig(ref, 'Event') end
-  if ref == -1 and k == 'Selection' then return IM.GetService(self, k) end
   local m = IM[k]
   if m then
     -- AddPose and friends exist only on keyframe classes; elsewhere the name may be a child (e.g. a GUI called AddPose)
     local only = KF_METHODS[k]
     if not only or only[self.ClassName] then return m end
   end
+  local ref = self.__ref
+  if k == 'Event' and self.ClassName == 'BindableEvent' then return getsig(ref, 'Event') end
+  -- game.Selection must be the service with events, not a tree node.
+  if ref == -1 and k == 'Selection' then return IM.GetService(self, k) end
   if EVENTS[k] then return getsig(ref, k) end
-  local v = call('get', ref, k)
+  local v = instance('get', ref, k)
   local ep = ENUM_PROPS[k]
   if k == 'Priority' and self.ClassName == 'KeyframeSequence' then ep = 'AnimationPriority' end
   if ep and type(v) == 'number' then v = enumFromValue(ep, v) or v end
   return v
 end
 IMT.__newindex = function(self, k, v)
-  local ref = rawget(self, '__ref')
+  local ref = self.__ref
   if k == 'Parent' then
     local old = self.Parent
     if v ~= nil and (type(v) ~= 'table' or not rawget(v, '__ref')) then error('Parent must be an Instance or nil', 2) end
-    local res = call('setparent', ref, v and v.__ref)
+    local res = __call('setparent', ref, v and v.__ref)
     if res then for _, p in ipairs(res) do remap(p[1], p[2]) end end
-    ref = rawget(self, '__ref')
+    ref = self.__ref
     fireOn(old, 'ChildRemoved', self)
     fireOn(v, 'ChildAdded', self)
     fire(ref, 'AncestryChanged', self, v)
     fire(ref, 'prop:Parent') fire(ref, 'Changed', 'Parent')
     return
   end
-  if getmetatable(v) == C3mt then
-    call('color', ref, k, v.R, v.G, v.B)
+  local mt = getmetatable(v)
+  if mt == C3mt then
+    __call('color', ref, k, v.R, v.G, v.B)
+  elseif mt == UD2mt then
+    __call('udim2', ref, k, v.X.Scale, v.X.Offset, v.Y.Scale, v.Y.Offset)
   elseif type(v) == 'table' then
     local out = {}
     encode(v, out)
-    call('setjson', ref, k, table.concat(out))
+    __call('setjson', ref, k, table.concat(out))
   else
-    call('set', ref, k, v)
+    __call('set', ref, k, v)
   end
-  fire(ref, 'prop:' .. k) fire(ref, 'Changed', k)
-end
-local function q(self, method, arg, recursive)
-  if method == 'IsDescendantOf' and type(arg) == 'table' then arg = rawget(arg, '__ref') end
-  return call('q', self.__ref, method, arg, recursive)
+  if sigs[ref] then fire(ref, 'prop:' .. k) fire(ref, 'Changed', k) end
 end
 for _, m in ipairs({'GetChildren', 'GetDescendants', 'GetJoints', 'FindFirstChild', 'FindFirstChildOfClass', 'FindFirstChildWhichIsA',
-  'FindFirstAncestor', 'FindFirstAncestorOfClass', 'FindFirstAncestorWhichIsA', 'IsA', 'IsDescendantOf', 'GetFullName'}) do
-  IM[m] = function(self, ...) return q(self, m, ...) end
+  'FindFirstAncestor', 'FindFirstAncestorOfClass', 'FindFirstAncestorWhichIsA', 'IsA', 'GetFullName'}) do
+  IM[m] = function(self, ...) return instance('q', self.__ref, m, ...) end
+end
+function IM.IsDescendantOf(self, other)
+  return __call('q', self.__ref, 'IsDescendantOf', type(other) == 'table' and other.__ref or other)
 end
 function IM.Fire(self, ...) fireOn(self, 'Event', ...) end
 function IM.IsAncestorOf(self, other) return other:IsDescendantOf(self) end
 function IM.GetDebugId(self, scopeLength)
-  if scopeLength == nil then scopeLength = 4 end
-  if type(scopeLength) ~= 'number' or scopeLength ~= scopeLength then error('GetDebugId expects a numeric scopeLength', 2) end
-  local id = call('debugid', self.__ref)
-  if scopeLength <= 0 or scopeLength == math.huge then return id end
-  -- Use a synthetic scope prefix with the same shape as Studio's debug IDs.
-  local scope = ('5253570000'):sub(1, math.min(10, math.floor(scopeLength)))
-  if scope == '' then return id end
-  return scope .. '_' .. id
+  return __call('debugid', self.__ref, scopeLength)
 end
 function IM.WaitForChild(self, name, timeout)
   local waited = 0
   while true do
-    local c = q(self, 'FindFirstChild', name)
+    local c = self:FindFirstChild(name)
     if c then return c end
     if timeout and waited >= timeout then return nil end
     task.wait(0.1)
     waited = waited + 0.1
   end
 end
-function IM.Clone(self) return call('clone', self.__ref) end
+function IM.Clone(self) return instance('clone', self.__ref) end
 function IM.Destroy(self)
   local ref = rawget(self, '__ref')
   fire(ref, 'Destroying')
-  call('destroy', ref)
+  __call('destroy', ref)
 end
 function IM.GetRenderCFrame(self) return self.CFrame end
 function IM.GetPivot(self)
@@ -2029,7 +2026,7 @@ function IM.FindPartOnRayWithWhitelist(self, ray, list)
   if hit then return hit.Instance, hit.Position, hit.Normal, hit.Material end
   return nil, ray.Origin + ray.Direction, Vector3.zero, Enum.Material.Air
 end
-function IM.ClearAllChildren(self) for _, c in ipairs(q(self, 'GetChildren')) do c:Destroy() end end
+function IM.ClearAllChildren(self) for _, c in ipairs(self:GetChildren()) do c:Destroy() end end
 function IM.GetPropertyChangedSignal(self, name) return getsig(rawget(self, '__ref'), 'prop:' .. name) end
 function IM.GetAttribute(self, n) return call('attr', {ref = rawget(self, '__ref'), n = n}) end
 function IM.SetAttribute(self, n, v) call('attr', {ref = rawget(self, '__ref'), n = n, set = true, v = v}) end
@@ -2200,7 +2197,7 @@ function require(m)
   local ref = type(m) == 'table' and rawget(m, '__ref')
   if not ref then error('require expects a ModuleScript', 2) end
   if modcache[ref] ~= nil then return modcache[ref].v end
-  local src = call('get', ref, 'Source')
+  local src = m.Source
   if type(src) ~= 'string' then error('require: not a ModuleScript', 2) end
   local fn, err = __loadscript(m, src, tostring(m))
   if not fn then error(err, 2) end
@@ -2959,9 +2956,19 @@ end
             case 'set': return setProp(ref, scalar(3), scalar(4));
             case 'setjson': return setProp(ref, scalar(3), JSON.parse(scalar(4)));
             case 'color': return setProp(ref, scalar(3), col(scalar(4), scalar(5), scalar(6)));
+            case 'udim2': return setProp(ref, scalar(3), ud2(scalar(4), scalar(5), scalar(6), scalar(7)));
             case 'setparent': return setParent(ref, scalar(3), P);
             case 'q': return query(ref, scalar(3), scalar(4), scalar(5));
-            case 'debugid': return getDebugId(ref);
+            case 'debugid': {
+                let length = 4;
+                if (!lua.lua_isnoneornil(L, 3)) {
+                    length = lua.lua_tonumber(L, 3);
+                    if (lua.lua_type(L, 3) !== lua.LUA_TNUMBER || Number.isNaN(length)) throw new Error('GetDebugId expects a numeric scopeLength');
+                }
+                const id = getDebugId(ref);
+                const scope = length > 0 && Number.isFinite(length) ? '5253570000'.slice(0, length) : '';
+                return scope ? scope + '_' + id : id;
+            }
             case 'destroy': return destroy(ref);
             case 'clone': return { '$ref': cloneTree(ref, P) };
         }
@@ -3013,15 +3020,21 @@ end
             lua.lua_pushcfunction(L, (L2) => {
                 const op = lua.lua_tojsstring(L2, 1);
                 try {
-                    const result = lua.lua_type(L2, 2) === lua.LUA_TNUMBER
+                    const native = lua.lua_type(L2, 2) === lua.LUA_TNUMBER;
+                    const result = native
                         ? instanceOp(P, op, L2)
                         : bridgeOp(P, op, JSON.parse(lua.lua_tojsstring(L2, 2) ?? '{}'));
+                    // A single instance needs only its id, not a Lua table with a single field.
+                    if (native && result?.$ref !== undefined) {
+                        pushJsAsLua(L2, result.$ref, true);
+                        lua.lua_pushboolean(L2, true);
+                        return 2;
+                    }
                     pushJsAsLua(L2, result, true);
                     return 1;
                 } catch (e) {
-                    lua.lua_pushnil(L2);
                     lua.lua_pushstring(L2, e.message || String(e));
-                    return 2;
+                    return lua.lua_error(L2);
                 }
             });
             lua.lua_setglobal(L, '__call');
