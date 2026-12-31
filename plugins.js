@@ -208,6 +208,14 @@
         return { x: x - o.left, y: y - o.top };
     }
     const HOVERED = new Map();   // elements a finger touched: still "under the mouse"
+    // the current camera is the editor's viewport camera
+    function viewCF() {
+        const at = { x: 0, y: 10, z: 20 };
+        if (typeof camera === 'undefined' || !camera) return { '$t': 'CF', position: at, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+        camera.updateMatrixWorld();
+        const m = camera.matrixWorld.elements;
+        return { '$t': 'CF', position: { x: m[12], y: m[13], z: m[14] }, matrix: [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]] };
+    }
     function sceneProps(ref) {
         let p = PC.get(ref);
         if (p) return p;
@@ -225,11 +233,13 @@
         if (name === 'Name') return nameOf(ref);
         if (name === 'Parent') { const p = parentOf(ref); return p === null ? null : { '$ref': p }; }
         if (ref === -1) return NONE;
+        if ((name === 'CFrame' || name === 'Focus') && clsOf(ref) === 'Camera') return viewCF();      // also the camera saved in the place
         if (isV(ref) && VS.get(ref).cls === 'Camera' && typeof camera !== 'undefined' && camera) {       // the editor's own camera
             const e = camera.matrixWorld.elements, r = $('viewport').getBoundingClientRect();
             if (name === 'CFrame') return { matrix: [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], position: { x: e[12], y: e[13], z: e[14] } };
             if (name === 'FieldOfView') return camera.fov;
-            if (name === 'ViewportSize') return { '$t': 'V2', x: r.width, y: r.height };
+            if ((name === 'CFrame' || name === 'Focus') && clsOf(ref) === 'Camera') return viewCF();
+        if (name === 'ViewportSize') return { '$t': 'V2', x: r.width, y: r.height };
         }
         if (isV(ref)) {
             const o = VS.get(ref);
@@ -241,6 +251,7 @@
             }
             if (name === 'AbsoluteContentSize' && (o.cls === 'UIListLayout' || o.cls === 'UIGridLayout')) return contentSize(o);
             if (name in o.props) return o.props[name];
+            if (o.cls === 'Camera' && (name === 'CFrame' || name === 'Focus')) return viewCF();
             const d = guiDefault(o.cls, name);
             return d === undefined ? NONE : d;
         }
@@ -268,7 +279,9 @@
         if (v && v['$t'] === 'Enum') {
             // the camera type only matters to the running game: accept it and keep the number
             if (!v.k && v.e === 'CameraType') return ['Fixed', 'Attach', 'Watch', 'Track', 'Follow', 'Custom', 'Scriptable', 'Orbital'].indexOf(v.n);
-            if (!v.k) throw new Error('Enum.' + v.e + ' cannot be assigned to a property of the place here');
+            if (!v.k && v.e === 'HumanoidDisplayDistanceType') return ['Viewer', 'Subject', 'None'].indexOf(v.n);
+            // an enum whose numbers are not known here: leave the property as it was instead of stopping the plugin
+            if (!v.k) { console.warn('[plugins] not saved: Enum.' + v.e + '.' + v.n); return undefined; }
             return v.v;
         }
         return v;
@@ -279,6 +292,8 @@
     }
     function writeScene(ref, name, value) {
         value = enumNumber(value);
+        if (value === undefined) return;
+        if (clsOf(ref) === 'Camera' && (name === 'CFrame' || name === 'Focus' || name === 'CameraType')) return;   // the editor keeps its own view
         if (name === 'Name') { post(ref, 'Name', String(value)); SC.name.set(ref, String(value)); }
         else if (name === 'CFrame') { post(ref, 'CFrame', value); post(ref, 'Position', value.position); }
         else if (name === 'Position') post(ref, 'Position', value);
@@ -379,6 +394,12 @@
         if (en_ && en_[1][v] !== undefined) return { '$t': 'Enum', e: en_[0], n: en_[1][v], v: v, k: true };
         if (!v || typeof v !== 'object' || v['$t']) return v;
         const keys = Object.keys(v).sort().join();
+        if (keys === 'angles_deg,position') {       // the server's other CFrame form (same matrix as get_rot_matrix)
+            const [x, y, z] = v.angles_deg.map(a => a * Math.PI / 180);
+            const cx = Math.cos(x), sx = Math.sin(x), cy = Math.cos(y), sy = Math.sin(y), cz = Math.cos(z), sz = Math.sin(z);
+            return { '$t': 'CF', position: v.position, matrix: [cy * cz, -cy * sz, sy,
+                sx * sy * cz + cx * sz, -sx * sy * sz + cx * cz, -sx * cy, -cx * sy * cz + sx * sz, cx * sy * sz + sx * cz, cx * cy] };
+        }
         if (keys === 'x,y' && v.x && typeof v.x === 'object') return { '$t': 'UDim2', xs: v.x.scale, xo: v.x.offset, ys: v.y.scale, yo: v.y.offset };
         if (keys === 'x,y') return { '$t': 'V2', x: v.x, y: v.y };
         if (keys === 'matrix,position') return { '$t': 'CF', matrix: v.matrix, position: v.position };
