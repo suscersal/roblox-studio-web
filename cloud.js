@@ -23,7 +23,8 @@
             tb_copied: 'ID скопирован',
             tb_empty: 'Ничего не найдено',
             tb_inserted: 'Вставлено из Creator Store',
-            tb_hint: 'Model — «Вставить» в сцену, Plugin — «Установить плагин»; для остальных можно скопировать ID. Сначала используется API-ключ (права creator-store-product:read и legacy-asset:manage), если его нет или он не принят — вход в аккаунт (cookie).',
+            tb_hint:
+                'Model — «Вставить» в сцену, Plugin — «Установить плагин»; для остальных можно скопировать ID. Сначала используется API-ключ (права creator-store-product:read и legacy-asset:manage), если его нет или он не принят — вход в аккаунт (cookie).',
             ex_h: '⚙ Настройки experience',
             ex_uid: 'Universe ID',
             ex_load: 'Загрузить',
@@ -45,7 +46,8 @@
             ex_restarted: '✅ Серверы перезапускаются',
             ex_private_warn: 'Приватный доступ немедленно выкинет всех игроков с серверов. Продолжить?',
             ex_restart_warn: 'Перезапустить все активные серверы? Это работает, только если опубликована новая версия.',
-            ex_hint: 'Сначала API-ключ (права universe:read и universe:write), потом cookie: через неё меняются название, описание, платформы ПК/телефоны/планшеты/консоли и доступ. Перезапуск серверов — только с ключом.',
+            ex_hint:
+                'Сначала API-ключ (права universe:read и universe:write), потом cookie: через неё меняются название, описание, платформы ПК/телефоны/планшеты/консоли и доступ. Перезапуск серверов — только с ключом.',
             close: 'Закрыть',
             err: 'Ошибка',
             via_api: 'через API-ключ',
@@ -70,7 +72,8 @@
             tb_copied: 'ID copied',
             tb_empty: 'Nothing found',
             tb_inserted: 'Inserted from Creator Store',
-            tb_hint: 'Model: Insert into the scene; Plugin: Install plugin; other categories: copy the ID. The API key is tried first (creator-store-product:read and legacy-asset:manage); if there is none or it is rejected, the account login (cookie) is used.',
+            tb_hint:
+                'Model: Insert into the scene; Plugin: Install plugin; other categories: copy the ID. The API key is tried first (creator-store-product:read and legacy-asset:manage); if there is none or it is rejected, the account login (cookie) is used.',
             ex_h: '⚙ Experience settings',
             ex_uid: 'Universe ID',
             ex_load: 'Load',
@@ -92,7 +95,8 @@
             ex_restarted: '✅ Servers are restarting',
             ex_private_warn: 'Private visibility immediately removes all players from running servers. Continue?',
             ex_restart_warn: 'Restart all active servers? Works only if a new version has been published.',
-            ex_hint: 'The API key is tried first (universe:read and universe:write), then the cookie: it can change name, description, Desktop/Mobile/Tablet/Console and visibility. Restarting servers needs the key.',
+            ex_hint:
+                'The API key is tried first (universe:read and universe:write), then the cookie: it can change name, description, Desktop/Mobile/Tablet/Console and visibility. Restarting servers needs the key.',
             close: 'Close',
             err: 'Error',
             via_api: 'via API key',
@@ -102,7 +106,11 @@
         },
     };
     function lang() {
-        try { if (typeof LANG !== 'undefined' && DICT[LANG]) return LANG; } catch (e) { /* LANG is not declared yet */ }
+        try {
+            if (typeof LANG !== 'undefined' && DICT[LANG]) return LANG;
+        } catch (e) {
+            /* LANG is not declared yet */
+        }
         return 'en';
     }
     function T(k, v) {
@@ -110,9 +118,19 @@
         if (v) for (const x in v) s = s.split('{' + x + '}').join(v[x]);
         return s;
     }
-    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const esc = s =>
+        String(s == null ? '' : s).replace(
+            /[&<>"']/g,
+            c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+        );
     const $ = id => document.getElementById(id);
-    function say(msg, type) { try { notify(msg, type); } catch (e) { console.log(msg); } }
+    function say(msg, type) {
+        try {
+            notify(msg, type);
+        } catch (e) {
+            console.log(msg);
+        }
+    }
     async function call(method, url, body) {
         try {
             const opts = { method: method, headers: { 'Content-Type': 'application/json' } };
@@ -124,7 +142,7 @@
         }
     }
     const origin = () => window._rbxOrigin || null;
-    const viaText = v => v === 'api-key' ? T('via_api') : v === 'cookie' ? T('via_cookie') : '';
+    const viaText = v => (v === 'api-key' ? T('via_api') : v === 'cookie' ? T('via_cookie') : '');
 
     // ---------- quick save to Roblox (Saved) ----------
     async function quickSave() {
@@ -136,7 +154,9 @@
         }
         say(T('saving'));
         const r = await call('POST', '/api/publish', {
-            universe_id: String(o.universeId), place_id: String(o.placeId), version_type: 'Saved',
+            universe_id: String(o.universeId),
+            place_id: String(o.placeId),
+            version_type: 'Saved',
         });
         if (r.ok) say(T('saved') + (r.via ? ' (' + viaText(r.via) + ')' : ''));
         else say('HTTP ' + (r.status || '') + ': ' + (r.text || r.error || T('err')), 'err');
@@ -161,7 +181,7 @@
     function itemInfo(it) {
         const a = (it && (it.asset || it.creatorStoreAsset)) || it || {};
         const id = a.id || a.assetId || it.id || it.assetId || '';
-        const name = a.displayName || a.name || a.title || it.displayName || it.name || ('#' + id);
+        const name = a.displayName || a.name || a.title || it.displayName || it.name || '#' + id;
         return { id: String(id), name: String(name) };
     }
 
@@ -173,12 +193,18 @@
         const v = Number(q.significand) * Math.pow(10, Number(q.exponent) || 0);
         if (!isFinite(v)) return '';
         const free = document.documentElement.lang === 'ru' ? 'Бесплатно' : 'Free';
-        return '<div style="font-size:12px;font-weight:600;color:' + (v ? '#ffd60a' : '#30d158') + '">' +
-            (v ? '$' + v.toFixed(2) : free) + '</div>';
+        return (
+            '<div style="font-size:12px;font-weight:600;color:' +
+            (v ? '#ffd60a' : '#30d158') +
+            '">' +
+            (v ? '$' + v.toFixed(2) : free) +
+            '</div>'
+        );
     }
 
     // On a short screen (a phone in landscape) the square cards leave room for only their pictures: switch to compact rows
-    const TB_CSS = '<style>#modal-content:has(#cl-grid){width:min(960px,96vw)!important;max-width:96vw!important}' +
+    const TB_CSS =
+        '<style>#modal-content:has(#cl-grid){width:min(960px,96vw)!important;max-width:96vw!important}' +
         '#cl-det{display:none;gap:12px;background:#2c2c2e;border-radius:10px;padding:10px;margin-bottom:8px;max-height:34vh;overflow:auto}' +
         '#cl-det img{width:min(140px,30%,24vh);aspect-ratio:1;object-fit:cover;border-radius:8px;align-self:flex-start}' +
         '#cl-grid.free .cl-card[data-paid]{display:none!important}.cl-card img{cursor:pointer}</style><style>@media (max-height:520px){' +
@@ -188,63 +214,133 @@
         '#cl-grid .cl-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}' +
         '#cl-hint{display:none}}</style>';
     function tbShell() {
-        return TB_CSS + '<h3>' + T('tb_h') + '</h3>' +
+        return (
+            TB_CSS +
+            '<h3>' +
+            T('tb_h') +
+            '</h3>' +
             '<div class="modal-row" style="gap:6px;flex-wrap:wrap">' +
-            '<select id="cl-cat" style="flex:0 0 auto;width:auto">' + CATS.map(c =>
-                '<option value="' + c + '"' + (c === TB.cat ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>' +
-            '<input id="cl-q" placeholder="' + esc(T('tb_q')) + '" value="' + esc(TB.q) + '" style="flex:1;min-width:140px">' +
-            '<button id="cl-go" style="background:#0a84ff">' + T('tb_go') + '</button>' +
-            '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cl-free" style="width:auto">' + (ru() ? 'Только бесплатные' : 'Free only') + '</label></div>' +
+            '<select id="cl-cat" style="flex:0 0 auto;width:auto">' +
+            CATS.map(c => '<option value="' + c + '"' + (c === TB.cat ? ' selected' : '') + '>' + c + '</option>').join(
+                ''
+            ) +
+            '</select>' +
+            '<input id="cl-q" placeholder="' +
+            esc(T('tb_q')) +
+            '" value="' +
+            esc(TB.q) +
+            '" style="flex:1;min-width:140px">' +
+            '<button id="cl-go" style="background:#0a84ff">' +
+            T('tb_go') +
+            '</button>' +
+            '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cl-free" style="width:auto">' +
+            (ru() ? 'Только бесплатные' : 'Free only') +
+            '</label></div>' +
             '<p id="cl-msg" style="min-height:1.2em;margin:6px 0;font-size:13px;color:#fca5a5"></p>' +
             '<div id="cl-det"></div>' +
             '<div id="cl-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;max-height:60vh;overflow:auto"></div>' +
-            '<div class="modal-row" style="margin-top:8px"><button id="cl-more" style="display:none">' + T('tb_more') + '</button>' +
-            '<button id="cl-x">' + T('close') + '</button></div>' +
-            '<p id="cl-hint" style="opacity:.7;font-size:12px;margin:6px 0 0">' + T('tb_hint') + '</p>';
+            '<div class="modal-row" style="margin-top:8px"><button id="cl-more" style="display:none">' +
+            T('tb_more') +
+            '</button>' +
+            '<button id="cl-x">' +
+            T('close') +
+            '</button></div>' +
+            '<p id="cl-hint" style="opacity:.7;font-size:12px;margin:6px 0 0">' +
+            T('tb_hint') +
+            '</p>'
+        );
     }
-    function ru() { return document.documentElement.lang === 'ru'; }
+    function ru() {
+        return document.documentElement.lang === 'ru';
+    }
     async function tbDetails(card) {
-        const id = card.dataset.id, box = $('cl-det');
+        const id = card.dataset.id,
+            box = $('cl-det');
         box.style.display = 'flex';
         box.dataset.id = id;
         box.innerHTML = '…';
         const r = await call('GET', '/api/cloud/toolbox/asset/' + id);
-        if (box.dataset.id !== id) return;      // another card was tapped meanwhile
-        const d = (r.ok && r.data) || {}, a = d.asset || d, cr = d.creator || a.creator || {};
+        if (box.dataset.id !== id) return; // another card was tapped meanwhile
+        const d = (r.ok && r.data) || {},
+            a = d.asset || d,
+            cr = d.creator || a.creator || {};
         const act = card.querySelector('button');
-        box.innerHTML = '<img alt="" src="/api/toolbox/thumb/' + esc(id) + '"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">' +
-            '<b>' + esc(a.displayName || a.name || card.querySelector('.cl-b div').textContent) + '</b>' +
-            '<span style="opacity:.7;font-size:12px">ID ' + esc(id) + (cr.name ? ' · ' + esc(cr.name) : '') + '</span>' +
-            '<span style="font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere">' + esc(r.ok ? (a.description || '—') : (r.error || T('err'))) + '</span>' +
-            (act ? act.outerHTML : '') + '</div>';
+        box.innerHTML =
+            '<img alt="" src="/api/toolbox/thumb/' +
+            esc(id) +
+            '"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">' +
+            '<b>' +
+            esc(a.displayName || a.name || card.querySelector('.cl-b div').textContent) +
+            '</b>' +
+            '<span style="opacity:.7;font-size:12px">ID ' +
+            esc(id) +
+            (cr.name ? ' · ' + esc(cr.name) : '') +
+            '</span>' +
+            '<span style="font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere">' +
+            esc(r.ok ? a.description || '—' : r.error || T('err')) +
+            '</span>' +
+            (act ? act.outerHTML : '') +
+            '</div>';
     }
     function tbCard(it) {
         const i = itemInfo(it);
         if (!i.id) return '';
         const thumb = '/api/toolbox/thumb/' + encodeURIComponent(i.id);
         const paid = priceLabel(it).indexOf('$') >= 0;
-        return '<div class="cl-card" data-id="' + esc(i.id) + '"' + (paid ? ' data-paid="1"' : '') + ' style="background:#2c2c2e;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px">' +
-            '<img src="' + thumb + '" alt="" data-nolog="1" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#1d1d1f">' +
-            '<div class="cl-b"><div style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.name) + '">' + esc(i.name) + '</div>' + priceLabel(it) +
+        return (
+            '<div class="cl-card" data-id="' +
+            esc(i.id) +
+            '"' +
+            (paid ? ' data-paid="1"' : '') +
+            ' style="background:#2c2c2e;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px">' +
+            '<img src="' +
+            thumb +
+            '" alt="" data-nolog="1" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#1d1d1f">' +
+            '<div class="cl-b"><div style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' +
+            esc(i.name) +
+            '">' +
+            esc(i.name) +
+            '</div>' +
+            priceLabel(it) +
             (TB.cat === 'Model'
                 ? '<button data-ins="' + esc(i.id) + '" style="background:#16a34a">' + T('tb_insert') + '</button>'
-                : (TB.cat === 'Plugin' && typeof window.rswInstallPluginAsset === 'function')
-                    ? '<button data-plg="' + esc(i.id) + '" data-name="' + esc(i.name) + '" style="background:#16a34a">' + T('tb_plugin') + '</button>'
-                    : '<button data-cp="' + esc(i.id) + '">' + T('tb_copy') + '</button>') +
-            '</div></div>';
+                : TB.cat === 'Plugin' && typeof window.rswInstallPluginAsset === 'function'
+                  ? '<button data-plg="' +
+                    esc(i.id) +
+                    '" data-name="' +
+                    esc(i.name) +
+                    '" style="background:#16a34a">' +
+                    T('tb_plugin') +
+                    '</button>'
+                  : '<button data-cp="' + esc(i.id) + '">' + T('tb_copy') + '</button>') +
+            '</div></div>'
+        );
     }
     async function tbSearch(append) {
-        const msg = $('cl-msg'), grid = $('cl-grid'), more = $('cl-more');
-        if (!append) { TB.next = ''; grid.innerHTML = ''; }
+        const msg = $('cl-msg'),
+            grid = $('cl-grid'),
+            more = $('cl-more');
+        if (!append) {
+            TB.next = '';
+            grid.innerHTML = '';
+        }
         msg.textContent = '…';
         const qs = new URLSearchParams({ category: TB.cat, q: TB.q });
         if (append && TB.next) qs.set('pageToken', TB.next);
         msg.style.color = '#fca5a5';
         const r = await call('GET', '/api/cloud/toolbox/search?' + qs.toString());
-        if (!r.ok) { msg.textContent = r.error || T('err'); more.style.display = 'none'; return; }
+        if (!r.ok) {
+            msg.textContent = r.error || T('err');
+            more.style.display = 'none';
+            return;
+        }
         const items = pickItems(r.data);
         const html = items.map(tbCard).join('');
-        if (!html && !append) { msg.textContent = T('tb_empty'); more.style.display = 'none'; return; }
+        if (!html && !append) {
+            msg.textContent = T('tb_empty');
+            more.style.display = 'none';
+            return;
+        }
         msg.textContent = '';
         grid.insertAdjacentHTML('beforeend', html);
         msg.style.color = '#9ca3af';
@@ -255,7 +351,11 @@
     async function tbInsert(id, btn) {
         btn.disabled = true;
         let parent = null;
-        try { if (typeof rbxmImportParent === 'function') parent = rbxmImportParent(); } catch (e) { /* ok */ }
+        try {
+            if (typeof rbxmImportParent === 'function') parent = rbxmImportParent();
+        } catch (e) {
+            /* ok */
+        }
         const r = await call('POST', '/api/cloud/toolbox/insert', { assetId: id, parent: parent });
         btn.disabled = false;
         if (r.ok || r.needsConfirm) {
@@ -266,18 +366,39 @@
     function openToolbox() {
         showModal(tbShell());
         $('cl-x').onclick = closeModal;
-        $('cl-cat').onchange = e => { TB.cat = e.target.value; tbSearch(false); };
-        $('cl-go').onclick = () => { TB.q = $('cl-q').value.trim(); TB.cat = $('cl-cat').value; tbSearch(false); };
-        $('cl-q').onkeydown = e => { if (e.key === 'Enter') $('cl-go').click(); };
+        $('cl-cat').onchange = e => {
+            TB.cat = e.target.value;
+            tbSearch(false);
+        };
+        $('cl-go').onclick = () => {
+            TB.q = $('cl-q').value.trim();
+            TB.cat = $('cl-cat').value;
+            tbSearch(false);
+        };
+        $('cl-q').onkeydown = e => {
+            if (e.key === 'Enter') $('cl-go').click();
+        };
         $('cl-more').onclick = () => tbSearch(true);
         $('cl-free').onchange = e => $('cl-grid').classList.toggle('free', e.target.checked);
         $('cl-det').onclick = $('cl-grid').onclick = e => {
             const b = e.target.closest('button');
-            if (!b) { const c = e.target.closest('.cl-card'); if (c) tbDetails(c); return; }
+            if (!b) {
+                const c = e.target.closest('.cl-card');
+                if (c) tbDetails(c);
+                return;
+            }
             if (b.dataset.ins) tbInsert(b.dataset.ins, b);
-            else if (b.dataset.plg) { b.disabled = true; window.rswInstallPluginAsset(b.dataset.plg, b.dataset.name).then(() => { b.disabled = false; }); }
-            else if (b.dataset.cp) {
-                try { navigator.clipboard.writeText(b.dataset.cp); } catch (err) { /* ok */ }
+            else if (b.dataset.plg) {
+                b.disabled = true;
+                window.rswInstallPluginAsset(b.dataset.plg, b.dataset.name).then(() => {
+                    b.disabled = false;
+                });
+            } else if (b.dataset.cp) {
+                try {
+                    navigator.clipboard.writeText(b.dataset.cp);
+                } catch (err) {
+                    /* ok */
+                }
                 say(T('tb_copied'));
             }
         };
@@ -285,27 +406,71 @@
     }
 
     // ---------- experience settings ----------
-    const FLAGS = [['voiceChatEnabled', 'ex_voice'], ['desktopEnabled', 'ex_desktop'], ['mobileEnabled', 'ex_mobile'],
-        ['tabletEnabled', 'ex_tablet'], ['consoleEnabled', 'ex_console'], ['vrEnabled', 'ex_vr']];
+    const FLAGS = [
+        ['voiceChatEnabled', 'ex_voice'],
+        ['desktopEnabled', 'ex_desktop'],
+        ['mobileEnabled', 'ex_mobile'],
+        ['tabletEnabled', 'ex_tablet'],
+        ['consoleEnabled', 'ex_console'],
+        ['vrEnabled', 'ex_vr'],
+    ];
 
     function exShell() {
         const o = origin();
-        return '<h3>' + T('ex_h') + '</h3>' +
-            '<div class="modal-row" style="gap:6px"><input id="cx-uid" placeholder="' + esc(T('ex_uid')) + '" value="' + esc(o && o.universeId || '') + '" style="flex:1">' +
-            '<button id="cx-load" style="background:#0a84ff">' + T('ex_load') + '</button></div>' +
+        return (
+            '<h3>' +
+            T('ex_h') +
+            '</h3>' +
+            '<div class="modal-row" style="gap:6px"><input id="cx-uid" placeholder="' +
+            esc(T('ex_uid')) +
+            '" value="' +
+            esc((o && o.universeId) || '') +
+            '" style="flex:1">' +
+            '<button id="cx-load" style="background:#0a84ff">' +
+            T('ex_load') +
+            '</button></div>' +
             '<p id="cx-msg" style="min-height:1.2em;margin:6px 0;font-size:13px;color:#fca5a5"></p>' +
             '<div id="cx-form" style="display:none;flex-direction:column;gap:6px">' +
-            '<label>' + T('ex_name') + '<input id="cx-name"></label>' +
-            '<label>' + T('ex_desc') + '<textarea id="cx-desc" rows="3" style="width:100%;box-sizing:border-box"></textarea></label>' +
-            '<label>' + T('ex_vis') + '<select id="cx-vis"><option value="PUBLIC">' + T('ex_public') + '</option>' +
-            '<option value="PRIVATE">' + T('ex_private') + '</option></select></label>' +
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 12px">' + FLAGS.map(f =>
-                '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cx-' + f[0] + '" style="width:auto">' + T(f[1]) + '</label>').join('') + '</div>' +
-            '<label>' + T('ex_ps') + '<input id="cx-ps" type="number" min="0"></label>' +
-            '<div class="modal-row"><button id="cx-apply" style="background:#0a84ff">' + T('ex_apply') + '</button>' +
-            '<button id="cx-restart" style="background:#b45309">' + T('ex_restart') + '</button></div></div>' +
-            '<div class="modal-row" style="margin-top:8px"><button id="cx-x">' + T('close') + '</button></div>' +
-            '<p style="opacity:.7;font-size:12px;margin:6px 0 0">' + T('ex_hint') + '</p>';
+            '<label>' +
+            T('ex_name') +
+            '<input id="cx-name"></label>' +
+            '<label>' +
+            T('ex_desc') +
+            '<textarea id="cx-desc" rows="3" style="width:100%;box-sizing:border-box"></textarea></label>' +
+            '<label>' +
+            T('ex_vis') +
+            '<select id="cx-vis"><option value="PUBLIC">' +
+            T('ex_public') +
+            '</option>' +
+            '<option value="PRIVATE">' +
+            T('ex_private') +
+            '</option></select></label>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 12px">' +
+            FLAGS.map(
+                f =>
+                    '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cx-' +
+                    f[0] +
+                    '" style="width:auto">' +
+                    T(f[1]) +
+                    '</label>'
+            ).join('') +
+            '</div>' +
+            '<label>' +
+            T('ex_ps') +
+            '<input id="cx-ps" type="number" min="0"></label>' +
+            '<div class="modal-row"><button id="cx-apply" style="background:#0a84ff">' +
+            T('ex_apply') +
+            '</button>' +
+            '<button id="cx-restart" style="background:#b45309">' +
+            T('ex_restart') +
+            '</button></div></div>' +
+            '<div class="modal-row" style="margin-top:8px"><button id="cx-x">' +
+            T('close') +
+            '</button></div>' +
+            '<p style="opacity:.7;font-size:12px;margin:6px 0 0">' +
+            T('ex_hint') +
+            '</p>'
+        );
     }
     let exLoaded = {};
     function exSay(text, ok) {
@@ -315,10 +480,16 @@
     }
     async function exLoad() {
         const id = $('cx-uid').value.trim();
-        if (!/^\d+$/.test(id)) { exSay(T('ex_uid') + ': 123…'); return; }
+        if (!/^\d+$/.test(id)) {
+            exSay(T('ex_uid') + ': 123…');
+            return;
+        }
         exSay('…', true);
         const r = await call('GET', '/api/cloud/universe/' + id);
-        if (!r.ok) { exSay(r.error || T('err')); return; }
+        if (!r.ok) {
+            exSay(r.error || T('err'));
+            return;
+        }
         exSay(viaText(r.via), true);
         const u = r.data || {};
         exLoaded = {};
@@ -342,27 +513,43 @@
         });
         const psKnown = u.privateServerPriceRobux != null;
         $('cx-ps').disabled = !psKnown;
-        $('cx-ps').value = psKnown ? (Number(u.privateServerPriceRobux) || 0) : '';
-        exLoaded.privateServerPriceRobux = psKnown ? (Number(u.privateServerPriceRobux) || 0) : undefined;
+        $('cx-ps').value = psKnown ? Number(u.privateServerPriceRobux) || 0 : '';
+        exLoaded.privateServerPriceRobux = psKnown ? Number(u.privateServerPriceRobux) || 0 : undefined;
         $('cx-form').style.display = 'flex';
     }
     async function exApply() {
         const id = $('cx-uid').value.trim();
         // send only what the user changed: this way fields we could not read are not overwritten
         const now = { displayName: $('cx-name').value, description: $('cx-desc').value, visibility: $('cx-vis').value };
-        FLAGS.forEach(f => { const el = $('cx-' + f[0]); now[f[0]] = el.disabled ? undefined : el.checked; });
+        FLAGS.forEach(f => {
+            const el = $('cx-' + f[0]);
+            now[f[0]] = el.disabled ? undefined : el.checked;
+        });
         const ps = $('cx-ps');
-        now.privateServerPriceRobux = ps.disabled ? undefined : (parseInt(ps.value, 10) || 0);
+        now.privateServerPriceRobux = ps.disabled ? undefined : parseInt(ps.value, 10) || 0;
         const body = {};
         for (const k in now) if (now[k] !== undefined && now[k] !== '' && now[k] !== exLoaded[k]) body[k] = now[k];
-        if (!Object.keys(body).length) { exSay(T('ex_nochange'), true); return; }
+        if (!Object.keys(body).length) {
+            exSay(T('ex_nochange'), true);
+            return;
+        }
         if (body.visibility === 'PRIVATE' && !confirm(T('ex_private_warn'))) return;
         exSay('…', true);
         const r = await call('PATCH', '/api/cloud/universe/' + id, body);
-        if (!r.ok) { exSay(r.error || T('err')); return; }
+        if (!r.ok) {
+            exSay(r.error || T('err'));
+            return;
+        }
         for (const k in body) exLoaded[k] = body[k];
         const sk = r.data && Array.isArray(r.data.skipped) ? r.data.skipped : [];
-        exSay(T('ex_applied') + ' (' + viaText(r.via) + ')' + (sk.length ? '. ' + T('ex_skipped', { list: sk.join(', ') }) : ''), true);
+        exSay(
+            T('ex_applied') +
+                ' (' +
+                viaText(r.via) +
+                ')' +
+                (sk.length ? '. ' + T('ex_skipped', { list: sk.join(', ') }) : ''),
+            true
+        );
     }
     async function exRestart() {
         const id = $('cx-uid').value.trim();
@@ -399,8 +586,10 @@
         ];
         let ref = anchor;
         for (const b of btns) {
-            if (ref && ref.parentNode) { ref.parentNode.insertBefore(b, ref.nextSibling); ref = b; }
-            else bar.appendChild(b);
+            if (ref && ref.parentNode) {
+                ref.parentNode.insertBefore(b, ref.nextSibling);
+                ref = b;
+            } else bar.appendChild(b);
         }
     }
 })();

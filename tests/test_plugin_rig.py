@@ -1,4 +1,5 @@
 """Exercise the plugin bridge with forward references and real binary export."""
+
 import base64
 import json
 import os
@@ -14,14 +15,23 @@ from rbxl_parser import build_rbx_binary
 
 
 def test_plugin_source():
-    props, size = app._plugin_json_props({
-        'Name': 'hidden', 'Source': 'hidden', 'Text': b'hello', 'Big': 'x' * 1999,
-        'Limit': 'y' * 1998, 'Numbers': [float('nan'), float('inf')],
-    })
+    props, size = app._plugin_json_props(
+        {
+            'Name': 'hidden',
+            'Source': 'hidden',
+            'Text': b'hello',
+            'Big': 'x' * 1999,
+            'Limit': 'y' * 1998,
+            'Numbers': [float('nan'), float('inf')],
+        }
+    )
     assert props == {'Text': 'hello', 'Limit': 'y' * 1998, 'Numbers': [0.0, 3.4e38]}
     assert size == len(json.dumps(props))
-    for fields in ({}, {'Key': {'Name': 'Привет 🎬', 'Items': [True, False, None, [], {}, -17, 1e-8]}},
-                   {'"\\': ('\n', '\x00'), 'Limit': 'т' * 333, 'TooLong': 'т' * 334, 'Array': ['т' * 333]}):
+    for fields in (
+        {},
+        {'Key': {'Name': 'Привет 🎬', 'Items': [True, False, None, [], {}, -17, 1e-8]}},
+        {'"\\': ('\n', '\x00'), 'Limit': 'т' * 333, 'TooLong': 'т' * 334, 'Array': ['т' * 333]},
+    ):
         props, size = app._plugin_json_props(fields)
         expected = {k: v for k, v in fields.items() if len(json.dumps(v)) <= 2000}
         assert props == json.loads(json.dumps(expected))
@@ -66,8 +76,12 @@ def test_plugin_rig():
     items = [
         dict(ref=-10, cls='Model', props=dict(Name='Rig', PrimaryPart={'$ref': -11})),
         dict(ref=-11, parent=-10, cls='Part', props=dict(Name='Root', CFrame=frame(0))),
-        dict(ref=-12, parent=-11, cls='Motor6D', props=dict(
-            Name='Joint', Part0={'$ref': -11}, Part1={'$ref': -13}, C0=frame(2), C1=frame(1))),
+        dict(
+            ref=-12,
+            parent=-11,
+            cls='Motor6D',
+            props=dict(Name='Joint', Part0={'$ref': -11}, Part1={'$ref': -13}, C0=frame(2), C1=frame(1)),
+        ),
         dict(ref=-13, parent=-10, cls='Part', props=dict(Name='Tip', CFrame=frame(1))),
         dict(ref=-14, parent=-10, cls='KeyframeSequence', props=dict(Name='Sequence', Priority=2)),
         dict(ref=-15, parent=-14, cls='Keyframe', props=dict(Name='Keyframe', Time=0)),

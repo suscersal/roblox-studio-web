@@ -39,7 +39,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var webView: WebView
-    private var lastBackPressAt = 0L   // for «press Back again to exit»
+    private var lastBackPressAt = 0L // for «press Back again to exit»
 
     // Importing an .rbxl file through the system picker (SAF) — the only
     // reliable way to get a file chosen by the user under scoped
@@ -78,9 +78,15 @@ class MainActivity : AppCompatActivity() {
     private fun rememberSourceUri(copyPath: String, uri: Uri) {
         try {
             contentResolver.takePersistableUriPermission(
-                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
         } catch (e: Exception) {
-            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (
+                _: Exception
+            ) {}
         }
         srcPrefs.edit().putString(copyPath, uri.toString()).apply()
     }
@@ -155,8 +161,11 @@ class MainActivity : AppCompatActivity() {
     private val robloxLoginLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val cookie = if (result.resultCode == RESULT_OK)
-            result.data?.getStringExtra(RobloxLoginActivity.EXTRA_COOKIE) else null
+        val cookie = if (result.resultCode == RESULT_OK) {
+            result.data?.getStringExtra(RobloxLoginActivity.EXTRA_COOKIE)
+        } else {
+            null
+        }
 
         val loggedIn = cookie != null
         if (cookie != null) {
@@ -212,7 +221,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null || intent.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
-        intent.data = null   // don't process again when recreated
+        intent.data = null // don't process again when recreated
         Thread {
             val dest = File(filesDir, "imported_${System.currentTimeMillis()}.rbxl")
             val js: String = try {
@@ -228,7 +237,8 @@ class MainActivity : AppCompatActivity() {
                 "window.onAndroidFileImported(null, ${org.json.JSONObject.quote(e.message ?: e.toString())});"
             }
             // the function appears once script.js loads — we wait for it up to ~15 s
-            pendingIncomingJs = "(function t(n){ if (window.onAndroidFileImported) { $js } else if (n < 50) setTimeout(function(){ t(n + 1); }, 300); })(0);"
+            pendingIncomingJs =
+                "(function t(n){ if (window.onAndroidFileImported) { $js } else if (n < 50) setTimeout(function(){ t(n + 1); }, 300); })(0);"
             runOnUiThread { flushIncoming() }
         }.start()
     }
@@ -236,7 +246,7 @@ class MainActivity : AppCompatActivity() {
     private fun flushIncoming() {
         val js = pendingIncomingJs ?: return
         val url = webView.url ?: return
-        if (!url.startsWith("http://127.0.0.1")) return   // the app is still loading — we'll call it from onPageFinished
+        if (!url.startsWith("http://127.0.0.1")) return // the app is still loading — we'll call it from onPageFinished
         pendingIncomingJs = null
         webView.evaluateJavascript(js, null)
     }
@@ -262,7 +272,10 @@ class MainActivity : AppCompatActivity() {
         // «Open from Roblox» with a world already open was cancelled without a single dialog («Unsaved changes will be lost…»).
         webView.webChromeClient = object : WebChromeClient() {
             override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult): Boolean {
-                if (isFinishing) { result.cancel(); return true }
+                if (isFinishing) {
+                    result.cancel();
+                    return true
+                }
                 AlertDialog.Builder(this@MainActivity)
                     .setMessage(message)
                     .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
@@ -273,7 +286,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult): Boolean {
-                if (isFinishing) { result.confirm(); return true }
+                if (isFinishing) {
+                    result.confirm();
+                    return true
+                }
                 AlertDialog.Builder(this@MainActivity)
                     .setMessage(message)
                     .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
@@ -286,7 +302,11 @@ class MainActivity : AppCompatActivity() {
         // system WebView, no explicit flags are needed.
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (view != null && url?.startsWith("http://127.0.0.1") == true) OtaGuard.verify(this@MainActivity, view)
+                if (view != null &&
+                    url?.startsWith("http://127.0.0.1") == true
+                ) {
+                    OtaGuard.verify(this@MainActivity, view)
+                }
                 // the app page has loaded — we hand it the .rbxl we were opened with from the file manager
                 if (url != null && url.startsWith("http://127.0.0.1")) flushIncoming()
             }
@@ -297,26 +317,33 @@ class MainActivity : AppCompatActivity() {
         // «Back»: first we let the page close the topmost layer (a dialog, a menu, Play, «Panels» → «Scene»…) —
         // window.__handleBack() returns true if it closed something. Otherwise — WebView history, and exiting the app
         // only on a second press within 2 seconds.
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                webView.evaluateJavascript(
-                    "(function(){try{return !!(window.__handleBack && window.__handleBack());}catch(e){return false;}})()"
-                ) { handled ->
-                    if (handled == "true") return@evaluateJavascript
-                    if (webView.canGoBack()) {
-                        webView.goBack()
-                        return@evaluateJavascript
-                    }
-                    val now = System.currentTimeMillis()
-                    if (now - lastBackPressAt < 2000) {
-                        finish()
-                    } else {
-                        lastBackPressAt = now
-                        Toast.makeText(this@MainActivity, getString(R.string.back_press_exit), Toast.LENGTH_SHORT).show()
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    webView.evaluateJavascript(
+                        "(function(){try{return !!(window.__handleBack && window.__handleBack());}catch(e){return false;}})()"
+                    ) { handled ->
+                        if (handled == "true") return@evaluateJavascript
+                        if (webView.canGoBack()) {
+                            webView.goBack()
+                            return@evaluateJavascript
+                        }
+                        val now = System.currentTimeMillis()
+                        if (now - lastBackPressAt < 2000) {
+                            finish()
+                        } else {
+                            lastBackPressAt = now
+                            Toast.makeText(
+                                this@MainActivity,
+                                getString(R.string.back_press_exit),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 }
             }
-        })
+        )
 
         val loadingStatus = findViewById<TextView>(R.id.loadingStatus)
         loadingStatus.visibility = View.VISIBLE
@@ -359,33 +386,36 @@ class MainActivity : AppCompatActivity() {
         }, 5000)
 
         Thread {
-            OtaUpdater.checkAndUpdate(this, object : OtaUpdater.ProgressListener {
-                override fun onProgress(percent: Int, statusText: String) {
-                    runOnUiThread { loadingStatus.text = statusText }
-                }
+            OtaUpdater.checkAndUpdate(
+                this,
+                object : OtaUpdater.ProgressListener {
+                    override fun onProgress(percent: Int, statusText: String) {
+                        runOnUiThread { loadingStatus.text = statusText }
+                    }
 
-                override fun onFinished(hotpatchDir: File?, updated: Boolean) {
-                    runOnUiThread {
-                        if (updated && serverStarted && !startedViaTimeoutFallback.get()) {
-                            // The server in this process was already started at some point
-                            // with the old code — it can't be swapped "on the fly"
-                            // (the app module is already imported and cached by
-                            // Python, the port is already taken). The only
-                            // reliable way to pick up the freshly downloaded
-                            // app.py is to restart the whole process.
-                            //
-                            // This path is possible only if the server started
-                            // NOT via the 5-second fallback (that case is
-                            // handled separately above) — for example, on
-                            // re-entering an already created Activity.
-                            loadingStatus.text = getString(R.string.loading_update_ready)
-                            restartProcessToApplyUpdate()
-                            return@runOnUiThread
+                    override fun onFinished(hotpatchDir: File?, updated: Boolean) {
+                        runOnUiThread {
+                            if (updated && serverStarted && !startedViaTimeoutFallback.get()) {
+                                // The server in this process was already started at some point
+                                // with the old code — it can't be swapped "on the fly"
+                                // (the app module is already imported and cached by
+                                // Python, the port is already taken). The only
+                                // reliable way to pick up the freshly downloaded
+                                // app.py is to restart the whole process.
+                                //
+                                // This path is possible only if the server started
+                                // NOT via the 5-second fallback (that case is
+                                // handled separately above) — for example, on
+                                // re-entering an already created Activity.
+                                loadingStatus.text = getString(R.string.loading_update_ready)
+                                restartProcessToApplyUpdate()
+                                return@runOnUiThread
+                            }
+                            proceedWithHotpatch(hotpatchDir)
                         }
-                        proceedWithHotpatch(hotpatchDir)
                     }
                 }
-            })
+            )
         }.start()
     }
 
@@ -432,7 +462,7 @@ class MainActivity : AppCompatActivity() {
                 // just "SystemExit: 1" if the launcher itself could not run.
                 showFatalError(readStartupError() ?: (e.message ?: e.toString()))
             }
-    }.start()
+        }.start()
     }
 
     /** Report written by bridge_launcher.py when the server failed to start, or null. */
@@ -511,8 +541,11 @@ class MainActivity : AppCompatActivity() {
                     webView.loadUrl("http://127.0.0.1:$resolvedPort/")
                 } else {
                     val err = readStartupError()
-                    if (err != null) showFatalError(err)
-                    else status.text = getString(R.string.server_start_failed)
+                    if (err != null) {
+                        showFatalError(err)
+                    } else {
+                        status.text = getString(R.string.server_start_failed)
+                    }
                 }
             }
         }.start()
@@ -526,8 +559,10 @@ class MainActivity : AppCompatActivity() {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
                 // write permission + «remember» — so that «Save» can overwrite the chosen file, not only the copy
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
             }
             filePickerLauncher.launch(intent)
         }
@@ -541,7 +576,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppVersionCode(): Int = try {
             packageManager.getPackageInfo(packageName, 0).versionCode
-        } catch (e: Exception) { 0 }
+        } catch (e: Exception) {
+            0
+        }
 
         /** Writes the saved copy (copyPath = imported_*.rbxl) back into the ORIGINAL file chosen in the picker.
          * Returns "ok", "nosource" (this file has no source Uri — it wasn't opened via the picker) or "err:<reason>". */

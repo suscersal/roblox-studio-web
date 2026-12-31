@@ -11,11 +11,15 @@ def api_roblox_avatar3d_status():
     if not user_id.isdigit():
         return jsonify({'ok': False, 'error': _alang('userId должен быть числом', 'userId must be a number')}), 400
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': 'not_logged_in',
-                        'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.')}), 401
+        return jsonify(
+            {
+                'ok': False,
+                'error': 'not_logged_in',
+                'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.'),
+            }
+        ), 401
     try:
-        resp = _rbx_get_json(
-            f'https://thumbnails.roblox.com/v1/users/avatar-3d?userId={user_id}')
+        resp = _rbx_get_json(f'https://thumbnails.roblox.com/v1/users/avatar-3d?userId={user_id}')
 
         if isinstance(resp, dict) and 'data' in resp and resp['data']:
             item = resp['data'][0]
@@ -25,28 +29,34 @@ def api_roblox_avatar3d_status():
             item = resp
         elif isinstance(resp, dict) and resp.get('errors'):
             reason = resp['errors'][0].get('message', _alang('нет описания', 'no description'))
-            return jsonify({
-                'ok': False,
-                'error': reason,
-                'message': f'Roblox rejected the request: {reason}. Try signing out and signing in again.',
-            }), 502
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': reason,
+                    'message': f'Roblox rejected the request: {reason}. Try signing out and signing in again.',
+                }
+            ), 502
         else:
             # An unfamiliar format — we show the whole raw response so that
             # it is possible to understand what Roblox really sent (for example,
             # an anti-bot check HTML page instead of JSON).
             raw = json.dumps(resp, ensure_ascii=False)[:400]
-            return jsonify({
-                'ok': False,
-                'error': 'unexpected_response_shape',
-                'message': f"Roblox returned a response format the script does not understand. Raw response: {raw}",
-            }), 502
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': 'unexpected_response_shape',
+                    'message': f"Roblox returned a response format the script does not understand. Raw response: {raw}",
+                }
+            ), 502
         state_ = item.get('state')
-        return jsonify({
-            'ok': True,
-            'state': state_,
-            'ready': state_ == 'Completed',
-            'bundleUrl': item.get('imageUrl') if state_ == 'Completed' else None,
-        })
+        return jsonify(
+            {
+                'ok': True,
+                'state': state_,
+                'ready': state_ == 'Completed',
+                'bundleUrl': item.get('imageUrl') if state_ == 'Completed' else None,
+            }
+        )
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 502
 
@@ -57,13 +67,13 @@ def api_roblox_avatar3d_fetch():
     ready=true — immediately downloads obj/mtl/textures from the already ready
     bundleUrl (without waiting again) and packs them into ONE .zip
     written to disk (not base64 in JSON — see below).
-    
+
     userId is needed for the file name, savePath is the folder to put the zip in
     (on Android the client passes window.AndroidBridge.getDataDir(),
     because the server can't write directly to a place chosen by the user —
     it has no access to the SAF Uri; see androidSaveConfirm() in
     index.html, the same pattern already used for .rbxl).
-    
+
     Previously the files were returned as base64 inside JSON, and on the client
     an <a download> with a blob: URL was created — inside Android WebView this is
     NOT a real download, the link was just "clicked into nowhere" and
@@ -75,12 +85,19 @@ def api_roblox_avatar3d_fetch():
     user_id = request.args.get('userId', '').strip() or 'unknown'
     save_dir = request.args.get('savePath', '').strip()
     if not bundle_url.startswith('https://'):
-        return jsonify({'ok': False, 'error': _alang('bundleUrl отсутствует или некорректен', 'bundleUrl is missing or invalid')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('bundleUrl отсутствует или некорректен', 'bundleUrl is missing or invalid')}
+        ), 400
     if not save_dir:
         return jsonify({'ok': False, 'error': _alang('savePath отсутствует', 'savePath is missing')}), 400
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': 'not_logged_in',
-                        'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.')}), 401
+        return jsonify(
+            {
+                'ok': False,
+                'error': 'not_logged_in',
+                'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.'),
+            }
+        ), 401
     try:
         bundle = _rbx_get_json(bundle_url)
 
@@ -93,17 +110,18 @@ def api_roblox_avatar3d_fetch():
         with _cf.ThreadPoolExecutor(max_workers=max(2, len(tex_hashes) + 2)) as pool:
             obj_future = pool.submit(_rbx_download_cdn, bundle['obj'])
             mtl_future = pool.submit(_rbx_download_cdn, bundle['mtl'])
-            tex_futures = [pool.submit(_rbx_download_cdn, h)
-                           for h in tex_hashes]
+            tex_futures = [pool.submit(_rbx_download_cdn, h) for h in tex_hashes]
 
             obj_bytes = obj_future.result()
             mtl_bytes = mtl_future.result()
             tex_files = []
             for tex_hash, fut in zip(tex_hashes, tex_futures):
-                tex_files.append((
-                    _re.sub(r'[^a-zA-Z0-9._-]+', '_', tex_hash) + '.png',
-                    fut.result(),
-                ))
+                tex_files.append(
+                    (
+                        _re.sub(r'[^a-zA-Z0-9._-]+', '_', tex_hash) + '.png',
+                        fut.result(),
+                    )
+                )
 
         # BUG FIX: Roblox serves .mtl with texture references WITHOUT
         # an extension (for example "map_Kd 30DAY-abc123"), while we save the files
@@ -126,10 +144,8 @@ def api_roblox_avatar3d_fetch():
             zf.writestr('avatar.mtl', mtl_bytes)
             for name, data in tex_files:
                 zf.writestr(name, data)
-            meta = {'userId': user_id, 'camera': bundle.get(
-                'camera'), 'aabb': bundle.get('aabb')}
-            zf.writestr('meta.json', json.dumps(
-                meta, ensure_ascii=False, indent=2))
+            meta = {'userId': user_id, 'camera': bundle.get('camera'), 'aabb': bundle.get('aabb')}
+            zf.writestr('meta.json', json.dumps(meta, ensure_ascii=False, indent=2))
 
         response = {
             'ok': True,
@@ -145,8 +161,7 @@ def api_roblox_avatar3d_fetch():
             response['obj_text'] = obj_bytes.decode('utf-8', 'replace')
             response['mtl_text'] = mtl_text
             response['textures'] = [
-                {'name': name, 'data_url': 'data:image/png;base64,' +
-                    _b64.b64encode(data).decode('ascii')}
+                {'name': name, 'data_url': 'data:image/png;base64,' + _b64.b64encode(data).decode('ascii')}
                 for name, data in tex_files
             ]
         return jsonify(response)
@@ -224,8 +239,12 @@ def api_lighting():
     for r, c in r2c.items():
         if c == 'Atmosphere' and pmap.get(r) == lref:
             ap = props.get(r, {})
-            atmosphere = {'color': _rgb01(ap.get('Color')), 'density': num(ap.get('Density'), 0.0),
-                          'haze': num(ap.get('Haze'), 0.0), 'offset': num(ap.get('Offset'), 0.0)}
+            atmosphere = {
+                'color': _rgb01(ap.get('Color')),
+                'density': num(ap.get('Density'), 0.0),
+                'haze': num(ap.get('Haze'), 0.0),
+                'offset': num(ap.get('Offset'), 0.0),
+            }
             break
 
     lights = []
@@ -236,7 +255,7 @@ def api_lighting():
         if lpr.get('Enabled') is False:
             continue
         if not _ref_in_world(r, pmap, r2c):
-            continue    # lamps of room templates from ServerStorage took MAX_MAP_LIGHTS slots and lit up empty space
+            continue  # lamps of room templates from ServerStorage took MAX_MAP_LIGHTS slots and lit up empty space
         # the position — from the nearest ancestor with a CFrame (a Part, or an Attachment inside a Part)
         anc, pos = pmap.get(r), None
         for _ in range(4):
@@ -253,9 +272,11 @@ def api_lighting():
                         px, py, pz = get_pos(pcf)
                         m = get_rot_matrix(pcf)
                         lx, ly, lz = pos
-                        pos = (px + m[0]*lx + m[1]*ly + m[2]*lz,
-                               py + m[3]*lx + m[4]*ly + m[5]*lz,
-                               pz + m[6]*lx + m[7]*ly + m[8]*lz)
+                        pos = (
+                            px + m[0] * lx + m[1] * ly + m[2] * lz,
+                            py + m[3] * lx + m[4] * ly + m[5] * lz,
+                            pz + m[6] * lx + m[7] * ly + m[8] * lz,
+                        )
                 break
             anc = pmap.get(anc)
         if pos is None:
@@ -279,13 +300,26 @@ def api_lighting():
             direction = list(v)
         angle = num(lpr.get('Angle'), 90.0)
         flat = props.get(anc, {}).get('Size') or props.get(anc, {}).get('size')
-        if c == 'PointLight' and isinstance(flat, dict) and num(flat.get('y'), 9.0) <= 0.6 \
-                and min(num(flat.get('x'), 0.0), num(flat.get('z'), 0.0)) >= 1:
-            direction, angle = [0, -1, 0], 60.0    # a flat lamp panel: a soft ray downwards
-        lights.append({'ref': r, 'x': pos[0], 'y': pos[1], 'z': pos[2], 'b': b,
-                       'dir': direction, 'angle': angle,
-                       'range': num(lpr.get('Range'), 8.0),
-                       'color': _rgb01(lpr.get('Color')) or [1.0, 1.0, 1.0]})
+        if (
+            c == 'PointLight'
+            and isinstance(flat, dict)
+            and num(flat.get('y'), 9.0) <= 0.6
+            and min(num(flat.get('x'), 0.0), num(flat.get('z'), 0.0)) >= 1
+        ):
+            direction, angle = [0, -1, 0], 60.0  # a flat lamp panel: a soft ray downwards
+        lights.append(
+            {
+                'ref': r,
+                'x': pos[0],
+                'y': pos[1],
+                'z': pos[2],
+                'b': b,
+                'dir': direction,
+                'angle': angle,
+                'range': num(lpr.get('Range'), 8.0),
+                'color': _rgb01(lpr.get('Color')) or [1.0, 1.0, 1.0],
+            }
+        )
         if len(lights) >= MAX_MAP_LIGHTS:
             break
     # The skybox (six faces) and color correction — only what can be applied without post-processing
@@ -300,11 +334,23 @@ def api_lighting():
         elif c == 'ColorCorrectionEffect' and pmap.get(r) == lref and cc is None:
             cp = props.get(r, {})
             if cp.get('Enabled', True):
-                cc = {'brightness': num(cp.get('Brightness'), 0.0), 'contrast': num(cp.get('Contrast'), 0.0),
-                      'saturation': num(cp.get('Saturation'), 0.0),
-                      'tint': _rgb01(cp.get('TintColor')) or [1.0, 1.0, 1.0]}
-    return jsonify({'ok': True, 'found': True, 'lighting': lighting, 'atmosphere': atmosphere,
-                    'lights': lights, 'sky': sky, 'colorCorrection': cc})
+                cc = {
+                    'brightness': num(cp.get('Brightness'), 0.0),
+                    'contrast': num(cp.get('Contrast'), 0.0),
+                    'saturation': num(cp.get('Saturation'), 0.0),
+                    'tint': _rgb01(cp.get('TintColor')) or [1.0, 1.0, 1.0],
+                }
+    return jsonify(
+        {
+            'ok': True,
+            'found': True,
+            'lighting': lighting,
+            'atmosphere': atmosphere,
+            'lights': lights,
+            'sky': sky,
+            'colorCorrection': cc,
+        }
+    )
 
 
 _children_cache = {'pid': None, 'map': None}
@@ -338,8 +384,14 @@ def api_outfit_item(ref):
     p = props.get(ref, {})
     kids = _children_of(parsed)
     if cls == 'BodyColors':
-        keys = {'Head': 'HeadColor3', 'Torso': 'TorsoColor3', 'LeftArm': 'LeftArmColor3',
-                'RightArm': 'RightArmColor3', 'LeftLeg': 'LeftLegColor3', 'RightLeg': 'RightLegColor3'}
+        keys = {
+            'Head': 'HeadColor3',
+            'Torso': 'TorsoColor3',
+            'LeftArm': 'LeftArmColor3',
+            'RightArm': 'RightArmColor3',
+            'LeftLeg': 'LeftLegColor3',
+            'RightLeg': 'RightLegColor3',
+        }
         cols = {}
         for limb, pk in keys.items():
             c = _rgb01(p.get(pk))
@@ -361,8 +413,11 @@ def api_outfit_item(ref):
     if r2c[handle] == 'MeshPart':
         mid = _rbxassetid_num(hp.get('MeshId'))
         if mid:
-            mesh = {'kind': 'meshpart', 'meshId': mid,
-                    'textureId': _rbxassetid_num(hp.get('TextureID') or hp.get('TextureId'))}
+            mesh = {
+                'kind': 'meshpart',
+                'meshId': mid,
+                'textureId': _rbxassetid_num(hp.get('TextureID') or hp.get('TextureId')),
+            }
     else:
         for k in hkids:
             if r2c.get(k) == 'SpecialMesh':
@@ -370,10 +425,21 @@ def api_outfit_item(ref):
                 mid = _rbxassetid_num(sp.get('MeshId'))
                 if mid:
                     sc, of = sp.get('Scale') or {}, sp.get('Offset') or {}
-                    mesh = {'kind': 'special', 'meshId': mid,
-                            'textureId': _rbxassetid_num(sp.get('TextureId')),
-                            'scale': [safe_float(sc.get('x', 1), 1), safe_float(sc.get('y', 1), 1), safe_float(sc.get('z', 1), 1)],
-                            'offset': [safe_float(of.get('x', 0), 0), safe_float(of.get('y', 0), 0), safe_float(of.get('z', 0), 0)]}
+                    mesh = {
+                        'kind': 'special',
+                        'meshId': mid,
+                        'textureId': _rbxassetid_num(sp.get('TextureId')),
+                        'scale': [
+                            safe_float(sc.get('x', 1), 1),
+                            safe_float(sc.get('y', 1), 1),
+                            safe_float(sc.get('z', 1), 1),
+                        ],
+                        'offset': [
+                            safe_float(of.get('x', 0), 0),
+                            safe_float(of.get('y', 0), 0),
+                            safe_float(of.get('z', 0), 0),
+                        ],
+                    }
                 break
 
     weld = None
@@ -381,8 +447,11 @@ def api_outfit_item(ref):
         if r2c.get(k) in ('Weld', 'ManualWeld'):
             wp = props[k]
             p0 = wp.get('Part0')
-            weld = {'part0': props.get(p0, {}).get('Name') if p0 in props else None,
-                    'c0': _cf12(wp.get('C0')), 'c1': _cf12(wp.get('C1'))}
+            weld = {
+                'part0': props.get(p0, {}).get('Name') if p0 in props else None,
+                'c0': _cf12(wp.get('C0')),
+                'c1': _cf12(wp.get('C1')),
+            }
             break
     att = None
     for k in hkids:
@@ -390,8 +459,18 @@ def api_outfit_item(ref):
             ap = props[k]
             att = {'name': ap.get('Name'), 'cf': _cf12(ap.get('CFrame'))}
             break
-    return jsonify({'ok': True, 'cls': 'Accessory', 'name': p.get('Name'), 'mesh': mesh, 'size': size,
-                    'color': get_part_color(hp), 'weld': weld, 'attachment': att})
+    return jsonify(
+        {
+            'ok': True,
+            'cls': 'Accessory',
+            'name': p.get('Name'),
+            'mesh': mesh,
+            'size': size,
+            'color': get_part_color(hp),
+            'weld': weld,
+            'attachment': att,
+        }
+    )
 
 
 @flask_app.route('/api/tool_item/<int:ref>')
@@ -412,8 +491,10 @@ def api_tool_item(ref):
         stack = list(kids.get(k, [])) + stack
         if r2c.get(k) in BASE and isinstance(props.get(k, {}).get('CFrame'), dict):
             parts.append(k)
-    handle = next((k for k in kids.get(ref, []) if r2c.get(k) in BASE and props[k].get('Name') == 'Handle'),
-                  parts[0] if parts else None)
+    handle = next(
+        (k for k in kids.get(ref, []) if r2c.get(k) in BASE and props[k].get('Name') == 'Handle'),
+        parts[0] if parts else None,
+    )
     if handle is None:
         return jsonify({'ok': False, 'error': _alang('у Tool нет Handle', 'the Tool has no Handle')})
     hcf = props[handle]['CFrame']
@@ -438,8 +519,11 @@ def api_tool_item(ref):
         if r2c[k] == 'MeshPart':
             mid = _rbxassetid_num(pr.get('MeshId'))
             if mid:
-                mesh = {'kind': 'meshpart', 'meshId': mid,
-                        'textureId': _rbxassetid_num(pr.get('TextureID') or pr.get('TextureId'))}
+                mesh = {
+                    'kind': 'meshpart',
+                    'meshId': mid,
+                    'textureId': _rbxassetid_num(pr.get('TextureID') or pr.get('TextureId')),
+                }
         else:
             for c in kids.get(k, []):
                 if r2c.get(c) == 'SpecialMesh':
@@ -447,15 +531,35 @@ def api_tool_item(ref):
                     mid = _rbxassetid_num(sp.get('MeshId'))
                     if mid:
                         sc, of = sp.get('Scale') or {}, sp.get('Offset') or {}
-                        mesh = {'kind': 'special', 'meshId': mid,
-                                'textureId': _rbxassetid_num(sp.get('TextureId')),
-                                'scale': [safe_float(sc.get('x', 1), 1), safe_float(sc.get('y', 1), 1), safe_float(sc.get('z', 1), 1)],
-                                'offset': [safe_float(of.get('x', 0), 0), safe_float(of.get('y', 0), 0), safe_float(of.get('z', 0), 0)]}
+                        mesh = {
+                            'kind': 'special',
+                            'meshId': mid,
+                            'textureId': _rbxassetid_num(sp.get('TextureId')),
+                            'scale': [
+                                safe_float(sc.get('x', 1), 1),
+                                safe_float(sc.get('y', 1), 1),
+                                safe_float(sc.get('z', 1), 1),
+                            ],
+                            'offset': [
+                                safe_float(of.get('x', 0), 0),
+                                safe_float(of.get('y', 0), 0),
+                                safe_float(of.get('z', 0), 0),
+                            ],
+                        }
                     break
         shape = pr.get('shape', pr.get('Shape'))
-        out.append({'ref': k, 'name': pr.get('Name'), 'size': size, 'color': get_part_color(pr), 'transparency': tr,
-                    'shape': {0: 'sphere', 2: 'cylinder'}.get(shape, 'box') if r2c[k] == 'Part' else 'box',
-                    'mesh': mesh, 'cf': rel_cf(pr['CFrame'])})
+        out.append(
+            {
+                'ref': k,
+                'name': pr.get('Name'),
+                'size': size,
+                'color': get_part_color(pr),
+                'transparency': tr,
+                'shape': {0: 'sphere', 2: 'cylinder'}.get(shape, 'box') if r2c[k] == 'Part' else 'box',
+                'mesh': mesh,
+                'cf': rel_cf(pr['CFrame']),
+            }
+        )
     if not out:
         return jsonify({'ok': False, 'error': _alang('у Tool нет видимых деталей', 'the Tool has no visible parts')})
     # joints (Motor6D/Weld): the client moves Part1 relative to the Handle when a script changes joint.C0 (a key press etc.)
@@ -469,8 +573,16 @@ def api_tool_item(ref):
             except (TypeError, ValueError):
                 pass
     grip = props[ref].get('Grip')
-    return jsonify({'ok': True, 'cls': 'Tool', 'name': props[ref].get('Name'), 'parts': out, 'joints': joints,
-                    'grip': _cf12(grip) if isinstance(grip, dict) else None})
+    return jsonify(
+        {
+            'ok': True,
+            'cls': 'Tool',
+            'name': props[ref].get('Name'),
+            'parts': out,
+            'joints': joints,
+            'grip': _cf12(grip) if isinstance(grip, dict) else None,
+        }
+    )
 
 
 @flask_app.route('/api/roblox/me')
@@ -485,15 +597,23 @@ def api_roblox_me():
         uid = d.get('id') if isinstance(d, dict) else None
         if not uid:
             raise RuntimeError(_alang('в ответе нет id', 'no id in the response'))
-        return jsonify({'ok': True, 'loggedIn': True, 'userId': uid,
-                        'name': d.get('name') or '',
-                        'displayName': d.get('displayName') or d.get('name') or ''})
+        return jsonify(
+            {
+                'ok': True,
+                'loggedIn': True,
+                'userId': uid,
+                'name': d.get('name') or '',
+                'displayName': d.get('displayName') or d.get('name') or '',
+            }
+        )
     except Exception as e:
         # HTTP 401 etc. — the cookie is invalid: we consider that there is no sign-in
         return jsonify({'ok': True, 'loggedIn': False, 'error': str(e)})
 
 
-PLAY_AVATAR_TTL = 7 * 24 * 3600  # a week: an avatar changes rarely, while Roblox's generation is slow (up to a minute of waiting). A stale copy is returned later too (allowStale=1) if the refresh failed
+PLAY_AVATAR_TTL = (
+    7 * 24 * 3600
+)  # a week: an avatar changes rarely, while Roblox's generation is slow (up to a minute of waiting). A stale copy is returned later too (allowStale=1) if the refresh failed
 
 
 def _play_avatar_cache_path(user_id):
@@ -508,13 +628,16 @@ def api_roblox_play_avatar():
     comes here again with a bundleUrl);
     2) userId + bundleUrl — downloads, puts it into the cache and returns it."""
     import time as _time
+
     user_id = request.args.get('userId', '').strip()
     if not user_id.isdigit():
         return jsonify({'ok': False, 'error': _alang('userId должен быть числом', 'userId must be a number')}), 400
     cp = _play_avatar_cache_path(user_id)
     try:
         cf = _cache_find(cp)
-        allow_stale = request.args.get('allowStale', '') == '1'   # the client asks for a copy of any age (the refresh failed)
+        allow_stale = (
+            request.args.get('allowStale', '') == '1'
+        )  # the client asks for a copy of any age (the refresh failed)
         if cf is not None and (allow_stale or _time.time() - cf.stat().st_mtime < PLAY_AVATAR_TTL):
             cached_json = _cache_read_file(cf)
             if cached_json is not None:
@@ -527,10 +650,16 @@ def api_roblox_play_avatar():
     if not bundle_url.startswith('https://'):
         return jsonify({'ok': False, 'error': _alang('bundleUrl некорректен', 'bundleUrl is invalid')}), 400
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': 'not_logged_in',
-                        'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.')}), 401
+        return jsonify(
+            {
+                'ok': False,
+                'error': 'not_logged_in',
+                'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.'),
+            }
+        ), 401
     try:
         import concurrent.futures as _cf
+
         bundle = _rbx_get_json(bundle_url)
         tex_hashes = bundle.get('textures', [])
         with _cf.ThreadPoolExecutor(max_workers=max(2, len(tex_hashes) + 2)) as pool:
@@ -538,21 +667,23 @@ def api_roblox_play_avatar():
             mtl_f = pool.submit(_rbx_download_cdn, bundle['mtl'])
             tex_f = [pool.submit(_rbx_download_cdn, h) for h in tex_hashes]
             obj_bytes, mtl_bytes = obj_f.result(), mtl_f.result()
-            tex_files = [(_re.sub(r'[^a-zA-Z0-9._-]+', '_', h) + '.png', f.result())
-                         for h, f in zip(tex_hashes, tex_f)]
+            tex_files = [(_re.sub(r'[^a-zA-Z0-9._-]+', '_', h) + '.png', f.result()) for h, f in zip(tex_hashes, tex_f)]
         # as in /avatar3d/fetch: Roblox writes textures in .mtl without an extension
         mtl_text = mtl_bytes.decode('utf-8', 'replace')
         for h in tex_hashes:
             mtl_text = _re.sub(r'(?<![\w.])' + _re.escape(h) + r'(?!\.\w)', h + '.png', mtl_text)
         payload = {
-            'ok': True, 'cached': True,
+            'ok': True,
+            'cached': True,
             'obj_text': obj_bytes.decode('utf-8', 'replace'),
             'mtl_text': mtl_text,
-            'textures': [{'name': n, 'data_url': 'data:image/png;base64,' +
-                          _b64.b64encode(d).decode('ascii')} for n, d in tex_files],
+            'textures': [
+                {'name': n, 'data_url': 'data:image/png;base64,' + _b64.b64encode(d).decode('ascii')}
+                for n, d in tex_files
+            ],
         }
         try:
-            for sfx in ('',) + _CACHE_CODEC_SUFFIXES:   # we replace the old entry (in any form) with a new one
+            for sfx in ('',) + _CACHE_CODEC_SUFFIXES:  # we replace the old entry (in any form) with a new one
                 try:
                     cp.with_name(cp.name + sfx).unlink()
                 except OSError:
@@ -565,19 +696,21 @@ def api_roblox_play_avatar():
         return jsonify({'ok': False, 'error': str(e)}), 502
 
 
-SERVER_BUILD = '2026-11-10 · tween-easing'   # must match BUILD_LABEL in script.js and --css-build in style.css
+SERVER_BUILD = '2026-11-10 · tween-easing'  # must match BUILD_LABEL in script.js and --css-build in style.css
 
 
 @flask_app.route('/api/status')
 def api_status():
     parsed = state['parsed']
-    return jsonify({
-        'ok': True,
-        'build': SERVER_BUILD,
-        'loaded': parsed is not None,
-        'file': state['file_path'],
-        'count': len(parsed['referent_to_class']) if parsed else 0,
-    })
+    return jsonify(
+        {
+            'ok': True,
+            'build': SERVER_BUILD,
+            'loaded': parsed is not None,
+            'file': state['file_path'],
+            'count': len(parsed['referent_to_class']) if parsed else 0,
+        }
+    )
 
 
 # Lua Output log files — each Play run writes to its own file under logs/, and
@@ -667,6 +800,7 @@ def _no_cache(resp):
 
 def _asset_version():
     import hashlib
+
     h = hashlib.md5()
     for name in ('script.js', 'style.css'):
         try:
@@ -682,8 +816,9 @@ def index():
     # ?v=<hash> in the links to script.js/style.css — a WebView can't serve
     # an old copy from its cache after the files are replaced.
     v = _asset_version()
-    html = HTML_TEMPLATE.replace('src="script.js"', 'src="script.js?v=%s"' % v) \
-                        .replace('href="style.css"', 'href="style.css?v=%s"' % v)
+    html = HTML_TEMPLATE.replace('src="script.js"', 'src="script.js?v=%s"' % v).replace(
+        'href="style.css"', 'href="style.css?v=%s"' % v
+    )
     return _no_cache(Response(html, mimetype='text/html'))
 
 
@@ -742,7 +877,7 @@ def script_js():
 try:
     with open("assistant.js", "r", encoding="utf-8") as file:
         ASSISTANT_JS = file.read()
-except OSError:   # no file (an old build) — the editor works without the assistant
+except OSError:  # no file (an old build) — the editor works without the assistant
     ASSISTANT_JS = '/* assistant.js not found */'
 
 
@@ -752,9 +887,9 @@ except OSError:   # no file (an old build) — the editor works without the assi
 import uuid
 
 _RBX_AI_URL = 'roblox://studio-assistant'
-_RBX_AI_API = 'https://apis.roblox.com//studio-assistant/v1/conversation'   # double slash: as captured
+_RBX_AI_API = 'https://apis.roblox.com//studio-assistant/v1/conversation'  # double slash: as captured
 _RBX_AI_HUB = 'realtime-signalr.roblox.com'
-_RBX_AI_HUB_SNI = 'apis.roblox.com'   # fallback TLS name; Host stays the hub
+_RBX_AI_HUB_SNI = 'apis.roblox.com'  # fallback TLS name; Host stays the hub
 _RBX_AI_UA = 'RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; RobloxDirectDownload)'
 
 
@@ -768,6 +903,7 @@ class _RbxWS:
     @classmethod
     def connect(cls, host, path, cookie, timeout=20):
         import socket, ssl, hashlib
+
         errors, sock = [], None
         for server_name, tls12 in ((host, False), (host, True), (_RBX_AI_HUB_SNI, False)):
             raw = socket.create_connection((host, 443), timeout=timeout)
@@ -785,8 +921,7 @@ class _RbxWS:
                 # Some networks reset the TLS handshake when the SNI contains
                 # "signalr". The same edge routes by the HTTP Host header, and
                 # *.roblox.com covers both names, so retry with a neutral SNI.
-                errors.append('%s%s: %s' % (
-                    server_name, ' TLS1.2' if tls12 else '', exc))
+                errors.append('%s%s: %s' % (server_name, ' TLS1.2' if tls12 else '', exc))
                 try:
                     raw.close()
                 except OSError:
@@ -799,8 +934,7 @@ class _RbxWS:
         request = (
             'GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
             'Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: %s\r\n'
-            'Cache-Control: no-cache\r\nPragma: no-cache\r\nCookie: %s\r\n\r\n'
-            % (path, host, key, _RBX_AI_UA, cookie)
+            'Cache-Control: no-cache\r\nPragma: no-cache\r\nCookie: %s\r\n\r\n' % (path, host, key, _RBX_AI_UA, cookie)
         )
         try:
             sock.sendall(request.encode('ascii'))
@@ -957,12 +1091,21 @@ def _rbx_ai_body(system, msgs, image=None, thread_id=None):
         thread_id = str(uuid.UUID(str(thread_id)))
     except (ValueError, TypeError, AttributeError):
         thread_id = uid()
-    return {'isDebugMode': True, 'threadId': thread_id, 'useAgenticMode': False,
-            'messageId': uid(), 'requestId': uid(), 'newQuotaChecking': True,
-            'firstMessage': True,
-            'conversation': {'system': '', 'tools': [], 'messages': out,
-                             'llm_config': {'parallel_tool_calls': True, 'model': 'auto',
-                                            'max_tokens': 16000, 'thinking_mode': 'auto'}}}
+    return {
+        'isDebugMode': True,
+        'threadId': thread_id,
+        'useAgenticMode': False,
+        'messageId': uid(),
+        'requestId': uid(),
+        'newQuotaChecking': True,
+        'firstMessage': True,
+        'conversation': {
+            'system': '',
+            'tools': [],
+            'messages': out,
+            'llm_config': {'parallel_tool_calls': True, 'model': 'auto', 'max_tokens': 16000, 'thinking_mode': 'auto'},
+        },
+    }
 
 
 def _rbx_ai_events(ws, request_id):
@@ -1002,8 +1145,7 @@ def _rbx_ai_events(ws, request_id):
             raise OSError('SignalR: %s' % m.get('error', 'server closed the connection'))
 
         args = m.get('arguments') or []
-        if m.get('type') != 1 or m.get('target') != 'notification' \
-                or len(args) < 2 or args[0] != 'AssistantPlugin':
+        if m.get('type') != 1 or m.get('target') != 'notification' or len(args) < 2 or args[0] != 'AssistantPlugin':
             continue
         try:
             env = json.loads(args[1])
@@ -1021,8 +1163,7 @@ def _rbx_ai_events(ws, request_id):
             ev = pending.pop(want)
             want += 1
             yield ev
-            if ev.get('type') in ('message_stop', 'error', 'stream_error',
-                                  'input_token_limit_error', 'client_error'):
+            if ev.get('type') in ('message_stop', 'error', 'stream_error', 'input_token_limit_error', 'client_error'):
                 return
     raise OSError('SignalR: timed out waiting for AssistantPlugin notifications')
 
@@ -1032,15 +1173,29 @@ def _rbx_ai_chat(system, msgs, image=None, thread_id=None):
         return jsonify({'ok': False, 'error': text}), code
 
     if _roblox_cookie() is None:
-        return fail(_alang('Войди в аккаунт Roblox (окно «Аккаунт») или выбери другого провайдера в ⚙',
-                           'Sign in to Roblox («Account» window) or pick another provider in ⚙'), 400)
+        return fail(
+            _alang(
+                'Войди в аккаунт Roblox (окно «Аккаунт») или выбери другого провайдера в ⚙',
+                'Sign in to Roblox («Account» window) or pick another provider in ⚙',
+            ),
+            400,
+        )
     body = _rbx_ai_body(system, msgs, image, thread_id)
     ws = None
     try:
-        ws = _rbx_ai_connect()      # before the POST, otherwise the first events are lost
-        st, data = _oc_cookie_call('POST', _RBX_AI_API, body=body, headers={
-            'User-Agent': _RBX_AI_UA, 'Requester': 'Client', 'PlayerCount': '0',
-            'Roblox-Place-Id': '0', 'Roblox-Universe-Id': '0'})
+        ws = _rbx_ai_connect()  # before the POST, otherwise the first events are lost
+        st, data = _oc_cookie_call(
+            'POST',
+            _RBX_AI_API,
+            body=body,
+            headers={
+                'User-Agent': _RBX_AI_UA,
+                'Requester': 'Client',
+                'PlayerCount': '0',
+                'Roblox-Place-Id': '0',
+                'Roblox-Universe-Id': '0',
+            },
+        )
         if not 200 <= st < 300:
             raise OSError('HTTP %d: %s' % (st, str(data)[:500]))
     except Exception as e:
@@ -1065,8 +1220,9 @@ def _rbx_ai_chat(system, msgs, image=None, thread_id=None):
         finally:
             ws.close()
 
-    return Response(gen(), mimetype='text/plain; charset=utf-8',
-                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+    return Response(
+        gen(), mimetype='text/plain; charset=utf-8', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'}
+    )
 
 
 # ---------- Agentic mode: Studio tool catalog, agent prompt, turns ----------
@@ -1075,8 +1231,11 @@ import atexit as _mcp_atexit
 import hashlib as _mcp_hashlib
 import queue as _mcp_queue
 
-_DM_PROP = {'type': 'string', 'enum': ['Edit', 'Client', 'Server'],
-            'description': 'Target DataModel: Edit (the open place), Client or Server (during a playtest).'}
+_DM_PROP = {
+    'type': 'string',
+    'enum': ['Edit', 'Client', 'Server'],
+    'description': 'Target DataModel: Edit (the open place), Client or Server (during a playtest).',
+}
 _DM_REQUIRED = ['datamodel_type']
 
 
@@ -1112,148 +1271,340 @@ _STR_ARR = _arr({'type': 'string'})
 
 # Mirrors the 42-tool catalog captured from Roblox Studio (docs/studio-reference/assistant-api.md).
 _RBX_STUDIO_TOOLS = [
-    _rbx_tool('studio_upload_image',
-              'Upload images from local HTTP/img URLs to Roblox Asset Server and map each imagePath to an assetId.',
-              {'imagePaths': _arr(_STR)}, ['imagePaths']),
-    _rbx_tool('studio_search_game_tree',
-              'Explore the game hierarchy with flat JSON filters. path is a slash-separated instance path; '
-              'keywords filter by name; instance_type filters by ClassName; head_limit caps the result count.',
-              {'datamodel_type': _dm_prop(), 'path': _STR, 'head_limit': _INT,
-               'instance_type': _STR, 'keywords': _arr(_STR), 'max_depth': _INT},
-              ['datamodel_type']),
-    _rbx_tool('studio_script_search',
-              'Fuzzy search scripts by name and return matching script paths.',
-              {'keywords': _STR, 'datamodel_type': _dm_prop()}, ['keywords', 'datamodel_type']),
-    _rbx_tool('studio_skill',
-              'Retrieve detailed skill/reference knowledge by skill_name.',
-              {'skill_name': _STR}, ['skill_name']),
-    _rbx_tool('studio_multi_edit',
-              'Apply multiple edits to one script file at file_path (a script path); can also create a new script when className is given. '
-              'Each edit has old_string/new_string or search/replace (optionally replace_all).',
-              {'file_path': _STR, 'edits': _arr(_obj({'old_string': _STR, 'new_string': _STR,
-                                                      'search': _STR, 'replace': _STR,
-                                                      'start_line': _INT, 'end_line': _INT,
-                                                      'insert_after_line': _INT, 'replace_all': _BOOL})),
-               'datamodel_type': _dm_prop(), 'className': _STR},
-              ['file_path', 'edits', 'datamodel_type']),
-    _rbx_tool('studio_get_console_output',
-              'Read the Studio output/console log (prints, warnings and errors).',
-              {}),
-    _rbx_tool('studio_user_mouse_input',
-              'Send mouse actions (move/click/scroll/wait) to the playtest client or a plugin GUI.',
-              {'actions': _arr(_obj()), 'datamodel_type': _dm_prop(), 'plugin_gui_id': _STR},
-              ['actions', 'datamodel_type']),
-    _rbx_tool('studio_auto_setup_avatar',
-              'Rig a static Model as an R15 avatar.',
-              {'enable_additional_head_processing': _BOOL, 'reduce_triangles': _BOOL,
-               'non_humanoid_rigging': _BOOL, 'r15_plus': _BOOL, 'decal_to_dynamic_head': _BOOL,
-               'setup_type': _STR, 'instance_path': _STR, 'align_front_angle': _NUM,
-               'classifications': _arr(), 'async': _BOOL}),
-    _rbx_tool('studio_from_history', 'Recall content from compacted conversation history.',
-              {'key': _STR, 'type': _STR}, ['key', 'type']),
-    _rbx_tool('studio_complete_todo_items', 'Mark persistent plan todo items completed (1-based indices).',
-              {'indices': _arr(_INT)}, ['indices']),
-    _rbx_tool('studio_ask_questions',
-              'Ask the user structured questions and collect answers. questions is an array of objects with a question text and options.',
-              {'questions': _arr(_obj({'question': _STR, 'options': _arr(_STR), 'header': _STR})),
-               'skipReview': _BOOL}, ['questions']),
-    _rbx_tool('studio_execute_luau',
-              'Execute Luau code in the Edit/Client/Server DataModel and return its result (use return ... to return a value). '
-              'The code runs with access to workspace, game, script and the Roblox API.',
-              {'code': _STR, 'datamodel_type': _dm_prop(), 'timeout': _NUM},
-              ['code', 'datamodel_type']),
-    _rbx_tool('studio_inspect_instance',
-              'Inspect an instance: its class, properties, attributes and children. path is a slash-separated instance path.',
-              {'path': _STR, 'datamodel_type': _dm_prop()}, ['path', 'datamodel_type']),
-    _rbx_tool('studio_store_image', 'Load a local image and return an IMAGEID_<id> URI.',
-              {'filePath': _STR}, ['filePath']),
-    _rbx_tool('studio_http_get', 'HTTP GET content from a URL, optionally searching it for a keyword.',
-              {'url': _STR, 'return_full': _BOOL, 'context_lines': _INT, 'query': _STR}, ['url']),
-    _rbx_tool('studio_character_navigation',
-              'Navigate the playtest character to a position (x,y,z) or to an instance_path.',
-              {'datamodel_type': _dm_prop(), 'x': _NUM, 'y': _NUM, 'z': _NUM,
-               'speed_multiplier': _NUM, 'instance_path': _STR}, ['datamodel_type']),
-    _rbx_tool('studio_list_plugin_actions',
-              'List Studio toggle actions (plugins/settings/tools) with ids and state.', {}),
+    _rbx_tool(
+        'studio_upload_image',
+        'Upload images from local HTTP/img URLs to Roblox Asset Server and map each imagePath to an assetId.',
+        {'imagePaths': _arr(_STR)},
+        ['imagePaths'],
+    ),
+    _rbx_tool(
+        'studio_search_game_tree',
+        'Explore the game hierarchy with flat JSON filters. path is a slash-separated instance path; '
+        'keywords filter by name; instance_type filters by ClassName; head_limit caps the result count.',
+        {
+            'datamodel_type': _dm_prop(),
+            'path': _STR,
+            'head_limit': _INT,
+            'instance_type': _STR,
+            'keywords': _arr(_STR),
+            'max_depth': _INT,
+        },
+        ['datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_script_search',
+        'Fuzzy search scripts by name and return matching script paths.',
+        {'keywords': _STR, 'datamodel_type': _dm_prop()},
+        ['keywords', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_skill',
+        'Retrieve detailed skill/reference knowledge by skill_name.',
+        {'skill_name': _STR},
+        ['skill_name'],
+    ),
+    _rbx_tool(
+        'studio_multi_edit',
+        'Apply multiple edits to one script file at file_path (a script path); can also create a new script when className is given. '
+        'Each edit has old_string/new_string or search/replace (optionally replace_all).',
+        {
+            'file_path': _STR,
+            'edits': _arr(
+                _obj(
+                    {
+                        'old_string': _STR,
+                        'new_string': _STR,
+                        'search': _STR,
+                        'replace': _STR,
+                        'start_line': _INT,
+                        'end_line': _INT,
+                        'insert_after_line': _INT,
+                        'replace_all': _BOOL,
+                    }
+                )
+            ),
+            'datamodel_type': _dm_prop(),
+            'className': _STR,
+        },
+        ['file_path', 'edits', 'datamodel_type'],
+    ),
+    _rbx_tool('studio_get_console_output', 'Read the Studio output/console log (prints, warnings and errors).', {}),
+    _rbx_tool(
+        'studio_user_mouse_input',
+        'Send mouse actions (move/click/scroll/wait) to the playtest client or a plugin GUI.',
+        {'actions': _arr(_obj()), 'datamodel_type': _dm_prop(), 'plugin_gui_id': _STR},
+        ['actions', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_auto_setup_avatar',
+        'Rig a static Model as an R15 avatar.',
+        {
+            'enable_additional_head_processing': _BOOL,
+            'reduce_triangles': _BOOL,
+            'non_humanoid_rigging': _BOOL,
+            'r15_plus': _BOOL,
+            'decal_to_dynamic_head': _BOOL,
+            'setup_type': _STR,
+            'instance_path': _STR,
+            'align_front_angle': _NUM,
+            'classifications': _arr(),
+            'async': _BOOL,
+        },
+    ),
+    _rbx_tool(
+        'studio_from_history',
+        'Recall content from compacted conversation history.',
+        {'key': _STR, 'type': _STR},
+        ['key', 'type'],
+    ),
+    _rbx_tool(
+        'studio_complete_todo_items',
+        'Mark persistent plan todo items completed (1-based indices).',
+        {'indices': _arr(_INT)},
+        ['indices'],
+    ),
+    _rbx_tool(
+        'studio_ask_questions',
+        'Ask the user structured questions and collect answers. questions is an array of objects with a question text and options.',
+        {'questions': _arr(_obj({'question': _STR, 'options': _arr(_STR), 'header': _STR})), 'skipReview': _BOOL},
+        ['questions'],
+    ),
+    _rbx_tool(
+        'studio_execute_luau',
+        'Execute Luau code in the Edit/Client/Server DataModel and return its result (use return ... to return a value). '
+        'The code runs with access to workspace, game, script and the Roblox API.',
+        {'code': _STR, 'datamodel_type': _dm_prop(), 'timeout': _NUM},
+        ['code', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_inspect_instance',
+        'Inspect an instance: its class, properties, attributes and children. path is a slash-separated instance path.',
+        {'path': _STR, 'datamodel_type': _dm_prop()},
+        ['path', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_store_image', 'Load a local image and return an IMAGEID_<id> URI.', {'filePath': _STR}, ['filePath']
+    ),
+    _rbx_tool(
+        'studio_http_get',
+        'HTTP GET content from a URL, optionally searching it for a keyword.',
+        {'url': _STR, 'return_full': _BOOL, 'context_lines': _INT, 'query': _STR},
+        ['url'],
+    ),
+    _rbx_tool(
+        'studio_character_navigation',
+        'Navigate the playtest character to a position (x,y,z) or to an instance_path.',
+        {
+            'datamodel_type': _dm_prop(),
+            'x': _NUM,
+            'y': _NUM,
+            'z': _NUM,
+            'speed_multiplier': _NUM,
+            'instance_path': _STR,
+        },
+        ['datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_list_plugin_actions', 'List Studio toggle actions (plugins/settings/tools) with ids and state.', {}
+    ),
     _rbx_tool('studio_list_plugin_guis', 'List visible plugin GUIs/widgets.', {}),
-    _rbx_tool('studio_save_place',
-              'Save the place open in Roblox Studio, the same way the user pressing Ctrl+S would. Never publishes.',
-              {'notes': _STR}),
-    _rbx_tool('studio_script_read', 'Read a script with line numbers.',
-              {'target_file': _STR, 'datamodel_type': _dm_prop(),
-               'start_line_one_indexed': _INT, 'end_line_one_indexed_inclusive': _INT,
-               'should_read_entire_file': _BOOL}, ['target_file', 'datamodel_type']),
-    _rbx_tool('studio_generate_animation_from_video',
-              'Convert a local .mp4/.mov video into a KeyframeSequence.',
-              {'video_path': _STR, 'datamodel_type': _dm_prop(), 'instance_path': _STR},
-              ['video_path', 'datamodel_type']),
-    _rbx_tool('studio_start_stop_play', 'Start or stop a playtest.',
-              {'is_start': _BOOL}, ['is_start']),
-    _rbx_tool('studio_create_skill', 'Create and publish a custom skill.',
-              {'skill_name': _STR, 'skill_description': _STR, 'skill_body': _STR},
-              ['skill_name', 'skill_description', 'skill_body']),
-    _rbx_tool('studio_subagent', 'Launch a specialized subagent.',
-              {'task': _STR, 'description': _STR, 'subagent_type': _STR},
-              ['task', 'description', 'subagent_type']),
-    _rbx_tool('studio_get_studio_state',
-              'Get the play state (whether a playtest is running) and the available DataModel types.', {}),
-    _rbx_tool('studio_generate_texture', 'AI re-texture a MeshPart/Model.',
-              {'model': _STR, 'keepExistingUv': _BOOL, 'textPrompt': _STR, 'async': _BOOL,
-               'instance_path': _STR, 'hintImage': _STR}),
-    _rbx_tool('studio_generate_scene', 'AI-generate a scene from text/images.',
-              {'textPrompt': _STR, 'images': _arr(), 'boundingBoxSize': _arr(_NUM),
-               'boundingBoxPosition': _arr(_NUM), 'useMeshGen': _BOOL, 'async': _BOOL}),
-    _rbx_tool('studio_open_plugin', 'Toggle a Studio plugin action/window.',
-              {'plugin_id': _STR, 'item_id': _STR, 'plugin_type': _STR, 'data_model': _STR, 'open': _BOOL},
-              ['plugin_id', 'item_id']),
-    _rbx_tool('studio_script_grep', 'Search all script contents for query (capped at 50 matches).',
-              {'query': _STR, 'datamodel_type': _dm_prop()}, ['query', 'datamodel_type']),
-    _rbx_tool('studio_wait_job_finished', 'Wait for a background job to reach a terminal state.',
-              {'jobId': _STR, 'timeout': _NUM}, ['jobId']),
-    _rbx_tool('studio_generate_procedural_model',
-              'Create a ProceduralModel from a prompt/image.',
-              {'prompt': _STR, 'attachedImageUri': _STR, 'partNames': _arr(_STR),
-               'async': _BOOL, 'segmentation': _BOOL}, ['prompt']),
-    _rbx_tool('studio_generate_animation',
-              'Generate an R15+ animation or upscale an R6 animation.',
-              {'textPrompt': _STR, 'datamodel_type': _dm_prop(), 'duration': _NUM,
-               'instance_path': _STR, 'inputAssetId': _STR}),
-    _rbx_tool('studio_segment_mesh', 'Split a mesh into up to 5 named sub-parts.',
-              {'parts': _arr(), 'instance_path': _STR}, ['parts']),
-    _rbx_tool('studio_update_plan', 'Update an existing persistent plan.',
-              {'planId': _STR, 'completeDescription': _STR, 'todo': _arr(), 'summary': _STR, 'title': _STR},
-              ['planId']),
-    _rbx_tool('studio_generate_material',
-              'Generate a material variant and return its BaseMaterial/Name.',
-              {'materialPattern': _STR, 'materialId': _STR, 'baseMaterial': _STR,
-               'materialDescription': _STR, 'async': _BOOL},
-              ['materialPattern', 'materialId', 'baseMaterial', 'materialDescription']),
-    _rbx_tool('studio_generate_avatar', 'Generate and insert a rigged R15 avatar.',
-              {'textPrompt': _STR, 'attachedImageUri': _STR, 'async': _BOOL, 'r15Plus': _BOOL,
-               'avatarName': _STR, 'dynamicHead': _BOOL, 'pipelineName': _STR}, ['textPrompt']),
-    _rbx_tool('studio_user_keyboard_input',
-              'Send keyboard/text input during a playtest or to a plugin window.',
-              {'actions': _arr(_obj()), 'datamodel_type': _dm_prop(), 'plugin_gui_id': _STR},
-              ['actions', 'datamodel_type']),
-    _rbx_tool('studio_video_capture', 'Start or stop recording playtest video.',
-              {'is_start': _BOOL, 'datamodel_type': _dm_prop()}, ['is_start', 'datamodel_type']),
-    _rbx_tool('studio_generate_mesh', 'Generate a textured 3D mesh from text/image.',
-              {'maxTriangles': _INT, 'partNames': _arr(_STR), 'size': _arr(_NUM),
-               'textPrompt': _STR, 'segmentation': _BOOL, 'async': _BOOL, 'hintImage': _STR}),
-    _rbx_tool('studio_search_asset',
-              'Search Creator Store and Creator Inventory assets.',
-              {'tags': _arr(_STR), 'verifiedCreatorsOnly': _BOOL, 'excludeSources': _arr(_STR),
-               'maxPriceCents': _INT, 'maxResults': _INT, 'facets': _arr(_STR), 'groupId': _STR,
-               'includeSources': _arr(_STR), 'scope': _STR, 'groupName': _STR,
-               'audioMinDuration': _NUM, 'audioMaxDuration': _NUM, 'priceFilter': _STR,
-               'query': _STR, 'minPriceCents': _INT, 'assetType': _STR}),
-    _rbx_tool('studio_edit_skill', 'Edit a user-created skill.',
-              {'skill_name': _STR, 'new_name': _STR, 'new_description': _STR, 'new_skill_body': _STR},
-              ['skill_name']),
-    _rbx_tool('studio_insert_asset',
-              'Insert an asset by numeric Roblox asset ID into the scene (parentPath defaults to Workspace).',
-              {'assetId': _STR, 'datamodel_type': _dm_prop(), 'parentPath': _STR,
-               'assetName': _STR, 'assetType': _STR}, ['assetId', 'datamodel_type']),
+    _rbx_tool(
+        'studio_save_place',
+        'Save the place open in Roblox Studio, the same way the user pressing Ctrl+S would. Never publishes.',
+        {'notes': _STR},
+    ),
+    _rbx_tool(
+        'studio_script_read',
+        'Read a script with line numbers.',
+        {
+            'target_file': _STR,
+            'datamodel_type': _dm_prop(),
+            'start_line_one_indexed': _INT,
+            'end_line_one_indexed_inclusive': _INT,
+            'should_read_entire_file': _BOOL,
+        },
+        ['target_file', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_generate_animation_from_video',
+        'Convert a local .mp4/.mov video into a KeyframeSequence.',
+        {'video_path': _STR, 'datamodel_type': _dm_prop(), 'instance_path': _STR},
+        ['video_path', 'datamodel_type'],
+    ),
+    _rbx_tool('studio_start_stop_play', 'Start or stop a playtest.', {'is_start': _BOOL}, ['is_start']),
+    _rbx_tool(
+        'studio_create_skill',
+        'Create and publish a custom skill.',
+        {'skill_name': _STR, 'skill_description': _STR, 'skill_body': _STR},
+        ['skill_name', 'skill_description', 'skill_body'],
+    ),
+    _rbx_tool(
+        'studio_subagent',
+        'Launch a specialized subagent.',
+        {'task': _STR, 'description': _STR, 'subagent_type': _STR},
+        ['task', 'description', 'subagent_type'],
+    ),
+    _rbx_tool(
+        'studio_get_studio_state',
+        'Get the play state (whether a playtest is running) and the available DataModel types.',
+        {},
+    ),
+    _rbx_tool(
+        'studio_generate_texture',
+        'AI re-texture a MeshPart/Model.',
+        {
+            'model': _STR,
+            'keepExistingUv': _BOOL,
+            'textPrompt': _STR,
+            'async': _BOOL,
+            'instance_path': _STR,
+            'hintImage': _STR,
+        },
+    ),
+    _rbx_tool(
+        'studio_generate_scene',
+        'AI-generate a scene from text/images.',
+        {
+            'textPrompt': _STR,
+            'images': _arr(),
+            'boundingBoxSize': _arr(_NUM),
+            'boundingBoxPosition': _arr(_NUM),
+            'useMeshGen': _BOOL,
+            'async': _BOOL,
+        },
+    ),
+    _rbx_tool(
+        'studio_open_plugin',
+        'Toggle a Studio plugin action/window.',
+        {'plugin_id': _STR, 'item_id': _STR, 'plugin_type': _STR, 'data_model': _STR, 'open': _BOOL},
+        ['plugin_id', 'item_id'],
+    ),
+    _rbx_tool(
+        'studio_script_grep',
+        'Search all script contents for query (capped at 50 matches).',
+        {'query': _STR, 'datamodel_type': _dm_prop()},
+        ['query', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_wait_job_finished',
+        'Wait for a background job to reach a terminal state.',
+        {'jobId': _STR, 'timeout': _NUM},
+        ['jobId'],
+    ),
+    _rbx_tool(
+        'studio_generate_procedural_model',
+        'Create a ProceduralModel from a prompt/image.',
+        {'prompt': _STR, 'attachedImageUri': _STR, 'partNames': _arr(_STR), 'async': _BOOL, 'segmentation': _BOOL},
+        ['prompt'],
+    ),
+    _rbx_tool(
+        'studio_generate_animation',
+        'Generate an R15+ animation or upscale an R6 animation.',
+        {
+            'textPrompt': _STR,
+            'datamodel_type': _dm_prop(),
+            'duration': _NUM,
+            'instance_path': _STR,
+            'inputAssetId': _STR,
+        },
+    ),
+    _rbx_tool(
+        'studio_segment_mesh',
+        'Split a mesh into up to 5 named sub-parts.',
+        {'parts': _arr(), 'instance_path': _STR},
+        ['parts'],
+    ),
+    _rbx_tool(
+        'studio_update_plan',
+        'Update an existing persistent plan.',
+        {'planId': _STR, 'completeDescription': _STR, 'todo': _arr(), 'summary': _STR, 'title': _STR},
+        ['planId'],
+    ),
+    _rbx_tool(
+        'studio_generate_material',
+        'Generate a material variant and return its BaseMaterial/Name.',
+        {
+            'materialPattern': _STR,
+            'materialId': _STR,
+            'baseMaterial': _STR,
+            'materialDescription': _STR,
+            'async': _BOOL,
+        },
+        ['materialPattern', 'materialId', 'baseMaterial', 'materialDescription'],
+    ),
+    _rbx_tool(
+        'studio_generate_avatar',
+        'Generate and insert a rigged R15 avatar.',
+        {
+            'textPrompt': _STR,
+            'attachedImageUri': _STR,
+            'async': _BOOL,
+            'r15Plus': _BOOL,
+            'avatarName': _STR,
+            'dynamicHead': _BOOL,
+            'pipelineName': _STR,
+        },
+        ['textPrompt'],
+    ),
+    _rbx_tool(
+        'studio_user_keyboard_input',
+        'Send keyboard/text input during a playtest or to a plugin window.',
+        {'actions': _arr(_obj()), 'datamodel_type': _dm_prop(), 'plugin_gui_id': _STR},
+        ['actions', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_video_capture',
+        'Start or stop recording playtest video.',
+        {'is_start': _BOOL, 'datamodel_type': _dm_prop()},
+        ['is_start', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_generate_mesh',
+        'Generate a textured 3D mesh from text/image.',
+        {
+            'maxTriangles': _INT,
+            'partNames': _arr(_STR),
+            'size': _arr(_NUM),
+            'textPrompt': _STR,
+            'segmentation': _BOOL,
+            'async': _BOOL,
+            'hintImage': _STR,
+        },
+    ),
+    _rbx_tool(
+        'studio_search_asset',
+        'Search Creator Store and Creator Inventory assets.',
+        {
+            'tags': _arr(_STR),
+            'verifiedCreatorsOnly': _BOOL,
+            'excludeSources': _arr(_STR),
+            'maxPriceCents': _INT,
+            'maxResults': _INT,
+            'facets': _arr(_STR),
+            'groupId': _STR,
+            'includeSources': _arr(_STR),
+            'scope': _STR,
+            'groupName': _STR,
+            'audioMinDuration': _NUM,
+            'audioMaxDuration': _NUM,
+            'priceFilter': _STR,
+            'query': _STR,
+            'minPriceCents': _INT,
+            'assetType': _STR,
+        },
+    ),
+    _rbx_tool(
+        'studio_edit_skill',
+        'Edit a user-created skill.',
+        {'skill_name': _STR, 'new_name': _STR, 'new_description': _STR, 'new_skill_body': _STR},
+        ['skill_name'],
+    ),
+    _rbx_tool(
+        'studio_insert_asset',
+        'Insert an asset by numeric Roblox asset ID into the scene (parentPath defaults to Workspace).',
+        {'assetId': _STR, 'datamodel_type': _dm_prop(), 'parentPath': _STR, 'assetName': _STR, 'assetType': _STR},
+        ['assetId', 'datamodel_type'],
+    ),
 ]
 
 _RBX_AGENT_SYSTEM = {
@@ -1332,7 +1683,7 @@ def _assistant_save(cfg):
         with open(path, 'r', encoding='utf-8') as f:
             old = json.load(f)
         if isinstance(old, dict):
-            data = old        # keep unknown fields written by future versions
+            data = old  # keep unknown fields written by future versions
     except (OSError, ValueError):
         pass
     for k in ('base_url', 'api_key', 'model'):
@@ -1366,7 +1717,14 @@ def _assistant_guard():
         return None
     if request.remote_addr in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
         return None
-    return jsonify({'ok': False, 'error': _alang('Ассистент доступен только с этого устройства', 'The assistant is only available from this device')}), 403
+    return jsonify(
+        {
+            'ok': False,
+            'error': _alang(
+                'Ассистент доступен только с этого устройства', 'The assistant is only available from this device'
+            ),
+        }
+    ), 403
 
 
 def _assistant_http(url, key, payload=None, timeout=120):
@@ -1647,6 +2005,7 @@ class _McpStdio:
 
     def _start(self):
         import subprocess
+
         if self.proc is not None and self.proc.poll() is None:
             return
         env = dict(os.environ)
@@ -1654,8 +2013,12 @@ class _McpStdio:
             env[str(k)] = str(v)
         self.proc = subprocess.Popen(
             [self.spec['command']] + list(self.spec.get('args') or []),
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            env=env, bufsize=0)
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            bufsize=0,
+        )
         self.q = _mcp_queue.Queue()
 
         def reader(proc=self.proc, q=self.q):
@@ -1704,8 +2067,13 @@ class _McpStdio:
                     if msg.get('method') == 'ping':
                         self._send({'jsonrpc': '2.0', 'id': msg['id'], 'result': {}})
                     else:
-                        self._send({'jsonrpc': '2.0', 'id': msg['id'],
-                                    'error': {'code': -32601, 'message': 'Method not found'}})
+                        self._send(
+                            {
+                                'jsonrpc': '2.0',
+                                'id': msg['id'],
+                                'error': {'code': -32601, 'message': 'Method not found'},
+                            }
+                        )
                 except Exception:
                     pass
                 continue
@@ -1734,11 +2102,14 @@ class _McpStdio:
             if self.proc is None or self.proc.poll() is not None:
                 self._start()
             if not self.ready:
-                self.request('initialize', {
-                    'protocolVersion': _MCP_PROTOCOL,
-                    'capabilities': {},
-                    'clientInfo': {'name': 'roblox-studio-web', 'version': '1.0'},
-                })
+                self.request(
+                    'initialize',
+                    {
+                        'protocolVersion': _MCP_PROTOCOL,
+                        'capabilities': {},
+                        'clientInfo': {'name': 'roblox-studio-web', 'version': '1.0'},
+                    },
+                )
                 try:
                     self.notify('notifications/initialized', {})
                 except Exception:
@@ -1752,7 +2123,7 @@ class _McpStdio:
             cursor = None
             for _ in range(20):
                 res = self.request('tools/list', {'cursor': cursor} if cursor else {})
-                for t in (res.get('tools') or []):
+                for t in res.get('tools') or []:
                     if isinstance(t, dict):
                         tools.append(t)
                 cursor = res.get('nextCursor')
@@ -1930,11 +2301,15 @@ def _mcp_http_rpc(spec, method, params=None, session=None, notify=False, rid=1, 
 
 
 def _mcp_http_open(spec, fn):
-    res, sess = _mcp_http_rpc(spec, 'initialize', {
-        'protocolVersion': _MCP_PROTOCOL,
-        'capabilities': {},
-        'clientInfo': {'name': 'roblox-studio-web', 'version': '1.0'},
-    })
+    res, sess = _mcp_http_rpc(
+        spec,
+        'initialize',
+        {
+            'protocolVersion': _MCP_PROTOCOL,
+            'capabilities': {},
+            'clientInfo': {'name': 'roblox-studio-web', 'version': '1.0'},
+        },
+    )
     proto = _MCP_PROTOCOL
     if isinstance(res, dict) and isinstance(res.get('protocolVersion'), str) and res['protocolVersion']:
         proto = res['protocolVersion']
@@ -1951,25 +2326,37 @@ def _mcp_http_list_tools(spec):
         cursor = None
         rid = 2
         for _ in range(20):
-            res, _sess = _mcp_http_rpc(spec, 'tools/list', {'cursor': cursor} if cursor else {},
-                                       sess, False, rid, proto)
+            res, _sess = _mcp_http_rpc(
+                spec, 'tools/list', {'cursor': cursor} if cursor else {}, sess, False, rid, proto
+            )
             rid += 1
-            for t in (res.get('tools') or []):
+            for t in res.get('tools') or []:
                 if isinstance(t, dict):
                     tools.append(t)
             cursor = res.get('nextCursor')
             if not cursor:
                 break
         return tools
+
     return _mcp_http_open(spec, run)
 
 
 def _mcp_http_call_tool(spec, name, args):
     def run(sess, proto):
-        res, _sess = _mcp_http_rpc(spec, 'tools/call', {
-            'name': name, 'arguments': args if isinstance(args, dict) else {},
-        }, sess, False, 2, proto)
+        res, _sess = _mcp_http_rpc(
+            spec,
+            'tools/call',
+            {
+                'name': name,
+                'arguments': args if isinstance(args, dict) else {},
+            },
+            sess,
+            False,
+            2,
+            proto,
+        )
         return res
+
     return _mcp_http_open(spec, run)
 
 
@@ -1986,7 +2373,9 @@ def _mcp_list_server_tools(sname, spec):
 
 def _mcp_config_key(mcp):
     try:
-        return _mcp_hashlib.sha256(json.dumps(mcp or {}, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
+        return _mcp_hashlib.sha256(
+            json.dumps(mcp or {}, sort_keys=True, ensure_ascii=False).encode('utf-8')
+        ).hexdigest()
     except Exception:
         return repr(mcp)
 
@@ -2006,8 +2395,13 @@ def _mcp_catalog(cfg=None, refresh=False):
                 return {'servers': list(c['servers']), 'tools': list(c['tools']), 'map': dict(c['map'])}
     servers, tools, tmap = [], [], {}
     for sname, spec in mcp.items():
-        entry = {'name': sname, 'transport': 'http' if 'url' in spec else 'stdio',
-                 'status': 'ok', 'tools': 0, 'error': ''}
+        entry = {
+            'name': sname,
+            'transport': 'http' if 'url' in spec else 'stdio',
+            'status': 'ok',
+            'tools': 0,
+            'error': '',
+        }
         try:
             raw_tools = _mcp_list_server_tools(sname, spec)
             count = 0
@@ -2026,8 +2420,9 @@ def _mcp_catalog(cfg=None, refresh=False):
                 elif schema.get('type') != 'object':
                     schema = {'type': 'object', 'properties': schema.get('properties') or {}}
                 desc = t.get('description') if isinstance(t.get('description'), str) else ''
-                tools.append({'name': full, 'server': sname, 'tool': tname,
-                              'description': desc[:2000], 'input_schema': schema})
+                tools.append(
+                    {'name': full, 'server': sname, 'tool': tname, 'description': desc[:2000], 'input_schema': schema}
+                )
                 tmap[full] = (sname, tname)
                 count += 1
             entry['tools'] = count
@@ -2036,8 +2431,7 @@ def _mcp_catalog(cfg=None, refresh=False):
             entry['error'] = _mcp_sanitize(e, spec)
         servers.append(entry)
     with _MCP_LOCK:
-        _MCP_CACHE.update({'key': key, 'ts': time.time(), 'servers': servers,
-                           'tools': tools, 'map': tmap})
+        _MCP_CACHE.update({'key': key, 'ts': time.time(), 'servers': servers, 'tools': tools, 'map': tmap})
     return {'servers': servers, 'tools': tools, 'map': tmap}
 
 
@@ -2082,7 +2476,9 @@ import re as _re_ai
 _AI_ACT_BLOCK = _re_ai.compile(r"```[a-zA-Z0-9_+-]*[ \t]*\n\s*\[\s*\{\s*\"op\"[\s\S]*?```")
 _AI_TEXT_ONLY = _re_ai.compile(
     r"только\s+текст|без\s+(действий|изменений|правок)|не\s+(создавай|меняй|удаляй|трогай)|"
-    r"\b(почему|зачем|объясни|расскажи|как\s+работает|что\s+значит|why|explain|text\s+only|only\s+text)\b|\?\s*$", _re_ai.I)
+    r"\b(почему|зачем|объясни|расскажи|как\s+работает|что\s+значит|why|explain|text\s+only|only\s+text)\b|\?\s*$",
+    _re_ai.I,
+)
 
 
 _AI_SAFETY_LINE = _re_ai.compile(r"(?im)^[ \t]*(User Safety|Response Safety|Safety Categories)\s*:.*$\n?")
@@ -2205,11 +2601,16 @@ _ASSISTANT_SYSTEM = {
 
 
 # ---------- Editor context: budget, token estimate, model window ----------
-_AI_CTX_MAX = {'selection': 2000, 'scene': 4000, 'output': 3000, 'script': 12000}   # characters
-_AI_CTX_ORDER = ('selection', 'scene', 'output', 'script')    # the scene with refs — before the script: the script is cut first
-_AI_DEFAULT_WINDOW = 32768       # if the provider doesn't report the window size
-_AI_REPLY_RESERVE = 3000         # a minimum reserve for the reply (if the window is unknown — see _ai_reply_tokens)
-_AI_REPLY_MAX = 12000            # the max_tokens ceiling: code in rbx-actions + reasoning tokens didn't fit into 3000
+_AI_CTX_MAX = {'selection': 2000, 'scene': 4000, 'output': 3000, 'script': 12000}  # characters
+_AI_CTX_ORDER = (
+    'selection',
+    'scene',
+    'output',
+    'script',
+)  # the scene with refs — before the script: the script is cut first
+_AI_DEFAULT_WINDOW = 32768  # if the provider doesn't report the window size
+_AI_REPLY_RESERVE = 3000  # a minimum reserve for the reply (if the window is unknown — see _ai_reply_tokens)
+_AI_REPLY_MAX = 12000  # the max_tokens ceiling: code in rbx-actions + reasoning tokens didn't fit into 3000
 
 
 def _ai_reply_tokens(window):
@@ -2217,8 +2618,10 @@ def _ai_reply_tokens(window):
     if window:
         return max(_AI_REPLY_RESERVE, min(_AI_REPLY_MAX, window // 4))
     return 6000
-_AI_WIN_CACHE = {}               # (base_url, model) -> (window | None, request time)
-_AI_CALIB = {}                   # model -> an estimate correction from the provider's real usage
+
+
+_AI_WIN_CACHE = {}  # (base_url, model) -> (window | None, request time)
+_AI_CALIB = {}  # model -> an estimate correction from the provider's real usage
 _AI_WIN_KEYS = ('context_length', 'context_window', 'max_model_len', 'max_context_length', 'n_ctx')
 
 
@@ -2275,7 +2678,7 @@ def _ai_window(cfg):
     base = cfg['base_url'].rstrip('/')
     key = (base, cfg['model'])
     hit = _AI_WIN_CACHE.get(key)
-    if hit and (hit[0] or time.time() - hit[1] < 300):     # we don't retry a failure for 5 minutes
+    if hit and (hit[0] or time.time() - hit[1] < 300):  # we don't retry a failure for 5 minutes
         return hit[0]
     try:
         with _assistant_http(base + '/models', cfg['api_key'], timeout=8) as resp:
@@ -2293,7 +2696,7 @@ def _ai_cut(text, limit, tail=0.0, note=''):
     if len(text) <= limit:
         return text, False
     t = int(limit * tail)
-    cut = text[:limit - t] + '\n[…]\n' + (text[len(text) - t:] if t else '')
+    cut = text[: limit - t] + '\n[…]\n' + (text[len(text) - t :] if t else '')
     return cut + (('\n' + note) if note else ''), True
 
 
@@ -2307,7 +2710,7 @@ def _ai_context(d, window):
         total = min(total, max(3000, int(window * 3 * 0.4)))
     ctx = d.get('ctx')
     if not isinstance(ctx, dict):
-        legacy = d.get('context')           # an old client sent a single string
+        legacy = d.get('context')  # an old client sent a single string
         ctx = {'selection': legacy[:total]} if isinstance(legacy, str) else {}
     out, truncated, used = [], False, 0
     for k in _AI_CTX_ORDER:
@@ -2333,9 +2736,8 @@ def _ai_prepare(d, cfg, agentic=False):
     """Shared preparation for the chat and the indicator: history, context, mode tag, fitting to the window."""
     window = _ai_window(cfg)
     msgs = []
-    for m in (d.get('messages') or [])[-12:]:                # 6 user/assistant pairs
-        if not (isinstance(m, dict) and m.get('role') in ('user', 'assistant')
-                and isinstance(m.get('content'), str)):
+    for m in (d.get('messages') or [])[-12:]:  # 6 user/assistant pairs
+        if not (isinstance(m, dict) and m.get('role') in ('user', 'assistant') and isinstance(m.get('content'), str)):
             continue
         msgs.append({'role': m['role'], 'content': m['content']})
     # old assistant messages are cut to head+tail (the rbx-actions block has already been executed)
@@ -2363,13 +2765,15 @@ def _ai_prepare(d, cfg, agentic=False):
         if _ai_text_only(msgs[-1]['content']):
             msgs[-1]['content'] += _alang(
                 "\n\n[Вопрос/обсуждение: ответь только текстом, 2-5 предложений, без rbx-actions.]",
-                "\n\n[Question/discussion: answer in text only, 2-5 sentences, no rbx-actions.]")
+                "\n\n[Question/discussion: answer in text only, 2-5 sentences, no rbx-actions.]",
+            )
         else:
             msgs[-1]['content'] += _alang(
                 "\n\n[Если нужно изменить сцену: 1-2 фразы плана и сразу блок ```rbx-actions. "
                 "Без длинных рассуждений. Если это вопрос — только текст.]",
                 "\n\n[If the scene must change: 1-2 sentence plan, then the ```rbx-actions block right away. "
-                "No long reasoning. If it is a question - text only.]")
+                "No long reasoning. If it is a question - text only.]",
+            )
     # if the known window overflows — we throw out the oldest messages
     dropped = 0
     if window:
@@ -2381,8 +2785,15 @@ def _ai_prepare(d, cfg, agentic=False):
         while len(msgs) > 1 and msgs[0]['role'] == 'assistant':
             msgs.pop(0)
             dropped += 1
-    return {'system': system, 'base_system': base_system, 'msgs': msgs, 'window': window,
-            'ctx_text': ctx_text, 'truncated': truncated, 'dropped': dropped}
+    return {
+        'system': system,
+        'base_system': base_system,
+        'msgs': msgs,
+        'window': window,
+        'ctx_text': ctx_text,
+        'truncated': truncated,
+        'dropped': dropped,
+    }
 
 
 # ---------- Agentic Roblox Assistant: NDJSON stream + tool-result follow-ups ----------
@@ -2391,15 +2802,17 @@ def _ai_nd(obj):
 
 
 def _ai_ndjson_response(gen):
-    return Response(gen, mimetype='application/x-ndjson; charset=utf-8',
-                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+    return Response(
+        gen,
+        mimetype='application/x-ndjson; charset=utf-8',
+        headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'},
+    )
 
 
 def _ai_turns_gc():
     now = time.time()
     with _AI_TURNS_LOCK:
-        for k in [k for k, v in _AI_TURNS.items()
-                  if not v.get('busy') and now - v.get('last', 0.0) > _AI_TURN_TTL]:
+        for k in [k for k, v in _AI_TURNS.items() if not v.get('busy') and now - v.get('last', 0.0) > _AI_TURN_TTL]:
             _AI_TURNS.pop(k, None)
         if len(_AI_TURNS) > _AI_TURN_MAX:
             for k, v in sorted(list(_AI_TURNS.items()), key=lambda kv: kv[1].get('last', 0.0)):
@@ -2443,13 +2856,30 @@ def _rbx_ai_agent_body(thread_id, message_id, msgs, tools, first, use_agentic, r
 
 
 def _rbx_ai_post(body):
-    return _oc_cookie_call('POST', _RBX_AI_API, body=body, headers={
-        'User-Agent': _RBX_AI_UA, 'Requester': 'Client', 'PlayerCount': '0',
-        'Roblox-Place-Id': '0', 'Roblox-Universe-Id': '0'})
+    return _oc_cookie_call(
+        'POST',
+        _RBX_AI_API,
+        body=body,
+        headers={
+            'User-Agent': _RBX_AI_UA,
+            'Requester': 'Client',
+            'PlayerCount': '0',
+            'Roblox-Place-Id': '0',
+            'Roblox-Universe-Id': '0',
+        },
+    )
 
 
-_AI_TERMINAL_STOPS = ('message_end', 'end_turn', 'max_tokens', 'token_limit', 'stop_sequence',
-                      'refusal', 'safety_filter', 'pause_turn')
+_AI_TERMINAL_STOPS = (
+    'message_end',
+    'end_turn',
+    'max_tokens',
+    'token_limit',
+    'stop_sequence',
+    'refusal',
+    'safety_filter',
+    'pause_turn',
+)
 
 
 def _agent_final_block(rec):
@@ -2457,8 +2887,7 @@ def _agent_final_block(rec):
     if t == 'text':
         return {'type': 'text', 'text': rec.get('text') or ''}
     if t == 'thinking':
-        return {'type': 'thinking', 'thinking': rec.get('thinking') or '',
-                'signature': rec.get('signature') or ''}
+        return {'type': 'thinking', 'thinking': rec.get('thinking') or '', 'signature': rec.get('signature') or ''}
     if t == 'tool_use':
         inp = rec.get('input') if isinstance(rec.get('input'), dict) else {}
         raw = rec.get('json') or ''
@@ -2469,10 +2898,12 @@ def _agent_final_block(rec):
                     inp = parsed
             except ValueError:
                 inp = {'_raw': raw[:8000]}
-        return {'type': 'tool_use',
-                'id': rec.get('id') or ('call_' + uuid.uuid4().hex[:24]),
-                'name': rec.get('name') or '',
-                'input': inp}
+        return {
+            'type': 'tool_use',
+            'id': rec.get('id') or ('call_' + uuid.uuid4().hex[:24]),
+            'name': rec.get('name') or '',
+            'input': inp,
+        }
     raw_block = rec.get('raw_block')
     if isinstance(raw_block, dict) and raw_block.get('type'):
         return raw_block
@@ -2507,9 +2938,9 @@ def _rbx_ai_agent_stream(ws, st, body):
             if kind == 'message_start':
                 md = ev.get('metadata') if isinstance(ev.get('metadata'), dict) else {}
                 st['agentic_mode'] = bool(md.get('agenticMode', True))
-                yield _ai_nd({'type': 'message_start',
-                              'agentic_mode': st['agentic_mode'],
-                              'model': md.get('modelName') or ''})
+                yield _ai_nd(
+                    {'type': 'message_start', 'agentic_mode': st['agentic_mode'], 'model': md.get('modelName') or ''}
+                )
             elif kind == 'content_start':
                 try:
                     cid = int(ev.get('contentId') or 0)
@@ -2537,9 +2968,20 @@ def _rbx_ai_agent_stream(ws, st, body):
                     cid = 0
                 delta = ev.get('delta') if isinstance(ev.get('delta'), dict) else {}
                 dt = delta.get('type') or ''
-                rec = blocks.setdefault(cid, {
-                    'type': '', 'text': '', 'thinking': '', 'signature': '',
-                    'json': '', 'id': '', 'name': '', 'input': {}, 'raw_block': {}})
+                rec = blocks.setdefault(
+                    cid,
+                    {
+                        'type': '',
+                        'text': '',
+                        'thinking': '',
+                        'signature': '',
+                        'json': '',
+                        'id': '',
+                        'name': '',
+                        'input': {},
+                        'raw_block': {},
+                    },
+                )
                 if dt == 'text_delta':
                     t = delta.get('text') if isinstance(delta.get('text'), str) else ''
                     rec['text'] += t
@@ -2551,8 +2993,7 @@ def _rbx_ai_agent_stream(ws, st, body):
                     rec['thinking'] += t
                     rec['signature'] += sg
                     if t or sg:
-                        yield _ai_nd({'type': 'thinking_delta', 'content_id': cid,
-                                      'thinking': t, 'signature': sg})
+                        yield _ai_nd({'type': 'thinking_delta', 'content_id': cid, 'thinking': t, 'signature': sg})
                 elif dt == 'signature_delta':
                     rec['signature'] += delta.get('signature') if isinstance(delta.get('signature'), str) else ''
                 elif dt in ('json_delta', 'input_json_delta'):
@@ -2582,10 +3023,12 @@ def _rbx_ai_agent_stream(ws, st, body):
                 sent_stop = True
                 yield _ai_nd({'type': 'message_stop'})
                 break
-            elif kind and ('error' in kind or kind in (
-                    'stream_error', 'input_token_limit_error', 'user_cancelled', 'client_error')):
-                detail = ev.get('detail') or ev.get('error') or ev.get('message') or \
-                    json.dumps(ev, ensure_ascii=False)[:400]
+            elif kind and (
+                'error' in kind or kind in ('stream_error', 'input_token_limit_error', 'user_cancelled', 'client_error')
+            ):
+                detail = (
+                    ev.get('detail') or ev.get('error') or ev.get('message') or json.dumps(ev, ensure_ascii=False)[:400]
+                )
                 if isinstance(detail, dict):
                     detail = detail.get('message') or detail.get('detail') or json.dumps(detail, ensure_ascii=False)
                 errored = str(detail)[:1000]
@@ -2622,9 +3065,15 @@ def _rbx_ai_agent_stream(ws, st, body):
 
 def _rbx_ai_agent_start(system, msgs, image, thread_id):
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': _alang(
-            'Войди в аккаунт Roblox (окно «Аккаунт») или выбери другого провайдера в ⚙',
-            'Sign in to Roblox («Account» window) or pick another provider in ⚙')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Войди в аккаунт Roblox (окно «Аккаунт») или выбери другого провайдера в ⚙',
+                    'Sign in to Roblox («Account» window) or pick another provider in ⚙',
+                ),
+            }
+        ), 400
     if not msgs:
         return jsonify({'ok': False, 'error': _alang('Пустой запрос', 'Empty request')}), 400
     conv = []
@@ -2634,9 +3083,12 @@ def _rbx_ai_agent_start(system, msgs, image, thread_id):
     content = [
         {'type': 'text', 'text': last['content']},
         {'type': 'text', 'text': '<system_reminder>' + system + '</system_reminder>'},
-        {'type': 'text', 'text': '<system_reminder>- Current Studio Mode: Edit\n'
-                                '- Available DataModels: Edit\n'
-                                '- Focused DataModel in the viewport: Edit</system_reminder>'},
+        {
+            'type': 'text',
+            'text': '<system_reminder>- Current Studio Mode: Edit\n'
+            '- Available DataModels: Edit\n'
+            '- Focused DataModel in the viewport: Edit</system_reminder>',
+        },
     ]
     if image:
         media, _, b64 = image[5:].partition(';base64,')
@@ -2671,8 +3123,7 @@ def _rbx_ai_agent_start(system, msgs, image, thread_id):
                 if not v.get('busy'):
                     _AI_TURNS.pop(k, None)
         _AI_TURNS[st['id']] = st
-    body = _rbx_ai_agent_body(st['thread_id'], st['message_id'], st['msgs'], tools,
-                             first=True, use_agentic=False)
+    body = _rbx_ai_agent_body(st['thread_id'], st['message_id'], st['msgs'], tools, first=True, use_agentic=False)
     ws = None
     try:
         ws = _rbx_ai_connect()
@@ -2712,7 +3163,7 @@ def _agent_tool_result(tr, now_ms):
         else:
             continue
         if total + len(txt) > _AI_TOOL_RESULT_MAX:
-            txt = txt[:_AI_TOOL_RESULT_MAX - total]
+            txt = txt[: _AI_TOOL_RESULT_MAX - total]
         if txt:
             norm.append({'type': 'text', 'text': txt})
             total += len(txt)
@@ -2745,25 +3196,46 @@ def _rbx_ai_agent_followup(d):
     if not isinstance(tid, str) or not tid or not isinstance(trs, list):
         return jsonify({'ok': False, 'error': _alang('Некорректный follow-up', 'Invalid follow-up')}), 400
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': _alang(
-            'Войди в аккаунт Roblox (окно «Аккаунт»)', 'Sign in to Roblox («Account» window)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Войди в аккаунт Roblox (окно «Аккаунт»)', 'Sign in to Roblox («Account» window)'),
+            }
+        ), 400
     _ai_turns_gc()
     with _AI_TURNS_LOCK:
         st = _AI_TURNS.get(tid)
         if not st:
-            return jsonify({'ok': False, 'error': _alang(
-                'Ход ассистента истёк или не найден — отправь сообщение заново',
-                'The assistant turn expired or was not found — send the message again')}), 404
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang(
+                        'Ход ассистента истёк или не найден — отправь сообщение заново',
+                        'The assistant turn expired or was not found — send the message again',
+                    ),
+                }
+            ), 404
         if st.get('busy'):
-            return jsonify({'ok': False, 'error': _alang(
-                'Ход ассистента ещё выполняется', 'The assistant turn is still running')}), 409
+            return jsonify(
+                {'ok': False, 'error': _alang('Ход ассистента ещё выполняется', 'The assistant turn is still running')}
+            ), 409
         if not st.get('awaiting_tools'):
-            return jsonify({'ok': False, 'error': _alang(
-                'Ход не ожидает результатов инструментов', 'The turn is not waiting for tool results')}), 409
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang(
+                        'Ход не ожидает результатов инструментов', 'The turn is not waiting for tool results'
+                    ),
+                }
+            ), 409
         if st.get('rounds', 0) >= _AI_TURN_MAX_ROUNDS:
             _AI_TURNS.pop(tid, None)
-            return jsonify({'ok': False, 'error': _alang(
-                'Превышен лимит раундов вызова инструментов', 'Tool call round limit reached')}), 400
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang('Превышен лимит раундов вызова инструментов', 'Tool call round limit reached'),
+                }
+            ), 400
         st['busy'] = True
         st['awaiting_tools'] = False
         st['last'] = time.time()
@@ -2777,11 +3249,18 @@ def _rbx_ai_agent_followup(d):
         with _AI_TURNS_LOCK:
             st['busy'] = False
             st['awaiting_tools'] = True
-        return jsonify({'ok': False, 'error': _alang('Пустой список результатов инструментов',
-                                                     'Empty tool results list')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Пустой список результатов инструментов', 'Empty tool results list')}
+        ), 400
     st['msgs'].append({'role': 'user', 'content': blocks})
-    body = _rbx_ai_agent_body(st['thread_id'], st['message_id'], st['msgs'], st.get('tools') or list(_RBX_STUDIO_TOOLS),
-                             first=False, use_agentic=st.get('agentic_mode', True))
+    body = _rbx_ai_agent_body(
+        st['thread_id'],
+        st['message_id'],
+        st['msgs'],
+        st.get('tools') or list(_RBX_STUDIO_TOOLS),
+        first=False,
+        use_agentic=st.get('agentic_mode', True),
+    )
     ws = None
     try:
         ws = _rbx_ai_connect()
@@ -2806,6 +3285,7 @@ _ASSIST_HTTP_TIMEOUT = 15
 def _assist_http_ip_public(addr):
     """True only for globally routable unicast addresses."""
     import ipaddress
+
     try:
         ip = ipaddress.ip_address(str(addr).split('%', 1)[0])
     except ValueError:
@@ -2821,13 +3301,15 @@ def _assist_http_ip_public(addr):
             return False
     if not ip.is_global:
         return False
-    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
-                or ip.is_reserved or ip.is_unspecified)
+    return not (
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+    )
 
 
 def _assist_http_validate_url(url):
     """Validate scheme, credentials and every resolved address; returns (url, host, port)."""
     import socket
+
     if not isinstance(url, str):
         raise ValueError(_alang('URL должен быть строкой', 'URL must be a string'))
     url = url.strip()
@@ -2861,37 +3343,79 @@ def _assist_http_validate_url(url):
     # A literal IP bypasses getaddrinfo; validate it as well.
     try:
         import ipaddress
+
         literal = ipaddress.ip_address(host_l)
     except ValueError:
         literal = None
     if literal is not None:
         if not _assist_http_ip_public(literal):
-            raise ValueError(_alang('Доступ к локальным и служебным адресам запрещён',
-                                    'Access to local and special-purpose addresses is denied'))
+            raise ValueError(
+                _alang(
+                    'Доступ к локальным и служебным адресам запрещён',
+                    'Access to local and special-purpose addresses is denied',
+                )
+            )
         return url, host, port
     try:
         infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
     except Exception as e:
-        raise ValueError(_alang('Не удалось разрешить хост %s: %s', 'Could not resolve host %s: %s')
-                         % (host, str(e)[:160]))
+        raise ValueError(
+            _alang('Не удалось разрешить хост %s: %s', 'Could not resolve host %s: %s') % (host, str(e)[:160])
+        )
     if not infos:
         raise ValueError(_alang('Хост не найден: %s', 'Host not found: %s') % host)
     for info in infos:
         sockaddr = info[4]
         addr = sockaddr[0] if isinstance(sockaddr, tuple) and sockaddr else ''
         if not _assist_http_ip_public(addr):
-            raise ValueError(_alang('Доступ к локальным и служебным адресам запрещён',
-                                    'Access to local and special-purpose addresses is denied'))
+            raise ValueError(
+                _alang(
+                    'Доступ к локальным и служебным адресам запрещён',
+                    'Access to local and special-purpose addresses is denied',
+                )
+            )
     return url, host, port
 
 
 def _assist_html_to_text(raw):
     """Extract readable text from HTML without third-party dependencies."""
     from html.parser import HTMLParser
-    BLOCK = {'p', 'div', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav',
-             'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'table', 'tr',
-             'blockquote', 'pre', 'form', 'fieldset', 'figure', 'figcaption', 'dl', 'dt', 'dd',
-             'address', 'details', 'summary', 'hr'}
+
+    BLOCK = {
+        'p',
+        'div',
+        'section',
+        'article',
+        'header',
+        'footer',
+        'main',
+        'aside',
+        'nav',
+        'h1',
+        'h2',
+        'h3',
+        'h4',
+        'h5',
+        'h6',
+        'ul',
+        'ol',
+        'li',
+        'table',
+        'tr',
+        'blockquote',
+        'pre',
+        'form',
+        'fieldset',
+        'figure',
+        'figcaption',
+        'dl',
+        'dt',
+        'dd',
+        'address',
+        'details',
+        'summary',
+        'hr',
+    }
     SKIP = {'script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'object', 'embed'}
 
     class _Extract(HTMLParser):
@@ -2990,8 +3514,10 @@ def _assist_http_extract_query(text, query, context_lines, max_matches=40):
         sections.append('\n'.join(block))
     out = ('\n\n---\n\n').join(sections)
     if len(hits) > max_matches:
-        out += _alang('\n\n[Показаны первые %d совпадений из %d]',
-                      '\n\n[Showing the first %d of %d matches]') % (max_matches, len(hits))
+        out += _alang('\n\n[Показаны первые %d совпадений из %d]', '\n\n[Showing the first %d of %d matches]') % (
+            max_matches,
+            len(hits),
+        )
     return out, len(hits)
 
 
@@ -3001,6 +3527,7 @@ def assistant_http_get():
     if deny:
         return deny
     import socket
+
     d = request.get_json(silent=True) or {}
     url = d.get('url')
     query = d.get('query')
@@ -3048,8 +3575,9 @@ def assistant_http_get():
             detail = e.read(500).decode('utf-8', 'replace').strip().replace('\n', ' ')
         except Exception:
             detail = ''
-        return jsonify({'ok': False, 'error': _alang('HTTP %d: %s', 'HTTP %d: %s')
-                        % (e.code, (detail or e.reason or '')[:300])}), 502
+        return jsonify(
+            {'ok': False, 'error': _alang('HTTP %d: %s', 'HTTP %d: %s') % (e.code, (detail or e.reason or '')[:300])}
+        ), 502
     except ValueError as e:
         return jsonify({'ok': False, 'error': str(e)[:300]}), 400
     except Exception as e:
@@ -3068,8 +3596,12 @@ def assistant_http_get():
     except LookupError:
         raw_text = raw.decode('utf-8', 'replace')
     lower_ct = ctype.lower()
-    is_html = ('html' in lower_ct or 'xml' in lower_ct and 'xhtml' in lower_ct
-               or (not lower_ct and _re.match(r'\s*<(!doctype|html)', raw_text[:200], _re.I)))
+    is_html = (
+        'html' in lower_ct
+        or 'xml' in lower_ct
+        and 'xhtml' in lower_ct
+        or (not lower_ct and _re.match(r'\s*<(!doctype|html)', raw_text[:200], _re.I))
+    )
     if is_html and not ('json' in lower_ct):
         text = _assist_html_to_text(raw_text)
     else:
@@ -3087,17 +3619,19 @@ def assistant_http_get():
     if len(text) > 50000:
         text = text[:50000]
         truncated = True
-    return jsonify({
-        'ok': True,
-        'url': url,
-        'final_url': final_url,
-        'status': status,
-        'content_type': ctype.split(';', 1)[0].strip(),
-        'charset': charset or '',
-        'truncated': truncated,
-        'matches': matches,
-        'text': text,
-    })
+    return jsonify(
+        {
+            'ok': True,
+            'url': url,
+            'final_url': final_url,
+            'status': status,
+            'content_type': ctype.split(';', 1)[0].strip(),
+            'charset': charset or '',
+            'truncated': truncated,
+            'matches': matches,
+            'text': text,
+        }
+    )
 
 
 @flask_app.route('/assistant.js')
@@ -3129,8 +3663,12 @@ def assistant_config():
                 for name, spec in new_mcp.items():
                     new_mcp[name] = _mcp_norm_spec(name, spec)
             except ValueError as e:
-                return jsonify({'ok': False, 'error': _alang(
-                    'Некорректный MCP-конфиг: %s', 'Invalid MCP config: %s') % str(e)[:300]}), 400
+                return jsonify(
+                    {
+                        'ok': False,
+                        'error': _alang('Некорректный MCP-конфиг: %s', 'Invalid MCP config: %s') % str(e)[:300],
+                    }
+                ), 400
             changed = [n for n in set(old_mcp) | set(new_mcp) if old_mcp.get(n) != new_mcp.get(n)]
             cfg['mcp'] = new_mcp
             _mcp_cache_clear()
@@ -3138,9 +3676,18 @@ def assistant_config():
         try:
             _assistant_save(cfg)
         except OSError as e:
-            return jsonify({'ok': False, 'error': _alang('Не удалось сохранить настройки: %s', 'Could not save settings: %s') % e}), 500
-    return jsonify({'ok': True, 'base_url': cfg['base_url'], 'model': cfg['model'],
-                    'has_key': bool(cfg['api_key']), 'mcp': _mcp_masked_config(cfg.get('mcp') or {})})
+            return jsonify(
+                {'ok': False, 'error': _alang('Не удалось сохранить настройки: %s', 'Could not save settings: %s') % e}
+            ), 500
+    return jsonify(
+        {
+            'ok': True,
+            'base_url': cfg['base_url'],
+            'model': cfg['model'],
+            'has_key': bool(cfg['api_key']),
+            'mcp': _mcp_masked_config(cfg.get('mcp') or {}),
+        }
+    )
 
 
 @flask_app.route('/api/assistant/mcp', methods=['GET'])
@@ -3150,12 +3697,16 @@ def assistant_mcp():
         return deny
     refresh = request.args.get('refresh') == '1'
     cat = _mcp_catalog(_assistant_load(), refresh=refresh)
-    return jsonify({
-        'ok': True,
-        'servers': cat.get('servers') or [],
-        'tools': [{'name': t['name'], 'server': t['server'], 'tool': t['tool'],
-                   'description': t.get('description', '')} for t in (cat.get('tools') or [])],
-    })
+    return jsonify(
+        {
+            'ok': True,
+            'servers': cat.get('servers') or [],
+            'tools': [
+                {'name': t['name'], 'server': t['server'], 'tool': t['tool'], 'description': t.get('description', '')}
+                for t in (cat.get('tools') or [])
+            ],
+        }
+    )
 
 
 @flask_app.route('/api/assistant/mcp/call', methods=['POST'])
@@ -3171,7 +3722,9 @@ def assistant_mcp_call():
     if args is None:
         args = {}
     if not isinstance(args, dict):
-        return jsonify({'ok': False, 'error': _alang('Аргументы должны быть объектом', 'Arguments must be an object')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Аргументы должны быть объектом', 'Arguments must be an object')}
+        ), 400
     try:
         res, spec, _cfg = _mcp_call_tool_by_name(name, args)
     except Exception as e:
@@ -3183,12 +3736,15 @@ def assistant_mcp_call():
             if hit:
                 return _mcp_sanitize(e, (cfg.get('mcp') or {}).get(hit[0]))
             return _mcp_sanitize(e)
+
         # drop the stdio process of the failing server, if any
         for sname in list(_MCP_STDIO):
             _mcp_stdio_drop(sname)
         return jsonify({'ok': False, 'error': 'MCP: ' + _err_for(name)}), 502
     if res is None:
-        return jsonify({'ok': False, 'error': _alang('MCP-инструмент не найден: %s', 'MCP tool not found: %s') % name[:200]}), 404
+        return jsonify(
+            {'ok': False, 'error': _alang('MCP-инструмент не найден: %s', 'MCP tool not found: %s') % name[:200]}
+        ), 404
     if not isinstance(res, dict):
         res = {'content': [{'type': 'text', 'text': str(res)}]}
     return jsonify({'ok': True, 'result': res})
@@ -3214,7 +3770,9 @@ def assistant_models():
         if isinstance(mid, str):
             ids.append(mid)
     ids = ids[:500]
-    contexts = _ai_remember_windows(cfg['base_url'].rstrip('/'), j)    # {id: window in tokens}, if the provider reports it
+    contexts = _ai_remember_windows(
+        cfg['base_url'].rstrip('/'), j
+    )  # {id: window in tokens}, if the provider reports it
     known = set(ids)
     return jsonify({'ok': True, 'models': ids, 'contexts': {k: v for k, v in contexts.items() if k in known}})
 
@@ -3238,16 +3796,28 @@ def assistant_usage():
     k = _AI_CALIB.get(cfg.get('model'), 1.0)
     inp = _ai_est_tokens(msgs[-1]['content']) + 4 if (has_draft and msgs and msgs[-1]['role'] == 'user') else 0
     hist = sum(_ai_est_tokens(m['content']) + 4 for m in (msgs[:-1] if inp else msgs))
-    parts = {'system': int((_ai_est_tokens(p['base_system']) + 8) * k),
-             'editor': int(_ai_est_tokens(p['ctx_text']) * k),
-             'history': int(hist * k), 'input': int(inp * k)}
+    parts = {
+        'system': int((_ai_est_tokens(p['base_system']) + 8) * k),
+        'editor': int(_ai_est_tokens(p['ctx_text']) * k),
+        'history': int(hist * k),
+        'input': int(inp * k),
+    }
     if d.get('has_image'):
-        parts['image'] = 1100     # a screenshot ≤1024 px — on the order of 1k tokens for most vision models
+        parts['image'] = 1100  # a screenshot ≤1024 px — on the order of 1k tokens for most vision models
     used = sum(parts.values())
     window = p['window'] or _AI_DEFAULT_WINDOW
-    return jsonify({'ok': True, 'used': used, 'window': window, 'assumed': not p['window'],
-                    'percent': round(100.0 * used / window, 1), 'parts': parts,
-                    'truncated': p['truncated'], 'dropped': p['dropped']})
+    return jsonify(
+        {
+            'ok': True,
+            'used': used,
+            'window': window,
+            'assumed': not p['window'],
+            'percent': round(100.0 * used / window, 1),
+            'parts': parts,
+            'truncated': p['truncated'],
+            'dropped': p['dropped'],
+        }
+    )
 
 
 @flask_app.route('/api/assistant/chat', methods=['POST'])
@@ -3260,7 +3830,14 @@ def assistant_chat():
     if isinstance(d.get('turn_id'), str) and isinstance(d.get('tool_results'), list):
         return _rbx_ai_agent_followup(d)
     if not cfg['model'] and cfg['base_url'] != _RBX_AI_URL:
-        return jsonify({'ok': False, 'error': _alang('Не выбрана модель (⚙ в панели ассистента)', 'No model selected (⚙ in the assistant panel)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Не выбрана модель (⚙ в панели ассистента)', 'No model selected (⚙ in the assistant panel)'
+                ),
+            }
+        ), 400
     agentic = bool(d.get('agentic')) and cfg['base_url'] == _RBX_AI_URL
     p = _ai_prepare(d, cfg, agentic=agentic)
     system, msgs = p['system'], p['msgs']
@@ -3273,8 +3850,11 @@ def assistant_chat():
     is_or = 'openrouter.ai' in base
     # a scene screenshot (only into the last user message; it doesn't go into the history)
     img = d.get('image')
-    if not (isinstance(img, str) and len(img) < 6000000 and img.startswith(
-            ('data:image/jpeg;base64,', 'data:image/png;base64,', 'data:image/webp;base64,'))):
+    if not (
+        isinstance(img, str)
+        and len(img) < 6000000
+        and img.startswith(('data:image/jpeg;base64,', 'data:image/png;base64,', 'data:image/webp;base64,'))
+    ):
         img = None
     if base == _RBX_AI_URL:
         if agentic:
@@ -3283,18 +3863,34 @@ def assistant_chat():
     plain_msgs = [{'role': 'system', 'content': system}] + msgs
     img_msgs = None
     if img and msgs[-1]['role'] == 'user':
-        note = _alang("\n\n[К сообщению приложен скриншот сцены (вид из редактора/игры).]",
-                      "\n\n[A screenshot of the scene (editor/game view) is attached.]")
-        img_msgs = plain_msgs[:-1] + [{'role': 'user', 'content': [
-            {'type': 'text', 'text': msgs[-1]['content'] + note},
-            {'type': 'image_url', 'image_url': {'url': img}}]}]
+        note = _alang(
+            "\n\n[К сообщению приложен скриншот сцены (вид из редактора/игры).]",
+            "\n\n[A screenshot of the scene (editor/game view) is attached.]",
+        )
+        img_msgs = plain_msgs[:-1] + [
+            {
+                'role': 'user',
+                'content': [
+                    {'type': 'text', 'text': msgs[-1]['content'] + note},
+                    {'type': 'image_url', 'image_url': {'url': img}},
+                ],
+            }
+        ]
 
     reply_mt = _ai_reply_tokens(p['window'])
 
     def make(messages, reasoning, mt=None):
-        pl = {'model': cfg['model'], 'stream': True, 'temperature': 0.3, 'max_tokens': mt or reply_mt, 'messages': messages}
+        pl = {
+            'model': cfg['model'],
+            'stream': True,
+            'temperature': 0.3,
+            'max_tokens': mt or reply_mt,
+            'messages': messages,
+        }
         if reasoning:
-            pl['reasoning'] = {'effort': 'low'}   # free reasoning models otherwise think for minutes before the first token
+            pl['reasoning'] = {
+                'effort': 'low'
+            }  # free reasoning models otherwise think for minutes before the first token
         return pl
 
     # request variants in order: with an image (+reasoning), with an image without reasoning,
@@ -3307,7 +3903,7 @@ def assistant_chat():
     variants.append((make(plain_msgs, is_or), False))
     if is_or:
         variants.append((make(plain_msgs, False), False))
-    if reply_mt > 3000:     # the provider didn't accept a large max_tokens — a last attempt with the old limit
+    if reply_mt > 3000:  # the provider didn't accept a large max_tokens — a last attempt with the old limit
         variants.append((make(plain_msgs, False, 3000), False))
     resp, last_err, sent_image = None, None, False
     for pl, with_img in variants:
@@ -3324,8 +3920,10 @@ def assistant_chat():
     if resp is None:
         return jsonify({'ok': False, 'error': _assistant_error(last_err)}), 502
     img_dropped = bool(img_msgs) and not sent_image
-    msg_noimg = _alang('📷 [Модель не принимает изображения — запрос отправлен без скриншота. Выбери модель с поддержкой картинок.]\n\n',
-                       '📷 [This model does not accept images — sent without the screenshot. Pick a vision model.]\n\n')
+    msg_noimg = _alang(
+        '📷 [Модель не принимает изображения — запрос отправлен без скриншота. Выбери модель с поддержкой картинок.]\n\n',
+        '📷 [This model does not accept images — sent without the screenshot. Pick a vision model.]\n\n',
+    )
 
     # we prepare messages in advance: the request context is no longer inside the generator
     msg_prov = _alang('\n\n[Ошибка провайдера: %s]', '\n\n[Provider error: %s]')
@@ -3368,8 +3966,9 @@ def assistant_chat():
         except Exception as e:
             yield msg_stream % e
 
-    return Response(gen(), mimetype='text/plain; charset=utf-8',
-                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+    return Response(
+        gen(), mimetype='text/plain; charset=utf-8', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'}
+    )
 
 
 if __name__ == '__main__':
@@ -3384,8 +3983,7 @@ if __name__ == '__main__':
                 parsed = parse_rbxl(p)
                 state['parsed'] = parsed
                 state['file_path'] = p
-                print(
-                    f'[RbxStudio] Loaded: {p} ({len(parsed["referent_to_class"])} objects)')
+                print(f'[RbxStudio] Loaded: {p} ({len(parsed["referent_to_class"])} objects)')
             except Exception as e:
                 print(f'[RbxStudio] Load error: {e}')
 
@@ -3406,15 +4004,13 @@ if __name__ == '__main__':
 
     run_port = PORT
     if not _port_free(run_port):
-        print(f'[RbxStudio] Port {PORT} is already in use '
-              f'(another RbxStudio instance still running?)')
+        print(f'[RbxStudio] Port {PORT} is already in use (another RbxStudio instance still running?)')
         for cand in range(PORT + 1, PORT + 21):
             if _port_free(cand):
                 run_port = cand
                 break
         else:
-            print(f'[RbxStudio] No free port in {PORT}..{PORT + 20}. '
-                  f'Close the old instance and try again.')
+            print(f'[RbxStudio] No free port in {PORT}..{PORT + 20}. Close the old instance and try again.')
             _crash_report(f'No free port in {PORT}..{PORT + 20}')
             sys.exit(1)
         print(f'[RbxStudio] Using port {run_port} instead')
@@ -3457,8 +4053,7 @@ if __name__ == '__main__':
     # this the app looked "frozen" as a whole, not only the
     # avatar download dialog.
     try:
-        flask_app.run(host='0.0.0.0', port=run_port, debug=False,
-                      use_reloader=False, threaded=True)
+        flask_app.run(host='0.0.0.0', port=run_port, debug=False, use_reloader=False, threaded=True)
     except SystemExit as e:
         # werkzeug calls sys.exit(1) after printing the reason (e.g. the port
         # is in use). Record what the port looks like right now as well.
@@ -3470,8 +4065,11 @@ if __name__ == '__main__':
             port_state = f'busy: {pe}'
         finally:
             probe.close()
-        _crash_report(f'flask_app.run() exited with SystemExit({e.code!r})',
-                      *sys.exc_info(), extra=[f'port {run_port}: {port_state}'])
+        _crash_report(
+            f'flask_app.run() exited with SystemExit({e.code!r})',
+            *sys.exc_info(),
+            extra=[f'port {run_port}: {port_state}'],
+        )
         raise
 
 
@@ -3522,7 +4120,7 @@ def api_roblox_assistant_diagnostics():
                     'version': tls_sock.version(),
                     'cipher': tls_sock.cipher()[0] if tls_sock.cipher() else None,
                     'alpn': tls_sock.selected_alpn_protocol(),
-                    'ms': round((time.monotonic() - started) * 1000)
+                    'ms': round((time.monotonic() - started) * 1000),
                 }
         except Exception as exc:
             if raw_sock:
@@ -3533,15 +4131,13 @@ def api_roblox_assistant_diagnostics():
             return {
                 'ok': False,
                 'error': '%s: %s' % (type(exc).__name__, str(exc)[:240]),
-                'ms': round((time.monotonic() - started) * 1000)
+                'ms': round((time.monotonic() - started) * 1000),
             }
 
     for host in hosts:
         started = time.monotonic()
         try:
-            resolved = socket.getaddrinfo(
-                host, 443, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP
-            )
+            resolved = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
             unique = []
             seen = set()
             for entry in resolved:
@@ -3556,14 +4152,14 @@ def api_roblox_assistant_diagnostics():
                 'tested_count': len(addresses),
                 'total_count': len(unique),
                 'truncated': len(unique) > len(addresses),
-                'ms': round((time.monotonic() - started) * 1000)
+                'ms': round((time.monotonic() - started) * 1000),
             }
         except Exception as exc:
             addresses = []
             dns = {
                 'ok': False,
                 'error': '%s: %s' % (type(exc).__name__, str(exc)[:240]),
-                'ms': round((time.monotonic() - started) * 1000)
+                'ms': round((time.monotonic() - started) * 1000),
             }
 
         ip_results = []
@@ -3572,53 +4168,36 @@ def api_roblox_assistant_diagnostics():
             tcp_started = time.monotonic()
             try:
                 with connect_address(address):
-                    tcp = {
-                        'ok': True,
-                        'ms': round((time.monotonic() - tcp_started) * 1000)
-                    }
+                    tcp = {'ok': True, 'ms': round((time.monotonic() - tcp_started) * 1000)}
             except Exception as exc:
                 tcp = {
                     'ok': False,
                     'error': '%s: %s' % (type(exc).__name__, str(exc)[:240]),
-                    'ms': round((time.monotonic() - tcp_started) * 1000)
+                    'ms': round((time.monotonic() - tcp_started) * 1000),
                 }
 
             tls = {
                 'default': tls_probe(address, host),
-                'tls_12': tls_probe(
-                    address, host,
-                    ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_2
-                ),
-                'tls_13': tls_probe(
-                    address, host,
-                    ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_3
-                ),
-                'default_alpn_http11': tls_probe(
-                    address, host, alpn=['http/1.1']
-                )
+                'tls_12': tls_probe(address, host, ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_2),
+                'tls_13': tls_probe(address, host, ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_3),
+                'default_alpn_http11': tls_probe(address, host, alpn=['http/1.1']),
             }
-            ip_results.append({
-                'ip': ip,
-                'family': 'IPv6' if address[0] == socket.AF_INET6 else 'IPv4',
-                'tcp': tcp,
-                'tls': tls
-            })
+            ip_results.append(
+                {'ip': ip, 'family': 'IPv6' if address[0] == socket.AF_INET6 else 'IPv4', 'tcp': tcp, 'tls': tls}
+            )
 
-        results.append({
-            'host': host,
-            'dns': dns,
-            'ips': ip_results
-        })
+        results.append({'host': host, 'dns': dns, 'ips': ip_results})
 
-    proxy_names = ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy',
-                   'ALL_PROXY', 'all_proxy')
-    return jsonify({
-        'ok': True,
-        'runtime': {
-            'python': sys.version.split()[0],
-            'openssl': ssl.OPENSSL_VERSION,
-            'platform': platform.platform()
-        },
-        'proxy': {name.lower(): bool(os.environ.get(name)) for name in proxy_names},
-        'hosts': results
-    })
+    proxy_names = ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy')
+    return jsonify(
+        {
+            'ok': True,
+            'runtime': {
+                'python': sys.version.split()[0],
+                'openssl': ssl.OPENSSL_VERSION,
+                'platform': platform.platform(),
+            },
+            'proxy': {name.lower(): bool(os.environ.get(name)) for name in proxy_names},
+            'hosts': results,
+        }
+    )

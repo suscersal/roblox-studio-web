@@ -16,9 +16,7 @@ import faulthandler as _cfh
 
 
 def _crash_open_log():
-    for base in (_cos.environ.get('RSW_DATA_DIR'),
-                 _cos.path.dirname(_cos.path.abspath(__file__)),
-                 _ctmp.gettempdir()):
+    for base in (_cos.environ.get('RSW_DATA_DIR'), _cos.path.dirname(_cos.path.abspath(__file__)), _ctmp.gettempdir()):
         if not base:
             continue
         path = _cos.path.join(base, 'rsw_crash.log')
@@ -40,12 +38,12 @@ def _crash_env_lines():
         f'argv      : {_csys.argv!r}',
         f'file      : {_cos.path.abspath(__file__)}',
     ]
-    keys = [k for k in _cos.environ if k.startswith('RSW_') or k in
-            ('TERMUX_VERSION', 'FLASK_DEBUG', 'VIRTUAL_ENV')]
+    keys = [k for k in _cos.environ if k.startswith('RSW_') or k in ('TERMUX_VERSION', 'FLASK_DEBUG', 'VIRTUAL_ENV')]
     if keys:
         lines.append('env       : ' + ', '.join(f'{k}={_cos.environ[k]}' for k in sorted(keys)))
     try:
         from importlib import metadata as _md
+
         vers = []
         for pkg in ('flask', 'werkzeug'):
             try:
@@ -61,9 +59,7 @@ def _crash_env_lines():
 def _crash_report(title, exc_type=None, exc=None, tb=None, extra=None):
     """Write a detailed crash report. Never raises."""
     try:
-        out = ['=' * 72,
-               f'{_cdt.datetime.now().isoformat(timespec="seconds")}  {title}',
-               '=' * 72]
+        out = ['=' * 72, f'{_cdt.datetime.now().isoformat(timespec="seconds")}  {title}', '=' * 72]
         out += _crash_env_lines()
         if extra:
             out += list(extra)
@@ -116,6 +112,7 @@ def _crash_cleanup():
 
 
 import atexit as _catexit
+
 _catexit.register(_crash_cleanup)
 # ---------------------------------------------------------------------------
 
@@ -133,6 +130,7 @@ import time
 from urllib.parse import quote
 from rbxl_parser import parse_rbxl, save_rbxl, publish_place, export_rbxm, import_rbxm, scan_rbxm
 from rbxl_parser import union_mesh_from_parsed as _union_mesh_solid, union_mesh_render_json
+
 try:
     from class_metadata import CLASS_META
 except Exception:  # a missing/old OTA bundle must not break startup: the Add dialog falls back to its built-in list
@@ -143,7 +141,6 @@ import sys
 import subprocess
 import os
 import io
-
 
 
 # The .whl cache next to the script — after the first (only) install with
@@ -157,8 +154,9 @@ import io
 # points to a real writable folder (for example filesDir/vendor).
 # On an ordinary launch (`python app.py` in Termux/on a PC) — a path next to
 # the script, as before.
-VENDOR_DIR = Path(os.environ['RSW_VENDOR_DIR']) if os.environ.get('RSW_VENDOR_DIR') \
-    else Path(__file__).parent / 'vendor'
+VENDOR_DIR = (
+    Path(os.environ['RSW_VENDOR_DIR']) if os.environ.get('RSW_VENDOR_DIR') else Path(__file__).parent / 'vendor'
+)
 _WHEELS_DIR = VENDOR_DIR / 'wheels'
 
 
@@ -175,11 +173,20 @@ def _ensure(pkg, imp=None):
     if has_cached:
         print(f'[RbxStudio] Installing {pkg} from the local cache (offline)...')
         try:
-            subprocess.check_call([
-                sys.executable, '-m', 'pip', 'install', pkg,
-                '--break-system-packages', '-q',
-                '--no-index', '--find-links', str(_WHEELS_DIR),
-            ])
+            subprocess.check_call(
+                [
+                    sys.executable,
+                    '-m',
+                    'pip',
+                    'install',
+                    pkg,
+                    '--break-system-packages',
+                    '-q',
+                    '--no-index',
+                    '--find-links',
+                    str(_WHEELS_DIR),
+                ]
+            )
             return
         except subprocess.CalledProcessError:
             print(f'[RbxStudio] The offline cache for {pkg} did not fit, trying the network...')
@@ -188,17 +195,33 @@ def _ensure(pkg, imp=None):
     # First we download the wheel into the cache, then install from it — this way the cache
     # is refilled regardless of whether pip install has its own cache.
     try:
-        subprocess.check_call([
-            sys.executable, '-m', 'pip', 'download', pkg,
-            '-d', str(_WHEELS_DIR), '-q',
-        ])
+        subprocess.check_call(
+            [
+                sys.executable,
+                '-m',
+                'pip',
+                'download',
+                pkg,
+                '-d',
+                str(_WHEELS_DIR),
+                '-q',
+            ]
+        )
     except subprocess.CalledProcessError:
         pass  # even without downloading the .whl the ordinary install below may work
-    subprocess.check_call([
-        sys.executable, '-m', 'pip', 'install', pkg,
-        '--break-system-packages', '-q',
-        '--find-links', str(_WHEELS_DIR),
-    ])
+    subprocess.check_call(
+        [
+            sys.executable,
+            '-m',
+            'pip',
+            'install',
+            pkg,
+            '--break-system-packages',
+            '-q',
+            '--find-links',
+            str(_WHEELS_DIR),
+        ]
+    )
 
 
 _ensure('flask')
@@ -216,8 +239,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 # passes through an environment variable precisely for this case; if
 # it is absent (an ordinary `python app.py` launch from a PC), we use the previous
 # behavior — a path next to this file.
-_ICONS_BASE = Path(os.environ['RSW_ICONS_DIR']) if os.environ.get('RSW_ICONS_DIR') \
-    else Path(__file__).parent
+_ICONS_BASE = Path(os.environ['RSW_ICONS_DIR']) if os.environ.get('RSW_ICONS_DIR') else Path(__file__).parent
 
 ICONS_DIR = _ICONS_BASE / 'icons'
 PORT = 47182  # a non-standard port — 8080 is often taken by other apps/ADB
@@ -228,8 +250,7 @@ _icon_b64 = {}
 
 def _load_icons():
     global CLASS_ICONS
-    for p in [_ICONS_BASE / 'icons.json',
-              _ICONS_BASE / 'icons.txt']:
+    for p in [_ICONS_BASE / 'icons.json', _ICONS_BASE / 'icons.txt']:
         if not p.exists():
             continue
         try:
@@ -247,10 +268,7 @@ def _load_icons():
         for f in ICONS_DIR.iterdir():
             if f.suffix.lower() == '.png':
                 try:
-                    _icon_b64[f.name] = (
-                        'data:image/png;base64,' +
-                        base64.b64encode(f.read_bytes()).decode()
-                    )
+                    _icon_b64[f.name] = 'data:image/png;base64,' + base64.b64encode(f.read_bytes()).decode()
                 except Exception:
                     pass
 
@@ -267,28 +285,52 @@ def icon_src(cls):
 
 
 state = {
-    'parsed':    None,
+    'parsed': None,
     'file_path': None,
     'static_cache': None,
 }
 
 HIDDEN = {
-    'Debris', 'CookiesService', 'InsertService', 'GamePassService', 'VRService',
-    'Selection', 'ContextActionService', 'Instance', 'LuaWebService',
-    'FilteredSelection', 'LocalizationService', 'PhysicsService',
-    'TouchInputService', 'AvatarSettings', 'GuidRegistryService',
-    'ProcessInstancePhysicsService', 'HttpService', 'UGCAvatarService',
-    'VirtualInputManager', 'VideoService', 'CollectionService',
-    'VideoCaptureService', 'NonReplicatedCSGDictionaryService',
-    'CSGDictionaryService', 'TweenService', 'PermissionsService',
+    'Debris',
+    'CookiesService',
+    'InsertService',
+    'GamePassService',
+    'VRService',
+    'Selection',
+    'ContextActionService',
+    'Instance',
+    'LuaWebService',
+    'FilteredSelection',
+    'LocalizationService',
+    'PhysicsService',
+    'TouchInputService',
+    'AvatarSettings',
+    'GuidRegistryService',
+    'ProcessInstancePhysicsService',
+    'HttpService',
+    'UGCAvatarService',
+    'VirtualInputManager',
+    'VideoService',
+    'CollectionService',
+    'VideoCaptureService',
+    'NonReplicatedCSGDictionaryService',
+    'CSGDictionaryService',
+    'TweenService',
+    'PermissionsService',
 }
 
 # default sizes for new parts from the Add dialog (as in Roblox; the ladder is tall so there is something to climb)
 _ADD_SIZE_DEFAULTS = {'Seat': (4, 1, 2), 'VehicleSeat': (4, 1, 2), 'TrussPart': (2, 10, 2), 'SpawnLocation': (6, 1, 6)}
 
 PART_CLASSES = {
-    'Part', 'WedgePart', 'CornerWedgePart', 'TrussPart',
-    'SpawnLocation', 'Seat', 'VehicleSeat', 'SpherePart',
+    'Part',
+    'WedgePart',
+    'CornerWedgePart',
+    'TrussPart',
+    'SpawnLocation',
+    'Seat',
+    'VehicleSeat',
+    'SpherePart',
     # MeshPart used not to be included here — such objects were silently skipped
     # in build_all_scene_objects (see below) and didn't get into the scene at all,
     # although the parser sees them and the class is actively used in
@@ -311,9 +353,17 @@ PART_CLASSES = {
 # on top of the 3D viewport in Play (see index.html, buildGuiOverlay/#gui-overlay),
 # and not as three.js/cannon.js scene objects, like PART_CLASSES.
 GUI_ROOT_CLASSES = {'ScreenGui', 'BillboardGui', 'SurfaceGui'}
-GUI_CONTAINER_CLASSES = {'Frame', 'ScrollingFrame', 'CanvasGroup'}   # CanvasGroup: a container with a shared transparency (GroupTransparency)
+GUI_CONTAINER_CLASSES = {
+    'Frame',
+    'ScrollingFrame',
+    'CanvasGroup',
+}  # CanvasGroup: a container with a shared transparency (GroupTransparency)
 GUI_LEAF_CLASSES = {
-    'TextLabel', 'TextButton', 'TextBox', 'ImageLabel', 'ImageButton',
+    'TextLabel',
+    'TextButton',
+    'TextBox',
+    'ImageLabel',
+    'ImageButton',
 }
 # UICorner/UIStroke aren't drawn as a separate DOM node — they are modifiers
 # of the neighboring GUI object (border-radius / outline), see index.html
@@ -322,36 +372,83 @@ GUI_LEAF_CLASSES = {
 # never learned about the TopLeftRadius/.../Thickness stored in the
 # .rbxl itself, and all GUI plates in Play were always drawn with square corners and
 # without an outline, regardless of what is really configured in the file.
-GUI_DECORATION_CLASSES = {'UICorner', 'UIStroke', 'UIScale', 'UIListLayout', 'UIGridLayout'}   # layouts: the layout properties are needed by the client, they have no DOM node   # UIScale: the parent's scale (see applyGuiElementStyle)
+GUI_DECORATION_CLASSES = {
+    'UICorner',
+    'UIStroke',
+    'UIScale',
+    'UIListLayout',
+    'UIGridLayout',
+}  # layouts: the layout properties are needed by the client, they have no DOM node   # UIScale: the parent's scale (see applyGuiElementStyle)
 GUI_CLASSES = GUI_ROOT_CLASSES | GUI_CONTAINER_CLASSES | GUI_LEAF_CLASSES | GUI_DECORATION_CLASSES
 
 # The properties that the frontend really needs to draw the GUI overlay —
 # a deliberately narrow list (like SCRIPT_CLASSES above in spirit), so as not to
 # push arbitrary binary/rare properties over the network for the sake of one div.
 GUI_PROPS = (
-    'Name', 'Position', 'Size', 'AnchorPoint', 'Visible', 'Enabled',
-    'ZIndex', 'BackgroundColor3', 'BackgroundTransparency', 'BorderSizePixel',
-    'BorderColor3', 'Text', 'TextColor3', 'TextTransparency', 'TextSize',
-    'TextScaled', 'TextWrapped', 'TextXAlignment', 'TextYAlignment', 'Font',
-    'Image', 'ScaleType', 'ClipsDescendants',
+    'Name',
+    'Position',
+    'Size',
+    'AnchorPoint',
+    'Visible',
+    'Enabled',
+    'ZIndex',
+    'BackgroundColor3',
+    'BackgroundTransparency',
+    'BorderSizePixel',
+    'BorderColor3',
+    'Text',
+    'TextColor3',
+    'TextTransparency',
+    'TextSize',
+    'TextScaled',
+    'TextWrapped',
+    'TextXAlignment',
+    'TextYAlignment',
+    'Font',
+    'Image',
+    'ScaleType',
+    'ClipsDescendants',
     # UICorner: some files (this one included) store an independent radius
     # per corner (the newer UICorner variant in Roblox) instead of
     # one shared CornerRadius — the frontend understands both variants.
-    'CornerRadius', 'TopLeftRadius', 'TopRightRadius',
-    'BottomLeftRadius', 'BottomRightRadius',
+    'CornerRadius',
+    'TopLeftRadius',
+    'TopRightRadius',
+    'BottomLeftRadius',
+    'BottomRightRadius',
     # UIStroke
-    'Color', 'Thickness', 'Transparency',
+    'Color',
+    'Thickness',
+    'Transparency',
     # UIScale
     'Scale',
     # CanvasGroup
     'GroupTransparency',
     # SurfaceGui (an interface on a part's face)
-    'Face', 'SizingMode', 'PixelsPerStud', 'CanvasSize', 'AlwaysOnTop', 'Brightness',
+    'Face',
+    'SizingMode',
+    'PixelsPerStud',
+    'CanvasSize',
+    'AlwaysOnTop',
+    'Brightness',
     # BillboardGui (an interface in the world, facing the camera)
-    'Adornee', 'StudsOffset', 'StudsOffsetWorldSpace', 'SizeOffset', 'ExtentsOffset', 'MaxDistance',
+    'Adornee',
+    'StudsOffset',
+    'StudsOffsetWorldSpace',
+    'SizeOffset',
+    'ExtentsOffset',
+    'MaxDistance',
     # UIListLayout / UIGridLayout (layout of descendants)
-    'FillDirection', 'Padding', 'HorizontalAlignment', 'VerticalAlignment', 'SortOrder', 'StartCorner',
-    'CellSize', 'CellPadding', 'FillDirectionMaxCells', 'LayoutOrder',
+    'FillDirection',
+    'Padding',
+    'HorizontalAlignment',
+    'VerticalAlignment',
+    'SortOrder',
+    'StartCorner',
+    'CellSize',
+    'CellPadding',
+    'FillDirectionMaxCells',
+    'LayoutOrder',
 )
 
 # Script/LocalScript run in DIFFERENT environments in real Roblox
@@ -373,9 +470,11 @@ def safe_float(v, default=0.0):
 def get_vec3(d, default=1.0):
     if not isinstance(d, dict):
         return default, default, default
-    return (safe_float(d.get('x', default), default),
-            safe_float(d.get('y', default), default),
-            safe_float(d.get('z', default), default))
+    return (
+        safe_float(d.get('x', default), default),
+        safe_float(d.get('y', default), default),
+        safe_float(d.get('z', default), default),
+    )
 
 
 def get_color(c):
@@ -407,8 +506,17 @@ def get_part_color(props):
 # RightAngleRamp=10, CornerWedge=11. Previously 1 was read as a cylinder and 6
 # (Brick) as a wedge — the numbers were mixed up.
 MESHTYPE_TO_SHAPE = {
-    0: 'head', 1: 'box', 2: 'wedge', 3: 'sphere', 4: 'cylinder',
-    6: 'box', 7: 'wedge', 8: 'cone', 9: 'wedge', 10: 'wedge', 11: 'wedge',
+    0: 'head',
+    1: 'box',
+    2: 'wedge',
+    3: 'sphere',
+    4: 'cylinder',
+    6: 'box',
+    7: 'wedge',
+    8: 'cone',
+    9: 'wedge',
+    10: 'wedge',
+    11: 'wedge',
 }
 
 
@@ -454,12 +562,17 @@ def get_rot_matrix(cf):
         cy, sy = math.cos(ry), math.sin(ry)
         cz, sz = math.cos(rz), math.sin(rz)
         return [
-            cy*cz, -cy*sz, sy,
-            sx*sy*cz+cx*sz, -sx*sy*sz+cx*cz, -sx*cy,
-            -cx*sy*cz+sx*sz, cx*sy*sz+sx*cz, cx*cy
+            cy * cz,
+            -cy * sz,
+            sy,
+            sx * sy * cz + cx * sz,
+            -sx * sy * sz + cx * cz,
+            -sx * cy,
+            -cx * sy * cz + sx * sz,
+            cx * sy * sz + sx * cz,
+            cx * cy,
         ]
     return [1, 0, 0, 0, 1, 0, 0, 0, 1]
-
 
 
 # --- Union geometry from its SOURCE parts --------------------------------------------------------------
@@ -468,7 +581,10 @@ def get_rot_matrix(cf):
 # rbxm with the parts the union is made of (legs, tabletop...), in the union's LOCAL space. We build the mesh from them:
 # real operands instead of a solid box. Limitations: subtracting operands (NegateOperation) are skipped, and the intersections of
 # parts aren't merged — extra faces remain inside (it doesn't affect the look, since they are inside).
-_UNION_CHILD_SHAPES_BOX = {None, 1}   # Part.Shape: 1 = Block (default); other shapes are approximated by the operand's box
+_UNION_CHILD_SHAPES_BOX = {
+    None,
+    1,
+}  # Part.Shape: 1 = Block (default); other shapes are approximated by the operand's box
 
 
 def _box_triangles(pos, rot, half):
@@ -482,7 +598,9 @@ def _box_triangles(pos, rot, half):
         base = len(positions)
         for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
             loc = [0.0, 0.0, 0.0]
-            loc[k] = sgn * half[k]; loc[u] = su * half[u]; loc[v] = sv * half[v]
+            loc[k] = sgn * half[k]
+            loc[u] = su * half[u]
+            loc[v] = sv * half[v]
             positions.append([pos[i] + sum(rot[i * 3 + j] * loc[j] for j in range(3)) for i in range(3)])
         nrm = [sum(rot[i * 3 + j] * ax[j] for j in range(3)) for i in range(3)]
         normals.append(nrm)
@@ -501,6 +619,7 @@ def _collect_union_child_boxes(parsed, ref, depth=0, out=None):
     """Recursively collects the (pos, rot, half) operands of union ref in its local space. None — no data."""
     import os as _os, tempfile as _tmp
     from rbxl_parser import parse_rbxl as _parse
+
     out = [] if out is None else out
     ss = parsed.get('shared_strings') or []
     props = parsed['props'].get(ref, {})
@@ -541,7 +660,7 @@ def _collect_union_child_boxes(parsed, ref, depth=0, out=None):
     got = False
     for cref, cls in r2c.items():
         if cls not in ('Part', 'MeshPart', 'UnionOperation', 'PartOperationAsset'):
-            continue   # NegateOperation and the rest — we don't add
+            continue  # NegateOperation and the rest — we don't add
         pr = cp.get(cref, {})
         sz = pr.get('Size') or pr.get('InitialSize')
         cf = pr.get('CFrame')
@@ -558,7 +677,8 @@ def _collect_union_child_boxes(parsed, ref, depth=0, out=None):
                 for spos, srot, shalf in sub:
                     wp = [pos[i] + sum(rot[i * 3 + j] * spos[j] for j in range(3)) for i in range(3)]
                     wr = [sum(rot[i * 3 + k] * srot[k * 3 + j] for k in range(3)) for i in range(3) for j in range(3)]
-                    out.append((wp, wr, shalf)); got = True
+                    out.append((wp, wr, shalf))
+                    got = True
                 continue
         out.append((pos, rot, (sz['x'] / 2, sz['y'] / 2, sz['z'] / 2)))
         got = True
@@ -581,15 +701,22 @@ def union_mesh_from_parsed(parsed, ref):
             pts, nrms, faces = _box_triangles(pos, rot, half)
             base = len(positions)
             nbase = len(normals)
-            positions.extend(pts); normals.extend(nrms)
+            positions.extend(pts)
+            normals.extend(nrms)
             for ni, tri in faces:
                 for t in tri:
                     index.append(base + t)
                     normal_index.append(nbase + ni)
-        result = {'positions': positions, 'normals': normals, 'index': index, 'normal_index': normal_index,
-                  'triangles': len(index) // 3}
+        result = {
+            'positions': positions,
+            'normals': normals,
+            'index': index,
+            'normal_index': normal_index,
+            'triangles': len(index) // 3,
+        }
     cache[ref] = result
     return result
+
 
 def serialize_prop(v):
     if isinstance(v, bytes):
@@ -601,7 +728,7 @@ def serialize_prop(v):
         return str(v)
 
 
-CHUNK_SIZE = 48.0   # studs — the target side size of one fragment
+CHUNK_SIZE = 48.0  # studs — the target side size of one fragment
 CHUNK_MAX_GRID = 16  # a limit on both X and Z for the user's sake
 # A threshold below which we don't cut an object — there is no point spawning fragments
 # for a conventional 60x2x2 fence.
@@ -652,9 +779,7 @@ def chunk_box_object(o):
             wy = o['py'] + axis_a[1] * off_a + axis_b[1] * off_b
             wz = o['pz'] + axis_a[2] * off_a + axis_b[2] * off_b
 
-            new_sizes = {dim_names[big_a]: cell_a,
-                         dim_names[big_b]: cell_b,
-                         dim_names[keep]: dims[keep][1]}
+            new_sizes = {dim_names[big_a]: cell_a, dim_names[big_b]: cell_b, dim_names[keep]: dims[keep][1]}
 
             chunk = dict(o)
             chunk.update(new_sizes)
@@ -683,7 +808,6 @@ def chunk_large_objects(objs):
         else:
             out.append(o)
     return out
-
 
 
 # The scene version counter: edits in the editor (adding/deleting/changing
@@ -821,8 +945,7 @@ def _asset_url_num(value):
     return m.group() if m else None
 
 
-_MATERIAL_LOCAL_MAP_RE = _re.compile(
-    r'^localmat:[0-9a-f]{16}:(?:color|normal|metalness|roughness)$')
+_MATERIAL_LOCAL_MAP_RE = _re.compile(r'^localmat:[0-9a-f]{16}:(?:color|normal|metalness|roughness)$')
 
 
 def _material_map_ref(value):
@@ -843,8 +966,10 @@ def _material_map_ref(value):
 # so a shirt can't be put on the legs and pants on the arms).
 R6_CLOTH_LIMBS = {
     'Torso': ('shirt', 'pants'),
-    'Left Arm': ('shirt',), 'Right Arm': ('shirt',),
-    'Left Leg': ('pants',), 'Right Leg': ('pants',),
+    'Left Arm': ('shirt',),
+    'Right Arm': ('shirt',),
+    'Left Leg': ('pants',),
+    'Right Leg': ('pants',),
 }
 
 
@@ -855,7 +980,7 @@ def _extract_part_texture_id(ref, cls, props, children_by_parent, all_props, ref
     3) the TextureId of a child SpecialMesh.
     The first one found wins — combining several textures on one
     box approximation won't work anyway, this is not a full UV mesh.
-    
+
     Returns (texture_id, face) — face is taken ONLY from a Decal (its
     Face property — which face to apply it to, 'Front' by default,
     as in Roblox itself) and only for it: previously the texture was put as
@@ -1085,9 +1210,11 @@ def build_all_scene_objects():
                 for handle in children_by_parent.get(sib, ()):
                     if parsed['referent_to_class'].get(handle) not in PART_CLASSES:
                         continue
-                    if any(parsed['referent_to_class'].get(a) == 'Attachment'
-                           and parsed['props'].get(a, {}).get('Name') == 'FaceCenterAttachment'
-                           for a in children_by_parent.get(handle, ())):
+                    if any(
+                        parsed['referent_to_class'].get(a) == 'Attachment'
+                        and parsed['props'].get(a, {}).get('Name') == 'FaceCenterAttachment'
+                        for a in children_by_parent.get(handle, ())
+                    ):
                         opacity = 0.0
 
         # Shape: Part.Shape (0=Ball, 1=Block, 2=Cylinder — axis along X),
@@ -1101,8 +1228,7 @@ def build_all_scene_objects():
         CONE_IDS = ['9756362', '1033714', '9887819', 'cone.mesh']
         mesh_scale = None
         mesh_offset = None
-        sm = find_special_mesh(ref, children_by_parent, parsed['props'],
-                               parsed['referent_to_class'])
+        sm = find_special_mesh(ref, children_by_parent, parsed['props'], parsed['referent_to_class'])
         if sm is not None:
             mt = sm.get('MeshType', 0)
             if isinstance(mt, str):
@@ -1158,8 +1284,8 @@ def build_all_scene_objects():
                 cloth = {'limb': name, 'shirt': shirt_id, 'pants': pants_id}
 
         texture_id, texture_face = _extract_part_texture_id(
-            ref, cls, props, children_by_parent, parsed['props'],
-            parsed['referent_to_class'])
+            ref, cls, props, children_by_parent, parsed['props'], parsed['referent_to_class']
+        )
         # The Decal's own transparency (0..1). A Decal on an invisible part (Transparency=1) is a common
         # trick for posters/signs: the part isn't visible, but the picture is. Previously the texture
         # was tinted with the PART's transparency, and such posters disappeared.
@@ -1174,13 +1300,11 @@ def build_all_scene_objects():
                         except (TypeError, ValueError):
                             texture_opacity = 1.0
                         break
-        decals = _extract_decals(ref, children_by_parent, parsed['props'],
-                                 parsed['referent_to_class']) or None
-        alpha_mode = _surface_alpha_mode(ref, cls, children_by_parent, parsed['props'],
-                                         parsed['referent_to_class'])
+        decals = _extract_decals(ref, children_by_parent, parsed['props'], parsed['referent_to_class']) or None
+        alpha_mode = _surface_alpha_mode(ref, cls, children_by_parent, parsed['props'], parsed['referent_to_class'])
         real_mesh_id = _extract_real_mesh_id(
-            ref, cls, props, children_by_parent, parsed['props'],
-            parsed['referent_to_class'])
+            ref, cls, props, children_by_parent, parsed['props'], parsed['referent_to_class']
+        )
 
         anchored = props.get('Anchored', False)
         if isinstance(anchored, str):
@@ -1191,8 +1315,7 @@ def build_all_scene_objects():
 
         # A union has a real mesh if SolidMeshHolder decodes.
         # We don't send the mesh itself over the network — the client fetches it via /api/union_mesh.
-        union_mesh = (cls == 'UnionOperation'
-                      and union_mesh_from_parsed(parsed, ref) is not None)
+        union_mesh = cls == 'UnionOperation' and union_mesh_from_parsed(parsed, ref) is not None
         # Newer Studio saves a union WITHOUT embedded geometry (MeshData/MeshData2/ChildData are empty): only a link to its mesh
         # asset in Content («.../asset/?id=1999766009»). Such unions were drawn as a plain box (the TV's body, the screen frame…). The link
         # is fetched like a MeshPart's MeshId — the client fits the mesh into the union's Size.
@@ -1206,8 +1329,9 @@ def build_all_scene_objects():
         if isinstance(_po, dict):
             _pp = list(get_pos(_po))
             _pr = [float(v) for v in get_rot_matrix(_po)]
-            if (any(abs(v) > 1e-6 for v in _pp)
-                    or any(abs(x - y) > 1e-6 for x, y in zip(_pr, [1, 0, 0, 0, 1, 0, 0, 0, 1]))):
+            if any(abs(v) > 1e-6 for v in _pp) or any(
+                abs(x - y) > 1e-6 for x, y in zip(_pr, [1, 0, 0, 0, 1, 0, 0, 0, 1])
+            ):
                 pivot_offset = _pp + _pr
 
         # The part lies in a container that doesn't exist in the world (ServerStorage/ReplicatedStorage — a template storage): the client doesn't draw it
@@ -1221,24 +1345,47 @@ def build_all_scene_objects():
             _g += 1
         not_in_world = _r2c.get(_root) in ('ServerStorage', 'ReplicatedStorage', 'StarterPack')
 
-        objs.append({
-            'ref': ref, 'class': cls, 'name': name,
-            'nw': bool(not_in_world),
-            'shape': shape,
-            'pivotOffset': pivot_offset,
-            'px': px, 'py': py, 'pz': pz,
-            'sx': sx, 'sy': sy, 'sz': sz_,
-            'rot': rot_matrix, 'color': color, 'texture': texture_id,
-            'textureFace': texture_face, 'textureOpacity': texture_opacity, 'decals': decals, 'alphaMode': alpha_mode,
-            'meshId': real_mesh_id,
-            'opacity': opacity,
-            'meshScale': mesh_scale, 'meshOffset': mesh_offset, 'cloth': cloth,
-            'material': material, 'mvar': mvar,
-            'unionMesh': union_mesh,
-            'anchored': bool(anchored), 'cancollide': bool(cancollide),
-            'disabled': bool(props.get('Disabled')) if cls in ('Seat', 'VehicleSeat') else False,
-            'trussStyle': (props.get('Style') if isinstance(props.get('Style'), int) and not isinstance(props.get('Style'), bool) else 0) if cls == 'TrussPart' else None,
-        })
+        objs.append(
+            {
+                'ref': ref,
+                'class': cls,
+                'name': name,
+                'nw': bool(not_in_world),
+                'shape': shape,
+                'pivotOffset': pivot_offset,
+                'px': px,
+                'py': py,
+                'pz': pz,
+                'sx': sx,
+                'sy': sy,
+                'sz': sz_,
+                'rot': rot_matrix,
+                'color': color,
+                'texture': texture_id,
+                'textureFace': texture_face,
+                'textureOpacity': texture_opacity,
+                'decals': decals,
+                'alphaMode': alpha_mode,
+                'meshId': real_mesh_id,
+                'opacity': opacity,
+                'meshScale': mesh_scale,
+                'meshOffset': mesh_offset,
+                'cloth': cloth,
+                'material': material,
+                'mvar': mvar,
+                'unionMesh': union_mesh,
+                'anchored': bool(anchored),
+                'cancollide': bool(cancollide),
+                'disabled': bool(props.get('Disabled')) if cls in ('Seat', 'VehicleSeat') else False,
+                'trussStyle': (
+                    props.get('Style')
+                    if isinstance(props.get('Style'), int) and not isinstance(props.get('Style'), bool)
+                    else 0
+                )
+                if cls == 'TrussPart'
+                else None,
+            }
+        )
 
     _scene_build_cache.update(parsed_id=pid, objs=objs)
     return objs
@@ -1259,11 +1406,12 @@ def make_scene_objects(cx=None, cy=None, cz=None, r=None, limit=None, chunk=Fals
     # points-based path in api_scene (the editor's ordinary scene load);
     # the main Play streaming now goes through the chunk-based
     # gather_objects_in_radius above and doesn't use this path.
-    query_points = list(points) if points else (
-        [(cx, cy, cz)] if cx is not None and cy is not None and cz is not None else []
+    query_points = (
+        list(points) if points else ([(cx, cy, cz)] if cx is not None and cy is not None and cz is not None else [])
     )
 
     if query_points:
+
         def dist_to_nearest_point(o):
             # The distance to the center understates the priority of large objects:
             # a long floor slab can have its center a hundred studs from
@@ -1273,12 +1421,10 @@ def make_scene_objects(cx=None, cy=None, cz=None, r=None, limit=None, chunk=Fals
             # the center. The estimate is conservative (it may slightly understate
             # the real distance to the OBB), but is guaranteed not to discard
             # an object that is actually nearby.
-            bounding_radius = math.sqrt(
-                o['sx'] ** 2 + o['sy'] ** 2 + o['sz'] ** 2) * 0.5
+            bounding_radius = math.sqrt(o['sx'] ** 2 + o['sy'] ** 2 + o['sz'] ** 2) * 0.5
             best = None
-            for (qx, qy, qz) in query_points:
-                center_d = math.sqrt(
-                    (o['px'] - qx) ** 2 + (o['py'] - qy) ** 2 + (o['pz'] - qz) ** 2)
+            for qx, qy, qz in query_points:
+                center_d = math.sqrt((o['px'] - qx) ** 2 + (o['py'] - qy) ** 2 + (o['pz'] - qz) ** 2)
                 d = max(0.0, center_d - bounding_radius)
                 if best is None or d < best:
                     best = d

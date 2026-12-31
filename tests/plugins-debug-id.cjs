@@ -116,22 +116,41 @@ assert(Instance.new('Part', workspace):GetDebugId() ~= partId)
 print('GetDebugId OK')
 `;
 
-let place = 1, version = 0;
-const rows = new Map([[1, [1, 'Workspace', 'Workspace', -1]], [2, [2, 'Players', 'Players', -1]]]);
+let place = 1,
+    version = 0;
+const rows = new Map([
+    [1, [1, 'Workspace', 'Workspace', -1]],
+    [2, [2, 'Players', 'Players', -1]],
+]);
 class SceneXHR {
-    open(method, url) { Object.assign(this, { method, url }); }
+    open(method, url) {
+        Object.assign(this, { method, url });
+    }
     setRequestHeader() {}
     send(body) {
         let result;
         if (this.url === '/api/plugins_scene_version') result = { ok: true, v: [place, version] };
-        else if (this.method === 'GET' && this.url === '/api/plugins_scene') result = { ok: true, v: [place, version], items: [...rows.values()] };
+        else if (this.method === 'GET' && this.url === '/api/plugins_scene')
+            result = { ok: true, v: [place, version], items: [...rows.values()] };
         else if (this.method === 'POST' && this.url === '/api/plugins_animation/123456789012345') {
-            result = { ok: true, items: [
-                { ref: 0, parent: -1, cls: 'KeyframeSequence', name: 'Walk', props: { Priority: 2 } },
-                { ref: 1, parent: 0, cls: 'Keyframe', name: 'Keyframe' },
-                { ref: 2, parent: 1, cls: 'Pose', name: 'Torso', props: { EasingStyle: 3, EasingDirection: 1,
-                    CFrame: { special_id: 2, angles_deg: [0, 0, 0], position: { x: 0, y: 0, z: 0 } } } },
-            ] };
+            result = {
+                ok: true,
+                items: [
+                    { ref: 0, parent: -1, cls: 'KeyframeSequence', name: 'Walk', props: { Priority: 2 } },
+                    { ref: 1, parent: 0, cls: 'Keyframe', name: 'Keyframe' },
+                    {
+                        ref: 2,
+                        parent: 1,
+                        cls: 'Pose',
+                        name: 'Torso',
+                        props: {
+                            EasingStyle: 3,
+                            EasingDirection: 1,
+                            CFrame: { special_id: 2, angles_deg: [0, 0, 0], position: { x: 0, y: 0, z: 0 } },
+                        },
+                    },
+                ],
+            };
         } else if (this.method === 'POST' && this.url === '/api/plugins_scene') {
             const { parent, items } = JSON.parse(body);
             const first = Math.max(...rows.keys()) + 1;
@@ -161,9 +180,15 @@ class SceneXHR {
 const logs = [];
 const sceneTimers = [];
 const context = {
-    window: { fengari, addEventListener() {} }, XMLHttpRequest: SceneXHR, console,
-    setTimeout(fn, delay) { if (delay === 0) sceneTimers.push(fn); },
-    clearTimeout() {}, setInterval() {}, requestAnimationFrame() {},
+    window: { fengari, addEventListener() {} },
+    XMLHttpRequest: SceneXHR,
+    console,
+    setTimeout(fn, delay) {
+        if (delay === 0) sceneTimers.push(fn);
+    },
+    clearTimeout() {},
+    setInterval() {},
+    requestAnimationFrame() {},
     logLuaOutput: (level, msg) => logs.push([level, msg]),
     async fetch(url) {
         assert.equal(url, '/api/plugins/synthetic/source');
@@ -176,12 +201,23 @@ const loader = fs.readFileSync(path.join(__dirname, '../src/script/10-luau-lua-p
 vm.runInNewContext(loader.slice(0, loader.indexOf('function doLuaString')), context);
 const source = fs.readFileSync(path.join(__dirname, '../plugins.js'), 'utf8');
 // Use the real plugin startup and bridge, but skip UI boot and plugin discovery.
-vm.runInNewContext(source.replace(/    init\(\);\s*\}\)\(\);\s*$/, '    globalThis.testHooks = { startPlugin, getDebugId };\n})();'), context);
+vm.runInNewContext(
+    source.replace(/    init\(\);\s*\}\)\(\);\s*$/, '    globalThis.testHooks = { startPlugin, getDebugId };\n})();'),
+    context
+);
 (async () => {
     const { startPlugin, getDebugId } = context.testHooks;
     assert.equal(await startPlugin({ id: 'synthetic', name: 'Synthetic' }), true);
-    assert.equal(logs.some(([level]) => level === 'error'), false, JSON.stringify(logs));
-    assert.equal(logs.some(([, msg]) => msg === 'GetDebugId OK'), true, JSON.stringify(logs));
+    assert.equal(
+        logs.some(([level]) => level === 'error'),
+        false,
+        JSON.stringify(logs)
+    );
+    assert.equal(
+        logs.some(([, msg]) => msg === 'GetDebugId OK'),
+        true,
+        JSON.stringify(logs)
+    );
 
     const workspaceId = getDebugId(1);
     sceneTimers.splice(0).forEach(fn => fn());
@@ -190,4 +226,7 @@ vm.runInNewContext(source.replace(/    init\(\);\s*\}\)\(\);\s*$/, '    globalTh
     place++;
     assert.notEqual(getDebugId(1), workspaceId);
     console.log('PASS: plugin instance identity, signals, keyframe values and R6/R15 rigs');
-})().catch(error => { console.error(error); process.exitCode = 1; });
+})().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

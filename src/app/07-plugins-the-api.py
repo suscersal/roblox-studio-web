@@ -17,8 +17,12 @@ def _plugins_dir():
 
 
 def _plugin_valid_id(pid):
-    return (isinstance(pid, str) and bool(_PLUGIN_NAME_RE.match(pid)) and not pid.startswith('.')
-            and pid.lower().endswith(PLUGIN_EXTS))
+    return (
+        isinstance(pid, str)
+        and bool(_PLUGIN_NAME_RE.match(pid))
+        and not pid.startswith('.')
+        and pid.lower().endswith(PLUGIN_EXTS)
+    )
 
 
 def _plugin_path(pid):
@@ -47,8 +51,13 @@ def _plugins_state_save(d):
 
 
 def _plugin_entry(p, st):
-    return {'id': p.name, 'name': p.stem, 'kind': 'rbxm' if p.suffix.lower() == '.rbxm' else 'lua',
-            'size': p.stat().st_size, 'enabled': bool(st.get(p.name, True))}
+    return {
+        'id': p.name,
+        'name': p.stem,
+        'kind': 'rbxm' if p.suffix.lower() == '.rbxm' else 'lua',
+        'size': p.stat().st_size,
+        'enabled': bool(st.get(p.name, True)),
+    }
 
 
 def _plugin_string_size(s):
@@ -84,7 +93,9 @@ def _plugin_json_props(pp, nested=False):
     """Preserve the limits previously measured with len(json.dumps(...))."""
     out, size = {}, 0
     for key, value in pp.items():
-        if not nested and (not isinstance(key, str) or key in ('Name', 'Source', 'AttributesSerialize', 'Tags', 'SourceAssetId')):
+        if not nested and (
+            not isinstance(key, str) or key in ('Name', 'Source', 'AttributesSerialize', 'Tags', 'SourceAssetId')
+        ):
             continue
         try:
             value, length = _plugin_value(value)
@@ -116,7 +127,12 @@ def _plugin_items(path):
         cls = r2c[r]
         pp = props.get(r, {})
         name = pp.get('Name', cls)
-        it = {'ref': r, 'cls': cls, 'name': name if isinstance(name, str) else str(serialize_prop(name)), 'parent': pmap.get(r, -1)}
+        it = {
+            'ref': r,
+            'cls': cls,
+            'name': name if isinstance(name, str) else str(serialize_prop(name)),
+            'parent': pmap.get(r, -1),
+        }
         if cls in _SCRIPT_CLASSES_PLUGIN:
             source = pp.get('Source', '')
             it['source'] = source if isinstance(source, str) else str(serialize_prop(source))
@@ -135,6 +151,7 @@ def _plugin_items(path):
                 return True
             p, g = by_ref[p]['parent'], g + 1
         return False
+
     tops = [it for it in items if it['cls'] == 'Script' and not in_script(it)]
     if not tops:
         tops = [it for it in items if it['cls'] == 'LocalScript' and not in_script(it)]
@@ -168,8 +185,9 @@ def _plugin_source_response(p, parsed, raw=None):
     """Keep only the most recent bounded model response, never a live plugin state."""
     global _plugin_source_cache
     items, main, mains, truncated = parsed
-    response = jsonify({'ok': True, 'id': p.name, 'name': p.stem, 'main': main,
-                        'mains': mains, 'truncated': truncated, 'items': items})
+    response = jsonify(
+        {'ok': True, 'id': p.name, 'name': p.stem, 'main': main, 'mains': mains, 'truncated': truncated, 'items': items}
+    )
     if raw is not None and response.content_length <= PLUGIN_MAX_PROPS_BYTES:
         _plugin_source_cache = (p, raw, response.get_data())
     return response
@@ -179,9 +197,16 @@ def _plugin_store(name, raw):
     """Validates and saves a plugin file (the same name replaces the plugin = an update). Returns a Flask response."""
     p = _plugin_path(name)
     if p is None:
-        return jsonify({'ok': False, 'error': _alang('Нужен файл .lua, .luau или .rbxm', 'A .lua, .luau or .rbxm file is required')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Нужен файл .lua, .luau или .rbxm', 'A .lua, .luau or .rbxm file is required'),
+            }
+        ), 400
     if not raw or len(raw) > PLUGIN_MAX_BYTES:
-        return jsonify({'ok': False, 'error': _alang('Файл пустой или больше 8 МБ', 'The file is empty or larger than 8 MB')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Файл пустой или больше 8 МБ', 'The file is empty or larger than 8 MB')}
+        ), 400
     folder = _plugins_dir()
     folder.mkdir(parents=True, exist_ok=True)
     tmp = None
@@ -190,14 +215,18 @@ def _plugin_store(name, raw):
         with _ctmp.NamedTemporaryFile(dir=folder, prefix='.upload', suffix=p.suffix, delete=False) as f:
             tmp = Path(f.name)
             f.write(raw)
-        parsed = _plugin_items(tmp)   # also validates that an .rbxm parses
+        parsed = _plugin_items(tmp)  # also validates that an .rbxm parses
         if parsed[1] is None:
-            return jsonify({'ok': False, 'error': _alang('В файле нет Script/LocalScript', 'The file has no Script/LocalScript')}), 400
+            return jsonify(
+                {'ok': False, 'error': _alang('В файле нет Script/LocalScript', 'The file has no Script/LocalScript')}
+            ), 400
         if p.suffix.lower() == '.rbxm':
             _plugin_source_response(p, parsed, raw)
         os.replace(str(tmp), str(p))
     except Exception as e:
-        return jsonify({'ok': False, 'error': _alang('Не удалось прочитать плагин: ', 'Could not read the plugin: ') + str(e)}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Не удалось прочитать плагин: ', 'Could not read the plugin: ') + str(e)}
+        ), 400
     finally:
         try:
             if tmp is not None and tmp.exists():
@@ -243,7 +272,7 @@ def api_plugins_import_path():
     except OSError as e:
         return jsonify({'ok': False, 'error': str(e)}), 400
     try:
-        os.unlink(path)                           # a temporary copy, not needed any more
+        os.unlink(path)  # a temporary copy, not needed any more
     except OSError:
         pass
     return _plugin_store(_plugin_name_with_ext(d.get('name'), raw), raw)
@@ -272,10 +301,31 @@ def api_plugins_install_asset():
             break
     if raw is None:
         if not errors:
-            return jsonify({'ok': False, 'error': _alang('Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»', 'Neither an API key nor an account sign-in: set up either in the «Account» window')}), 400
-        return jsonify({'ok': False, 'error': _alang('Не удалось скачать ассет — ', 'Could not download the asset — ') + '; '.join(errors)}), 502
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang(
+                        'Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»',
+                        'Neither an API key nor an account sign-in: set up either in the «Account» window',
+                    ),
+                }
+            ), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Не удалось скачать ассет — ', 'Could not download the asset — ') + '; '.join(errors),
+            }
+        ), 502
     if raw[:8] != b'<roblox!':
-        return jsonify({'ok': False, 'error': _alang('Это не бинарная модель .rbxm (XML-формат не поддерживается)', 'This is not a binary .rbxm model (the XML format is not supported)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Это не бинарная модель .rbxm (XML-формат не поддерживается)',
+                    'This is not a binary .rbxm model (the XML format is not supported)',
+                ),
+            }
+        ), 400
     title = _re.sub(r'[\\/:*?"<>|\x00-\x1f]', '', str(d.get('name') or '')).strip().lstrip('.')[:80] or 'Plugin'
     return _plugin_store(f'{title} ({asset_id}).rbxm', raw)
 
@@ -353,8 +403,20 @@ def api_plugin_animation(asset_id):
             items, _, _, truncated = _plugin_items(path)
     except Exception:
         return jsonify(ok=False, error=_alang('Ошибка чтения анимации', 'Could not read animation')), 400
-    allowed = {'KeyframeSequence', 'Keyframe', 'KeyframeMarker', 'Pose', 'NumberPose',
-               'Animation', 'Folder', 'Model', 'StringValue', 'BoolValue', 'IntValue', 'NumberValue'}
+    allowed = {
+        'KeyframeSequence',
+        'Keyframe',
+        'KeyframeMarker',
+        'Pose',
+        'NumberPose',
+        'Animation',
+        'Folder',
+        'Model',
+        'StringValue',
+        'BoolValue',
+        'IntValue',
+        'NumberValue',
+    }
     classes = {item['cls'] for item in items}
     if truncated or not classes <= allowed or not classes.intersection({'KeyframeSequence', 'Animation'}):
         return jsonify(ok=False, error=_alang('Ожидалась анимация', 'Expected an animation')), 400
@@ -363,12 +425,21 @@ def api_plugin_animation(asset_id):
 
 # Type inference alone would save these as integers and break links on export.
 def _plugin_prop_type(parsed, cls, key):
-    if key in ('PrimaryPart', 'Part0', 'Part1', 'Attachment0', 'Attachment1', 'CameraSubject', 'Adornee') or (cls == 'ObjectValue' and key == 'Value'):
+    if key in ('PrimaryPart', 'Part0', 'Part1', 'Attachment0', 'Attachment1', 'CameraSubject', 'Adornee') or (
+        cls == 'ObjectValue' and key == 'Value'
+    ):
         tid = 0x13
-    elif key in ('RigType', 'DisplayDistanceType', 'EasingStyle', 'EasingDirection', 'Material', 'Shape') or (cls == 'KeyframeSequence' and key == 'Priority'):
+    elif key in ('RigType', 'DisplayDistanceType', 'EasingStyle', 'EasingDirection', 'Material', 'Shape') or (
+        cls == 'KeyframeSequence' and key == 'Priority'
+    ):
         tid = 0x12
-    elif (cls, key) in (('Keyframe', 'Time'), ('Pose', 'Weight'), ('NumberPose', 'Weight'),
-                       ('NumberPose', 'Value'), ('Humanoid', 'HipHeight')):
+    elif (cls, key) in (
+        ('Keyframe', 'Time'),
+        ('Pose', 'Weight'),
+        ('NumberPose', 'Weight'),
+        ('NumberPose', 'Value'),
+        ('Humanoid', 'HipHeight'),
+    ):
         tid = 0x04
     elif cls == 'NumberValue' and key == 'Value':
         tid = 0x05
@@ -387,8 +458,12 @@ def api_plugin_insert():
         return jsonify(ok=False), 400
     items, parent = data.get('items'), data.get('parent')
     classes = parsed['referent_to_class']
-    if (type(parent) is not int or (parent != -1 and parent not in classes)
-            or not isinstance(items, list) or not 1 <= len(items) <= PLUGIN_MAX_ITEMS):
+    if (
+        type(parent) is not int
+        or (parent != -1 and parent not in classes)
+        or not isinstance(items, list)
+        or not 1 <= len(items) <= PLUGIN_MAX_ITEMS
+    ):
         return jsonify(ok=False), 400
     first = max(classes, default=0) + 1
     refs, new_classes, parents, props = {}, {}, {}, {}
@@ -396,9 +471,16 @@ def api_plugin_insert():
         if not isinstance(item, dict):
             return jsonify(ok=False), 400
         old, cls, pp = item.get('ref'), item.get('cls'), item.get('props')
-        if (type(old) is not int or old >= -1 or old in refs or not isinstance(cls, str)
-                or not cls or not isinstance(pp, dict) or not isinstance(pp.get('Name'), str)
-                or (i and (type(item.get('parent')) is not int or item['parent'] not in refs))):
+        if (
+            type(old) is not int
+            or old >= -1
+            or old in refs
+            or not isinstance(cls, str)
+            or not cls
+            or not isinstance(pp, dict)
+            or not isinstance(pp.get('Name'), str)
+            or (i and (type(item.get('parent')) is not int or item['parent'] not in refs))
+        ):
             return jsonify(ok=False), 400
         ref = first + i
         parents[ref] = refs[item['parent']] if i else parent
@@ -436,8 +518,10 @@ def api_plugins_scene():
     if not parsed:
         return jsonify({'ok': False, 'error': _alang('Карта не открыта', 'No place is open')}), 400
     pm, pr = parsed['parent_map'], parsed['props']
-    items = [[ref, cls, str(serialize_prop(pr.get(ref, {}).get('Name', cls))), pm.get(ref, -1)]
-             for ref, cls in parsed['referent_to_class'].items()]
+    items = [
+        [ref, cls, str(serialize_prop(pr.get(ref, {}).get('Name', cls))), pm.get(ref, -1)]
+        for ref, cls in parsed['referent_to_class'].items()
+    ]
     return jsonify({'ok': True, 'v': [id(parsed), _scene_version['v']], 'items': items})
 
 
@@ -479,6 +563,7 @@ _ASSET_PROXY_CACHE_MAX = 64
 # Old uncompressed files are compressed by a background task (cache_compact), once per file.
 import gzip as _cgzip
 import threading as _cthreading
+
 try:
     import zstandard as _czstd
 except Exception:  # no package (for example, a trimmed build) — we work through gzip
@@ -488,9 +573,11 @@ _CACHE_ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'
 _CACHE_GZIP_MAGIC = b'\x1f\x8b'
 _CACHE_CODEC_SUFFIXES = ('.zst', '.gz')
 _CACHE_SKIP_COMPRESS_CT = {'image/jpeg', 'audio/mpeg', 'audio/ogg', 'image/webp', 'video/mp4'}
-_CACHE_MIN_SIZE = 256        # smaller — no point
-_CACHE_MIN_GAIN = 0.90       # the compressed copy must be ≤ 90% of the original
-_CACHE_SKIP_INDEX = 'compact_skip.json'   # names that we have already tried and failed to compress (we don't retry on every launch)
+_CACHE_MIN_SIZE = 256  # smaller — no point
+_CACHE_MIN_GAIN = 0.90  # the compressed copy must be ≤ 90% of the original
+_CACHE_SKIP_INDEX = (
+    'compact_skip.json'  # names that we have already tried and failed to compress (we don't retry on every launch)
+)
 _cache_compact_started = False
 _cache_compact_lock = _cthreading.Lock()
 
@@ -506,7 +593,12 @@ def _cache_decode(data):
     """Decompresses a zstd/gzip stream by signature. An exception if it can't be decompressed."""
     if data[:4] == _CACHE_ZSTD_MAGIC:
         if _czstd is None:
-            raise RuntimeError(_alang('запись сжата zstd, а пакет zstandard не установлен', 'the entry is zstd-compressed, but the zstandard package is not installed'))
+            raise RuntimeError(
+                _alang(
+                    'запись сжата zstd, а пакет zstandard не установлен',
+                    'the entry is zstd-compressed, but the zstandard package is not installed',
+                )
+            )
         return _czstd.ZstdDecompressor().decompressobj().decompress(data)
     if data[:2] == _CACHE_GZIP_MAGIC:
         return _cgzip.decompress(data)
@@ -567,7 +659,7 @@ def _cache_name_ct(name):
     """'123__image_png.bin(.zst)' -> 'image/png'; for other files — application/octet-stream."""
     for sfx in _CACHE_CODEC_SUFFIXES:
         if name.endswith(sfx):
-            name = name[:-len(sfx)]
+            name = name[: -len(sfx)]
     if name.endswith('.json'):
         return 'application/json'
     if '__' in name and name.endswith('.bin'):
@@ -579,8 +671,14 @@ def cache_stats():
     """Cache sizes: how many files/bytes raw and compressed (and how much they would take without compression — for compressed ones
     taking the decompressed content size from the zstd/gzip header is not cheap, so we show the actual one)."""
     d = _asset_cache_dir()
-    st = {'codec': 'zstd' if _czstd is not None else 'gzip', 'raw_files': 0, 'raw_bytes': 0,
-          'compressed_files': 0, 'compressed_bytes': 0, 'total_bytes': 0}
+    st = {
+        'codec': 'zstd' if _czstd is not None else 'gzip',
+        'raw_files': 0,
+        'raw_bytes': 0,
+        'compressed_files': 0,
+        'compressed_bytes': 0,
+        'total_bytes': 0,
+    }
     for f in d.iterdir():
         if not f.is_file() or f.name.endswith('.tmp') or f.name == _CACHE_SKIP_INDEX:
             continue
@@ -600,6 +698,7 @@ def cache_compact():
     (atomically), then the raw original is deleted; the modification date is preserved (the avatar TTL is computed from it).
     -> {'compressed': N, 'saved_bytes': B, 'skipped': M}."""
     import json as _json
+
     d = _asset_cache_dir()
     idx_path = d / _CACHE_SKIP_INDEX
     try:
@@ -609,8 +708,13 @@ def cache_compact():
     done, saved, skipped, skip_changed = 0, 0, 0, False
     for f in list(d.iterdir()):
         name = f.name
-        if (not f.is_file() or name == _CACHE_SKIP_INDEX or name.endswith('.tmp')
-                or name.endswith(_CACHE_CODEC_SUFFIXES) or not (name.endswith('.bin') or name.endswith('.json'))):
+        if (
+            not f.is_file()
+            or name == _CACHE_SKIP_INDEX
+            or name.endswith('.tmp')
+            or name.endswith(_CACHE_CODEC_SUFFIXES)
+            or not (name.endswith('.bin') or name.endswith('.json'))
+        ):
             continue
         try:
             stt = f.stat()
@@ -625,11 +729,13 @@ def cache_compact():
                 done += 1
                 continue
             if len(raw) < _CACHE_MIN_SIZE:
-                skip[name] = stt.st_size; skip_changed = True
+                skip[name] = stt.st_size
+                skip_changed = True
                 continue
             sfx, comp = _cache_compress(raw)
             if len(comp) > len(raw) * _CACHE_MIN_GAIN:
-                skip[name] = stt.st_size; skip_changed = True   # doesn't shrink — we don't try again
+                skip[name] = stt.st_size
+                skip_changed = True  # doesn't shrink — we don't try again
                 skipped += 1
                 continue
             target = f.with_name(name + sfx)
@@ -660,11 +766,13 @@ def _start_cache_compaction_once():
 
     def _run():
         import time as _t
-        _t.sleep(10)   # we don't interfere with the app start and the first requests
+
+        _t.sleep(10)  # we don't interfere with the app start and the first requests
         try:
             cache_compact()
         except Exception:
             pass
+
     _cthreading.Thread(target=_run, daemon=True, name='asset-cache-compact').start()
 
 
@@ -743,7 +851,7 @@ def api_union_mesh():
                     pos, nrm = hit['position'], hit['normal']
                     hit = dict(hit)
                     hit['position'] = [pos[i] * k[i % 3] for i in range(len(pos))]
-                    nn = []   # the normal under non-uniform scaling: divide by k and normalize
+                    nn = []  # the normal under non-uniform scaling: divide by k and normalize
                     for i in range(0, len(nrm), 3):
                         x, y, z = nrm[i] / k[0], nrm[i + 1] / k[1], nrm[i + 2] / k[2]
                         ln = (x * x + y * y + z * z) ** 0.5 or 1.0
@@ -779,13 +887,14 @@ def api_asset_export():
     body = request.get_json(silent=True) or {}
     data_dir = Path(os.environ.get('RSW_DATA_DIR') or str(Path(__file__).parent)).resolve()
     ids = []
-    for x in (body.get('ids') or []):
+    for x in body.get('ids') or []:
         mm = _re.search(r'\d+', str(x))
         if mm and mm.group() not in ids:
             ids.append(mm.group())
     if len(ids) > 1:
         # Several assets — one ZIP (convenient to deliver as a single file). Unavailable ones are skipped and listed.
         import io as _io, zipfile as _zipfile, base64 as _b64
+
         buf = _io.BytesIO()
         got, missing = [], []
         with _zipfile.ZipFile(buf, 'w', _zipfile.ZIP_DEFLATED) as zf:
@@ -797,12 +906,26 @@ def api_asset_export():
                 if not raw:
                     missing.append(aid)
                     continue
-                ext = ('.mesh' if raw.startswith(b'version ') else '.png' if raw[:4] == b'\x89PNG' else
-                       '.ogg' if raw[:4] == b'OggS' else '.jpg' if raw[:2] == b'\xff\xd8' else '.bin')
+                ext = (
+                    '.mesh'
+                    if raw.startswith(b'version ')
+                    else '.png'
+                    if raw[:4] == b'\x89PNG'
+                    else '.ogg'
+                    if raw[:4] == b'OggS'
+                    else '.jpg'
+                    if raw[:2] == b'\xff\xd8'
+                    else '.bin'
+                )
                 zf.writestr('asset_%s%s' % (aid, ext), raw)
                 got.append(aid)
         if not got:
-            return jsonify({'ok': False, 'error': _alang('ни один ассет не получен: ', 'no asset was received: ') + ', '.join(missing)}), 502
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang('ни один ассет не получен: ', 'no asset was received: ') + ', '.join(missing),
+                }
+            ), 502
         zname = 'assets_%d.zip' % len(got)
         zbytes = buf.getvalue()
         res = {'ok': True, 'name': zname, 'size': len(zbytes), 'got': got, 'missing': missing}
@@ -853,6 +976,7 @@ def decode_csgmdl(blob):
     32 bytes of id/hash, u32 vertex count, u32 vertex stride (84), vertices (position = 3 floats at the start of a record),
     u32 index count, u32 indices (triangles)."""
     import struct as _st
+
     blob = bytes(blob)
     if len(blob) < 60:
         return None
@@ -896,7 +1020,10 @@ def decode_csgmdl(blob):
             a, b, c = pos[idx[t]], pos[idx[t + 1]], pos[idx[t + 2]]
             u = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
             v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
-            areas.append(((u[1] * v[2] - u[2] * v[1]) ** 2 + (u[2] * v[0] - u[0] * v[2]) ** 2 + (u[0] * v[1] - u[1] * v[0]) ** 2) ** 0.5)
+            areas.append(
+                ((u[1] * v[2] - u[2] * v[1]) ** 2 + (u[2] * v[0] - u[0] * v[2]) ** 2 + (u[0] * v[1] - u[1] * v[0]) ** 2)
+                ** 0.5
+            )
         for t in range(cnt // 3):
             for k in range(3):
                 p = pos[idx[t * 3 + k]]
@@ -909,16 +1036,28 @@ def decode_csgmdl(blob):
                 sx = sy = sz = 0.0
                 for f in by_pos[(round(p[0], 4), round(p[1], 4), round(p[2], 4))]:
                     nf = normals[f]
-                    if nf[0] * n0[0] + nf[1] * n0[1] + nf[2] * n0[2] > 0.766:   # cos(40 deg)
-                        sx += nf[0] * areas[f]; sy += nf[1] * areas[f]; sz += nf[2] * areas[f]
+                    if nf[0] * n0[0] + nf[1] * n0[1] + nf[2] * n0[2] > 0.766:  # cos(40 deg)
+                        sx += nf[0] * areas[f]
+                        sy += nf[1] * areas[f]
+                        sz += nf[2] * areas[f]
                 ln = (sx * sx + sy * sy + sz * sz) ** 0.5
                 smooth.append((sx / ln, sy / ln, sz / ln) if ln > 1e-12 else n0)
-        return {'positions': pos, 'normals': smooth, 'index': idx,
-                'normal_index': list(range(cnt)), 'triangles': cnt // 3}
+        return {
+            'positions': pos,
+            'normals': smooth,
+            'index': idx,
+            'normal_index': list(range(cnt)),
+            'triangles': cnt // 3,
+        }
     except Exception:
         pass
-    return {'positions': pos, 'normals': normals, 'index': idx,
-            'normal_index': [t // 3 for t in range(cnt)], 'triangles': cnt // 3}
+    return {
+        'positions': pos,
+        'normals': normals,
+        'index': idx,
+        'normal_index': [t // 3 for t in range(cnt)],
+        'triangles': cnt // 3,
+    }
 
 
 def rbxm_mesh_from_bytes(raw):
@@ -927,6 +1066,7 @@ def rbxm_mesh_from_bytes(raw):
     MeshId, or None. info: a short text describing the container (classes, union data sizes) for the log when there is no result."""
     import os as _os, tempfile as _tmp, collections as _col
     from rbxl_parser import parse_rbxl as _parse, decode_solid_mesh
+
     fd, path = _tmp.mkstemp(suffix='.rbxm')
     try:
         with _os.fdopen(fd, 'wb') as f:
@@ -943,6 +1083,7 @@ def rbxm_mesh_from_bytes(raw):
         if isinstance(v, int) and 0 <= v < len(ss):
             return len(ss[v][1])
         return len(v) if isinstance(v, (bytes, bytearray, str)) else 0
+
     classes = _col.Counter(sub['referent_to_class'].values())
     best, mesh_id, notes = None, None, []
 
@@ -956,16 +1097,17 @@ def rbxm_mesh_from_bytes(raw):
         cands = [b]
         k = b.find(b'SolidMesh')
         if k >= 14:
-            cands.append(b[k - 14:])
+            cands.append(b[k - 14 :])
         z = b.find(b'\x28\xb5\x2f\xfd')
         if z >= 0:
             try:
                 import zstandard as _zs
+
                 d = _zs.ZstdDecompressor().decompressobj().decompress(b[z:])
                 cands.append(d)
                 k = d.find(b'SolidMesh')
                 if k >= 14:
-                    cands.append(d[k - 14:])
+                    cands.append(d[k - 14 :])
             except Exception:
                 pass
         for c in cands:
@@ -974,17 +1116,18 @@ def rbxm_mesh_from_bytes(raw):
             except Exception:
                 continue
         return None
+
     for ref, cls in sub['referent_to_class'].items():
         pr = sub['props'].get(ref, {})
         if cls == 'PartOperationAsset':
             m = None
             if blob_of(pr.get('MeshData')):
                 try:
-                    m = decode_csgmdl(blob_of(pr.get('MeshData')))   # the real render mesh
+                    m = decode_csgmdl(blob_of(pr.get('MeshData')))  # the real render mesh
                 except Exception:
                     m = None
             if not m:
-                m = union_mesh_from_parsed(sub, ref)   # SolidMeshHolder / ChildData (boxes) as in a UnionOperation
+                m = union_mesh_from_parsed(sub, ref)  # SolidMeshHolder / ChildData (boxes) as in a UnionOperation
             if not m:
                 for k, v in pr.items():
                     b = blob_of(v)
@@ -993,20 +1136,40 @@ def rbxm_mesh_from_bytes(raw):
             if m and (best is None or m['triangles'] > best['triangles']):
                 best = m
             elif not m and len(notes) < 2:
-                notes.append('PartOperationAsset: ' + ', '.join('%s=%dB[%s]' % (k, len(b), b[:8].hex()) for k, v in pr.items()
-                             if len(b := blob_of(v)) > 0))
+                notes.append(
+                    'PartOperationAsset: '
+                    + ', '.join(
+                        '%s=%dB[%s]' % (k, len(b), b[:8].hex()) for k, v in pr.items() if len(b := blob_of(v)) > 0
+                    )
+                )
         elif cls == 'UnionOperation':
             m = union_mesh_from_parsed(sub, ref)
             if m and (best is None or m['triangles'] > best['triangles']):
                 best = m
             elif not m and len(notes) < 3:
-                notes.append('Union: ' + ', '.join('%s=%dB' % (k, blen(pr.get(k))) for k in
-                             ('SolidMeshHolder', 'ChildData', 'ChildData2', 'MeshData', 'MeshData2', 'PhysicalConfigData')))
+                notes.append(
+                    'Union: '
+                    + ', '.join(
+                        '%s=%dB' % (k, blen(pr.get(k)))
+                        for k in (
+                            'SolidMeshHolder',
+                            'ChildData',
+                            'ChildData2',
+                            'MeshData',
+                            'MeshData2',
+                            'PhysicalConfigData',
+                        )
+                    )
+                )
         elif cls == 'MeshPart' and mesh_id is None:
             mm = _re.search(r'\d+', str(pr.get('MeshId') or ''))
             if mm:
                 mesh_id = mm.group()
-    info = 'classes: ' + ', '.join('%s x%d' % kv for kv in classes.most_common(8)) + ('; ' + '; '.join(notes) if notes else '')
+    info = (
+        'classes: '
+        + ', '.join('%s x%d' % kv for kv in classes.most_common(8))
+        + ('; ' + '; '.join(notes) if notes else '')
+    )
     if best:
         return union_mesh_render_json(best), info
     if mesh_id:
@@ -1015,7 +1178,7 @@ def rbxm_mesh_from_bytes(raw):
 
 
 _RBXM_MESH_MEM = {}
-_RBXM_MESH_VER = 'v2'   # change it when decode_csgmdl / the normals change: the old disk entries are then ignored
+_RBXM_MESH_VER = 'v2'  # change it when decode_csgmdl / the normals change: the old disk entries are then ignored
 
 
 def _rbxm_mesh_cache_get(asset_id):
@@ -1038,8 +1201,11 @@ def _rbxm_mesh_cache_get(asset_id):
 def _rbxm_mesh_cache_put(asset_id, res):
     _RBXM_MESH_MEM[asset_id + _RBXM_MESH_VER] = res
     try:
-        _asset_cache_disk_put('rbxmesh' + _RBXM_MESH_VER + asset_id, 'application/json',
-                              json.dumps(res, separators=(',', ':')).encode('utf-8'))
+        _asset_cache_disk_put(
+            'rbxmesh' + _RBXM_MESH_VER + asset_id,
+            'application/json',
+            json.dumps(res, separators=(',', ':')).encode('utf-8'),
+        )
     except Exception:
         pass
 
@@ -1080,7 +1246,7 @@ def api_asset_proxy():
     direct fetch from the client to assetdelivery.roblox.com/apis.roblox.com,
     because of CORS — those domains don't send headers that allow the browser to
     read the response from an arbitrary origin.
-    
+
     Order of attempts (both branches are really tried, not "either/or"):
     1) Open Cloud (x-api-key, see _rbx_get_bytes_opencloud) — the official
     path, if ROBLOX_API_KEY is configured.
@@ -1122,8 +1288,7 @@ def api_asset_proxy():
     cookie_error = None
     if raw_bytes is None:
         try:
-            raw_bytes = _rbx_get_bytes(
-                f'https://assetdelivery.roblox.com/v1/asset/?id={asset_id}')
+            raw_bytes = _rbx_get_bytes(f'https://assetdelivery.roblox.com/v1/asset/?id={asset_id}')
         except Exception as e:
             cookie_error = str(e)
 
@@ -1134,8 +1299,11 @@ def api_asset_proxy():
         thumb = _ASSET_THUMB_CACHE.get(asset_id)
         if thumb is None:
             try:
-                d = _rbx_get_json('https://thumbnails.roblox.com/v1/assets?assetIds=' + asset_id +
-                                  '&returnPolicy=PlaceHolder&size=420x420&format=Png&isCircular=false')
+                d = _rbx_get_json(
+                    'https://thumbnails.roblox.com/v1/assets?assetIds='
+                    + asset_id
+                    + '&returnPolicy=PlaceHolder&size=420x420&format=Png&isCircular=false'
+                )
                 row = (d.get('data') or [{}])[0] if isinstance(d, dict) else {}
                 if row.get('state') == 'Completed' and row.get('imageUrl'):
                     thumb = _rbx_get_bytes(row['imageUrl'])
@@ -1153,8 +1321,7 @@ def api_asset_proxy():
             parts.append(f'Open Cloud: {opencloud_error}')
         if cookie_error:
             has_cookie = _roblox_cookie() is not None
-            parts.append(
-                f'{"cookie" if has_cookie else "anonymous (no cookie)"}: {cookie_error}')
+            parts.append(f'{"cookie" if has_cookie else "anonymous (no cookie)"}: {cookie_error}')
         return Response('asset fetch failed — ' + '; '.join(parts), status=502)
 
     # An asset may turn out to be not an image but an XML wrapper (Decal, Shirt, Pants,
@@ -1167,7 +1334,8 @@ def api_asset_proxy():
             break
         m_in = _re.search(
             rb'<Content name="(?:ShirtTemplate|PantsTemplate|Texture|Graphic|Image|ColorMap)">\s*<url>[^<]*?(\d+)</url>',
-            raw_bytes)
+            raw_bytes,
+        )
         if not m_in or m_in.group(1).decode() == asset_id:
             break
         inner_id = m_in.group(1).decode()
@@ -1176,8 +1344,7 @@ def api_asset_proxy():
             inner_bytes = _rbx_get_bytes_opencloud(inner_id)
         except Exception:
             try:
-                inner_bytes = _rbx_get_bytes(
-                    f'https://assetdelivery.roblox.com/v1/asset/?id={inner_id}')
+                inner_bytes = _rbx_get_bytes(f'https://assetdelivery.roblox.com/v1/asset/?id={inner_id}')
             except Exception:
                 inner_bytes = None
         if not inner_bytes:
@@ -1193,7 +1360,7 @@ def api_asset_proxy():
         content_type = 'image/jpeg'
     elif raw_bytes[:4] == b'OggS':
         content_type = 'audio/ogg'
-    elif raw_bytes[:3] == b'ID3' or (raw_bytes[:1] == b'\xff' and len(raw_bytes) > 1 and (raw_bytes[1] & 0xe0) == 0xe0):
+    elif raw_bytes[:3] == b'ID3' or (raw_bytes[:1] == b'\xff' and len(raw_bytes) > 1 and (raw_bytes[1] & 0xE0) == 0xE0):
         # An MP3 without an ID3 tag starts right with a frame: the 11-bit sync word
         # 0xFFE (the first byte FF, the second byte's top 3 bits are
         # ones too) — the low bits of the second byte encode the MPEG version/layer

@@ -66,6 +66,7 @@ object OtaUpdater {
     interface ProgressListener {
         /** percent from 0 to 100, statusText — what to show the user */
         fun onProgress(percent: Int, statusText: String)
+
         /** updated — true only if new/changed files were really just downloaded */
         fun onFinished(hotpatchDir: File?, updated: Boolean)
     }

@@ -7,22 +7,32 @@ def _publish_hint(status, text=''):
     except (TypeError, ValueError):
         return ''
     if st == 401:
-        return _alang('Ключ не принят: неверный, отозван или просрочен. Создайте новый в Creator Dashboard → Open Cloud → API Keys.',
-                      'The key was not accepted: invalid, revoked or expired. Create a new one in Creator Dashboard → Open Cloud → API Keys.')
+        return _alang(
+            'Ключ не принят: неверный, отозван или просрочен. Создайте новый в Creator Dashboard → Open Cloud → API Keys.',
+            'The key was not accepted: invalid, revoked or expired. Create a new one in Creator Dashboard → Open Cloud → API Keys.',
+        )
     if st == 403:
-        return _alang('Нет прав: у ключа должна быть система universe-places с операцией Write именно для этой игры; '
-                      'ключ должен принадлежать владельцу игры (для группы — создан в группе); проверьте список разрешённых IP у ключа.',
-                      'No permission: the key needs the universe-places system with Write for exactly this experience; '
-                      'the key must belong to the experience owner (for a group — created in the group); check the key\'s allowed IP list.')
+        return _alang(
+            'Нет прав: у ключа должна быть система universe-places с операцией Write именно для этой игры; '
+            'ключ должен принадлежать владельцу игры (для группы — создан в группе); проверьте список разрешённых IP у ключа.',
+            'No permission: the key needs the universe-places system with Write for exactly this experience; '
+            'the key must belong to the experience owner (for a group — created in the group); check the key\'s allowed IP list.',
+        )
     if st == 404:
-        return _alang('Не найдено: проверьте пару Universe ID и Place ID (это разные числа, плейс должен быть в этой игре).',
-                      'Not found: check the Universe ID / Place ID pair (they are different numbers and the place must belong to that experience).')
+        return _alang(
+            'Не найдено: проверьте пару Universe ID и Place ID (это разные числа, плейс должен быть в этой игре).',
+            'Not found: check the Universe ID / Place ID pair (they are different numbers and the place must belong to that experience).',
+        )
     if st == 400:
-        return _alang('Roblox отклонил файл или запрос — подробности в тексте ответа ниже.',
-                      'Roblox rejected the file or the request — see the response text.')
+        return _alang(
+            'Roblox отклонил файл или запрос — подробности в тексте ответа ниже.',
+            'Roblox rejected the file or the request — see the response text.',
+        )
     if st == 429:
-        return _alang('Слишком много запросов: лимит публикации 10 в минуту на ключ. Подождите минуту.',
-                      'Too many requests: the publish limit is 10 per minute per key. Wait a minute.')
+        return _alang(
+            'Слишком много запросов: лимит публикации 10 в минуту на ключ. Подождите минуту.',
+            'Too many requests: the publish limit is 10 per minute per key. Wait a minute.',
+        )
     if st >= 500:
         return _alang('Ошибка на стороне Roblox — повторите позже.', 'Roblox-side error — try again later.')
     return ''
@@ -64,17 +74,19 @@ def _cookie_publish_place(place_id, universe_id, rbxl, published=True):
     }
     if universe_id and universe_id.isdigit():
         headers['Roblox-Universe-Id'] = str(universe_id)
-    req_json = json.dumps({'assetType': 'Place', 'assetId': int(place_id),
-                           'published': bool(published), 'creationContext': {}}, separators=(',', ':'))
+    req_json = json.dumps(
+        {'assetType': 'Place', 'assetId': int(place_id), 'published': bool(published), 'creationContext': {}},
+        separators=(',', ':'),
+    )
     bd = _COOKIE_PUBLISH_BOUNDARY.encode('ascii')
-    body = (b'--' + bd + b'\r\n'
-            b'Content-Disposition: form-data; name="request"\r\n\r\n' +
-            req_json.encode('utf-8') + b'\r\n'
-            b'--' + bd + b'\r\n'
-            b'Content-Disposition: form-data; name="fileContent"; filename="contentToUpload"\r\n'
-            b'Content-Type: application/octet-stream\r\n\r\n' +
-            rbxl + b'\r\n'
-            b'--' + bd + b'--\r\n')
+    body = (
+        b'--' + bd + b'\r\n'
+        b'Content-Disposition: form-data; name="request"\r\n\r\n' + req_json.encode('utf-8') + b'\r\n'
+        b'--' + bd + b'\r\n'
+        b'Content-Disposition: form-data; name="fileContent"; filename="contentToUpload"\r\n'
+        b'Content-Type: application/octet-stream\r\n\r\n' + rbxl + b'\r\n'
+        b'--' + bd + b'--\r\n'
+    )
 
     def as_text(d):
         return d if isinstance(d, str) else json.dumps(d, ensure_ascii=False)
@@ -114,8 +126,9 @@ def _cookie_publish_place(place_id, universe_id, rbxl, published=True):
             if published and asset.get('isPublished') is False:
                 return False, 502, as_text(asset)
             if not published and asset.get('isPublished') is True:
-                same_published_rev = (pre_published and bool(pre_revision) and
-                                      str(asset.get('revisionId') or '') == pre_revision)
+                same_published_rev = (
+                    pre_published and bool(pre_revision) and str(asset.get('revisionId') or '') == pre_revision
+                )
                 if not same_published_rev:
                     return False, 502, as_text(asset)
             return True, 200, as_text(asset)
@@ -149,10 +162,21 @@ def api_publish():
     if not place_id.isdigit():
         return jsonify({'ok': False, 'error': _alang('Place ID должен быть числом', 'Place ID must be a number')}), 400
     if api_key and not universe_id.isdigit() and not has_cookie:
-        return jsonify({'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}
+        ), 400
     if not api_key and not has_cookie:
-        return jsonify({'ok': False, 'error': _alang('Нет API-ключа и входа в аккаунт: введите ключ в окне или настройте их в «Аккаунт»', 'No API key and no account sign-in: enter a key in the window or set them up in «Account»')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Нет API-ключа и входа в аккаунт: введите ключ в окне или настройте их в «Аккаунт»',
+                    'No API key and no account sign-in: enter a key in the window or set them up in «Account»',
+                ),
+            }
+        ), 400
     import tempfile
+
     fd, tmp_path = tempfile.mkstemp(suffix='.rbxl')
     os.close(fd)
     try:
@@ -171,14 +195,20 @@ def api_publish():
             with open(tmp_path, 'rb') as f:
                 raw = f.read()
             cookie_uid = universe_id if universe_id.isdigit() else _resolve_place_universe(place_id)
-            ok2, st2, text2 = _cookie_publish_place(place_id, cookie_uid, raw,
-                                                    published=(version_type == 'Published'))
+            ok2, st2, text2 = _cookie_publish_place(place_id, cookie_uid, raw, published=(version_type == 'Published'))
             if not ok2:
                 parts = ([key_note] if key_note else []) + [f'cookie: HTTP {st2}']
                 text2 = '; '.join(parts) + ': ' + text2[:500]
                 print(f'[publish] cookie upload failed: HTTP {st2}: {text2[:300]}')
-            return jsonify({'ok': ok2, 'status': st2, 'text': text2, 'via': 'cookie',
-                            'hint': '' if ok2 else (key_hint or _publish_hint(st2))})
+            return jsonify(
+                {
+                    'ok': ok2,
+                    'status': st2,
+                    'text': text2,
+                    'via': 'cookie',
+                    'hint': '' if ok2 else (key_hint or _publish_hint(st2)),
+                }
+            )
         return jsonify({'ok': False, 'status': status, 'text': text, 'via': via, 'hint': key_hint})
     except Exception as e:
         traceback.print_exc()
@@ -211,6 +241,7 @@ def api_save_download():
         ext = '.rbxl'
 
     import tempfile
+
     fd, tmp_path = tempfile.mkstemp(suffix=ext)
     os.close(fd)
     try:
@@ -243,7 +274,7 @@ def _rbxm_name(raw):
 @flask_app.route('/api/export/rbxm', methods=['GET', 'POST'])
 def api_export_rbxm():
     """Export of selected objects (with all descendants) to a binary .rbxm.
-    
+
     GET  ?refs=1,2,3&name=model.rbxm — an ordinary browser download (like
     /api/save/download: blob URLs don't work in Android WebView).
     POST {refs: [...], path: "..."} — writes the file to the server's disk; this is how
@@ -291,7 +322,7 @@ def api_export_rbxm():
     )
 
 
-_PENDING_IMPORTS = {}   # token -> {'path', 'parent', 'ts'}: models with scripts wait for the user's confirmation
+_PENDING_IMPORTS = {}  # token -> {'path', 'parent', 'ts'}: models with scripts wait for the user's confirmation
 
 
 def _pending_cleanup():
@@ -317,15 +348,16 @@ def _finish_rbxm_import(path, parent, confirmed=False):
     shows a window and calls /api/import/rbxm/confirm (or /cancel). Toolbox, an .rbxm from disk and Android all work the same way."""
     import shutil
     import tempfile
+
     if not state['parsed']:
-        api_new()   # nothing to open — we import into a new empty scene
+        api_new()  # nothing to open — we import into a new empty scene
     if not confirmed:
         scan = scan_rbxm(path)
         if scan['scripts']['total']:
             _pending_cleanup()
             fd, keep = tempfile.mkstemp(suffix='.rbxm')
             os.close(fd)
-            shutil.copyfile(path, keep)   # the caller will delete the source temporary file right after the response
+            shutil.copyfile(path, keep)  # the caller will delete the source temporary file right after the response
             tok = _secrets.token_hex(8)
             _PENDING_IMPORTS[tok] = {'path': keep, 'parent': parent, 'ts': time.time()}
             return jsonify({'ok': False, 'needsConfirm': True, 'token': tok, 'scan': scan})
@@ -338,7 +370,9 @@ def _finish_rbxm_import(path, parent, confirmed=False):
         traceback.print_exc()
         return jsonify({'ok': False, 'error': str(e)}), 500
     bump_scene_version()
-    return jsonify({'ok': True, 'count': count, 'roots': roots, 'warnings': warnings, 'lighting': info.get('lighting', [])})
+    return jsonify(
+        {'ok': True, 'count': count, 'roots': roots, 'warnings': warnings, 'lighting': info.get('lighting', [])}
+    )
 
 
 @flask_app.route('/api/import/rbxm/confirm', methods=['POST'])
@@ -348,7 +382,14 @@ def api_import_rbxm_confirm():
     tok = (request.get_json(silent=True) or {}).get('token')
     v = _PENDING_IMPORTS.get(tok)
     if not v:
-        return jsonify({'ok': False, 'error': _alang('Импорт устарел — повторите вставку модели', 'The import has expired — paste the model again')}), 404
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Импорт устарел — повторите вставку модели', 'The import has expired — paste the model again'
+                ),
+            }
+        ), 404
     try:
         return _finish_rbxm_import(v['path'], v['parent'], confirmed=True)
     finally:
@@ -379,6 +420,7 @@ def api_import_rbxm():
 def api_import_rbxm_upload():
     """Import of an .rbxm chosen with an ordinary <input type=file> (see /api/open/upload)."""
     import tempfile
+
     if 'file' not in request.files or not request.files['file'].filename:
         return jsonify({'ok': False, 'error': _alang('Файл не передан', 'No file provided')}), 400
     parent = request.form.get('parent')
@@ -410,18 +452,19 @@ def api_browse():
             p = Path.home()
         entries = []
         if p.parent != p:
-            entries.append({'name': '..', 'path': str(
-                p.parent), 'type': 'dir', 'size': 0})
+            entries.append({'name': '..', 'path': str(p.parent), 'type': 'dir', 'size': 0})
         for item in sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())):
             try:
                 is_dir = item.is_dir()
                 ext = item.suffix.lower()
-                entries.append({
-                    'name': item.name,
-                    'path': str(item),
-                    'type': 'dir' if is_dir else ext.lstrip('.') or 'file',
-                    'size': 0 if is_dir else item.stat().st_size,
-                })
+                entries.append(
+                    {
+                        'name': item.name,
+                        'path': str(item),
+                        'type': 'dir' if is_dir else ext.lstrip('.') or 'file',
+                        'size': 0 if is_dir else item.stat().st_size,
+                    }
+                )
             except Exception:
                 pass
         return jsonify({'ok': True, 'path': str(p), 'entries': entries})
@@ -490,13 +533,22 @@ def api_roblox_cookie_save():
     it is NOT returned in the response. Only from the local machine: the cookie gives
     full access to the account, and the server listens on 0.0.0.0."""
     if request.remote_addr not in ('127.0.0.1', '::1'):
-        return jsonify({'ok': False, 'error': _alang('Только с локального устройства', 'Only from the local device')}), 403
+        return jsonify(
+            {'ok': False, 'error': _alang('Только с локального устройства', 'Only from the local device')}
+        ), 403
     body = request.get_json(silent=True) or {}
     val = str(body.get('cookie') or '').strip().strip('"\'')
     if val.upper().startswith('.ROBLOSECURITY='):
         val = val.split('=', 1)[1].strip().strip('"\'')
     if len(val) < 100 or any(c in val for c in ' ;\r\n'):
-        return jsonify({'ok': False, 'error': _alang('Не похоже на значение .ROBLOSECURITY', 'This does not look like a .ROBLOSECURITY value')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Не похоже на значение .ROBLOSECURITY', 'This does not look like a .ROBLOSECURITY value'
+                ),
+            }
+        ), 400
 
     p = _roblox_auth_file()
     old = p.read_text(encoding='utf-8') if p.exists() else None
@@ -550,12 +602,18 @@ def api_roblox_avatar3d_import_local_upload():
         zip_bytes = file.read()
         with zipfile.ZipFile(io.BytesIO(zip_bytes), 'r') as zf:
             names = zf.namelist()
-            obj_name = next(
-                (n for n in names if n.lower().endswith('.obj')), None)
-            mtl_name = next(
-                (n for n in names if n.lower().endswith('.mtl')), None)
+            obj_name = next((n for n in names if n.lower().endswith('.obj')), None)
+            mtl_name = next((n for n in names if n.lower().endswith('.mtl')), None)
             if not obj_name or not mtl_name:
-                return jsonify({'ok': False, 'error': _alang('В архиве нет .obj или .mtl — это точно экспорт аватара?', 'There is no .obj or .mtl in the archive — is this really an avatar export?')}), 400
+                return jsonify(
+                    {
+                        'ok': False,
+                        'error': _alang(
+                            'В архиве нет .obj или .mtl — это точно экспорт аватара?',
+                            'There is no .obj or .mtl in the archive — is this really an avatar export?',
+                        ),
+                    }
+                ), 400
 
             obj_text = zf.read(obj_name).decode('utf-8', 'replace')
             mtl_text = zf.read(mtl_name).decode('utf-8', 'replace')
@@ -564,13 +622,17 @@ def api_roblox_avatar3d_import_local_upload():
                 if n.lower().endswith(('.png', '.jpg', '.jpeg')):
                     data = zf.read(n)
                     mime = 'image/png' if n.lower().endswith('.png') else 'image/jpeg'
-                    textures.append({
-                        'name': n.rsplit('/', 1)[-1],
-                        'data_url': f'data:{mime};base64,' + _b64.b64encode(data).decode('ascii'),
-                    })
+                    textures.append(
+                        {
+                            'name': n.rsplit('/', 1)[-1],
+                            'data_url': f'data:{mime};base64,' + _b64.b64encode(data).decode('ascii'),
+                        }
+                    )
         return jsonify({'ok': True, 'obj_text': obj_text, 'mtl_text': mtl_text, 'textures': textures})
     except zipfile.BadZipFile:
-        return jsonify({'ok': False, 'error': _alang('Файл повреждён или это не .zip', 'The file is corrupted or is not a .zip')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Файл повреждён или это не .zip', 'The file is corrupted or is not a .zip')}
+        ), 400
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 500
 
@@ -580,8 +642,9 @@ def _rbx_maybe_gunzip(raw: bytes) -> bytes:
     Accept-Encoding: identity and sends gzip (byte signature 1f 8b),
     we decompress it ourselves — otherwise the output is an unreadable binary mush
     instead of the real JSON/OBJ/PNG."""
-    if len(raw) >= 2 and raw[0] == 0x1f and raw[1] == 0x8b:
+    if len(raw) >= 2 and raw[0] == 0x1F and raw[1] == 0x8B:
         import gzip as _gzip
+
         return _gzip.decompress(raw)
     return raw
 
@@ -603,8 +666,7 @@ def _rbx_get_json(url):
         # to login, etc.). We show the start of the body as is — this makes it immediately
         # visible that it's not our bug but a block on Roblox's side.
         snippet = raw_text[:300].replace('\n', ' ')
-        raise RuntimeError(
-            f'Roblox returned a non-JSON response (looks like an anti-bot page): {snippet}')
+        raise RuntimeError(f'Roblox returned a non-JSON response (looks like an anti-bot page): {snippet}')
 
 
 def _roblox_apikey_file():
@@ -625,7 +687,7 @@ def _roblox_api_key():
     ANY request, not only for private assets. The key is created in
     Creator Dashboard → Open Cloud → API Keys, with a read-only permission on
     assets.
-    
+
     Lookup order: the ROBLOX_API_KEY environment variable (for server
     deployments where the key is set at launch) — if not set, we read the
     key the user entered themselves via the UI (/api/roblox/api-key,
@@ -706,16 +768,15 @@ def api_roblox_api_key_validate():
 
     meta_req = _req.Request(
         f'https://apis.roblox.com/asset-delivery-api/v1/assetId/{test_id}',
-        headers={'x-api-key': api_key, 'Accept': 'application/json',
-                 'Accept-Encoding': 'identity'})
+        headers={'x-api-key': api_key, 'Accept': 'application/json', 'Accept-Encoding': 'identity'},
+    )
     try:
         with _req.urlopen(meta_req, timeout=10) as resp:
             resp.read()
         return jsonify({'ok': True, 'valid': True})
     except _urlerr.HTTPError as e:
         if e.code in (401, 403):
-            return jsonify({'ok': True, 'valid': False, 'reason': 'unauthorized',
-                            'status': e.code})
+            return jsonify({'ok': True, 'valid': False, 'reason': 'unauthorized', 'status': e.code})
         # Any OTHER error (a 404 on a specific test asset, a 5xx at
         # Roblox, etc.) does NOT mean the key is bad — the very fact that the
         # server answered (rather than rejecting by x-api-key) already means
@@ -739,8 +800,8 @@ def _rbx_get_bytes_opencloud(asset_id):
 
     meta_req = _req.Request(
         f'https://apis.roblox.com/asset-delivery-api/v1/assetId/{asset_id}',
-        headers={'x-api-key': api_key, 'Accept': 'application/json',
-                 'Accept-Encoding': 'identity'})
+        headers={'x-api-key': api_key, 'Accept': 'application/json', 'Accept-Encoding': 'identity'},
+    )
     with _req.urlopen(meta_req, timeout=20) as resp:
         meta = json.loads(_rbx_maybe_gunzip(resp.read()).decode('utf-8', 'replace'))
 
@@ -773,14 +834,24 @@ _OC_BASE = 'https://apis.roblox.com'
 _OC_TOOLBOX_CATEGORIES = ('Audio', 'Model', 'Decal', 'Plugin', 'MeshPart', 'Video', 'FontFamily')
 # Universe fields (cloud/v2) that we allow to be changed from the UI: name -> type
 _OC_UNIVERSE_FIELDS = {
-    'displayName': str, 'description': str, 'visibility': str,
-    'voiceChatEnabled': bool, 'desktopEnabled': bool, 'mobileEnabled': bool,
-    'tabletEnabled': bool, 'consoleEnabled': bool, 'vrEnabled': bool,
+    'displayName': str,
+    'description': str,
+    'visibility': str,
+    'voiceChatEnabled': bool,
+    'desktopEnabled': bool,
+    'mobileEnabled': bool,
+    'tabletEnabled': bool,
+    'consoleEnabled': bool,
+    'vrEnabled': bool,
     'privateServerPriceRobux': int,
 }
 # what the cookie path can do (develop.roblox.com v1): the other fields are skipped and returned in 'skipped'
-_OC_COOKIE_DEVICES = {'desktopEnabled': 'Computer', 'mobileEnabled': 'Phone',
-                      'tabletEnabled': 'Tablet', 'consoleEnabled': 'Console'}
+_OC_COOKIE_DEVICES = {
+    'desktopEnabled': 'Computer',
+    'mobileEnabled': 'Phone',
+    'tabletEnabled': 'Tablet',
+    'consoleEnabled': 'Console',
+}
 _OC_COOKIE_UNIVERSE_FIELDS = ('displayName', 'description', 'visibility') + tuple(_OC_COOKIE_DEVICES)
 _OC_CSRF = {'token': ''}
 
@@ -797,14 +868,22 @@ def _oc_call(method, path, body=None, query=None, timeout=30):
     """A request to Open Cloud with x-api-key. Returns (status, data); data is JSON or {'message': text}."""
     key = _roblox_api_key()
     if not key:
-        return 400, {'message': _alang('Нет API-ключа: сохраните его в окне «Аккаунт»', 'No API key: save it in the «Account» window')}
+        return 400, {
+            'message': _alang(
+                'Нет API-ключа: сохраните его в окне «Аккаунт»', 'No API key: save it in the «Account» window'
+            )
+        }
     url = _OC_BASE + path
     if query:
         q = {k: v for k, v in query.items() if v not in (None, '')}
         if q:
             url += '?' + _urlparse.urlencode(q)
-    headers = {'x-api-key': key, 'Accept': 'application/json', 'Accept-Encoding': 'identity',
-               'User-Agent': ROBLOX_HEADERS_BASE['User-Agent']}
+    headers = {
+        'x-api-key': key,
+        'Accept': 'application/json',
+        'Accept-Encoding': 'identity',
+        'User-Agent': ROBLOX_HEADERS_BASE['User-Agent'],
+    }
     data = None
     if body is not None:
         data = json.dumps(body).encode('utf-8')
@@ -843,7 +922,11 @@ def _oc_cookie_call(method, url, body=None, query=None, timeout=30, raw=None, he
     """A request with the account session. For non-GET it adds X-CSRF-TOKEN and retries once when the token changes.
     body is a JSON body, raw is ready-made bytes (a file upload). Returns (status, data)."""
     if _roblox_cookie() is None:
-        return 400, {'message': _alang('Нет входа в аккаунт Roblox (окно «Аккаунт»)', 'No Roblox account sign-in («Account» window)')}
+        return 400, {
+            'message': _alang(
+                'Нет входа в аккаунт Roblox (окно «Аккаунт»)', 'No Roblox account sign-in («Account» window)'
+            )
+        }
     if query:
         q = {k: v for k, v in query.items() if v not in (None, '')}
         if q:
@@ -907,7 +990,16 @@ def _oc_dual(key_fn, cookie_fn):
         raise key_exc
     if key_st is not None:
         return key_st, key_data, 'api-key'
-    return 400, {'message': _alang('Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»', 'Neither an API key nor an account sign-in: set up either in the «Account» window')}, None
+    return (
+        400,
+        {
+            'message': _alang(
+                'Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»',
+                'Neither an API key nor an account sign-in: set up either in the «Account» window',
+            )
+        },
+        None,
+    )
 
 
 def _oc_reply(status, data, via=None):
@@ -939,23 +1031,36 @@ def api_cloud_datastore():
             if st == 200 and isinstance(info, dict):
                 place = info.get('rootPlaceId') or 0
             st, data = _oc_cookie_call(
-                'GET', 'https://gamepersistence.roblox.com/v2/persistence/%s/datastores/objects/object' % universe,
-                query={'datastore': store, 'objectKey': 'global/' + key}, timeout=10,
-                headers={'User-Agent': _RBX_AI_UA, 'Requester': 'Client',
-                         'Roblox-Place-Id': str(place), 'Roblox-Universe-Id': universe})
+                'GET',
+                'https://gamepersistence.roblox.com/v2/persistence/%s/datastores/objects/object' % universe,
+                query={'datastore': store, 'objectKey': 'global/' + key},
+                timeout=10,
+                headers={
+                    'User-Agent': _RBX_AI_UA,
+                    'Requester': 'Client',
+                    'Roblox-Place-Id': str(place),
+                    'Roblox-Universe-Id': universe,
+                },
+            )
             if st in (200, 204, 404):
                 return jsonify({'ok': True, 'found': st == 200, 'value': data if st == 200 else None, 'via': 'cookie'})
             if st not in (401, 403) or not _roblox_api_key():
                 return jsonify({'ok': False, 'error': 'cookie: HTTP %d: %s' % (st, str(data)[:300])})
         # 2) fallback: Open Cloud with an API key
-        st, data = _oc_call('GET', '/cloud/v2/universes/%s/data-stores/%s/entries/%s' % (
-            universe, _urlparse.quote(store, safe=''), _urlparse.quote(key, safe='')), timeout=10)
+        st, data = _oc_call(
+            'GET',
+            '/cloud/v2/universes/%s/data-stores/%s/entries/%s'
+            % (universe, _urlparse.quote(store, safe=''), _urlparse.quote(key, safe='')),
+            timeout=10,
+        )
     except Exception as e:
         return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'})
     if st == 404:
         return jsonify({'ok': True, 'found': False})
     if st != 200:
-        return jsonify({'ok': False, 'error': 'HTTP %d: %s' % (st, data.get('message') if isinstance(data, dict) else data)})
+        return jsonify(
+            {'ok': False, 'error': 'HTTP %d: %s' % (st, data.get('message') if isinstance(data, dict) else data)}
+        )
     return jsonify({'ok': True, 'found': True, 'value': data.get('value'), 'via': 'api-key'})
 
 
@@ -965,13 +1070,17 @@ def api_cloud_toolbox_search():
     cat = request.args.get('category', 'Model')
     if cat not in _OC_TOOLBOX_CATEGORIES:
         return jsonify({'ok': False, 'error': _alang('Неизвестная категория', 'Unknown category')}), 400
-    q = {'searchCategoryType': cat, 'query': request.args.get('q', '').strip()[:200],
-         'pageToken': request.args.get('pageToken', '')[:500],
-         'maxPageSize': request.args.get('maxPageSize', '24')}
+    q = {
+        'searchCategoryType': cat,
+        'query': request.args.get('q', '').strip()[:200],
+        'pageToken': request.args.get('pageToken', '')[:500],
+        'maxPageSize': request.args.get('maxPageSize', '24'),
+    }
     path = '/toolbox-service/v2/assets:search'
     try:
-        st, data, via = _oc_dual(lambda: _oc_call('GET', path, query=q),
-                                 lambda: _oc_cookie_call('GET', _OC_BASE + path, query=q))
+        st, data, via = _oc_dual(
+            lambda: _oc_call('GET', path, query=q), lambda: _oc_cookie_call('GET', _OC_BASE + path, query=q)
+        )
     except Exception as e:
         return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
     return _oc_reply(st, data, via)
@@ -984,8 +1093,7 @@ def api_cloud_toolbox_asset(asset_id):
         return jsonify({'ok': False, 'error': _alang('ID ассета должен быть числом', 'Asset ID must be a number')}), 400
     path = f'/toolbox-service/v2/assets/{asset_id}'
     try:
-        st, data, via = _oc_dual(lambda: _oc_call('GET', path),
-                                 lambda: _oc_cookie_call('GET', _OC_BASE + path))
+        st, data, via = _oc_dual(lambda: _oc_call('GET', path), lambda: _oc_cookie_call('GET', _OC_BASE + path))
     except Exception as e:
         return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
     return _oc_reply(st, data, via)
@@ -998,6 +1106,7 @@ def api_cloud_toolbox_insert():
     then AssetDelivery with the account session) -> a binary .rbxm -> import_rbxm (like «Import .rbxm»).
     Body: {assetId, parent}."""
     import tempfile
+
     data = request.get_json(silent=True) or {}
     asset_id = str(data.get('assetId', '')).strip()
     if not asset_id.isdigit():
@@ -1022,11 +1131,40 @@ def api_cloud_toolbox_insert():
             break
     if raw is None:
         if not errors:
-            return jsonify({'ok': False, 'error': _alang('Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»', 'Neither an API key nor an account sign-in: set up either in the «Account» window')}), 400
-        hint = _alang(' (для ключа нужно право legacy-asset:manage)', ' (the key needs the legacy-asset:manage permission)') if 'key: HTTP 40' in ' '.join(errors) else ''
-        return jsonify({'ok': False, 'error': _alang('Не удалось скачать ассет — ', 'Could not download the asset — ') + '; '.join(errors) + hint}), 502
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang(
+                        'Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»',
+                        'Neither an API key nor an account sign-in: set up either in the «Account» window',
+                    ),
+                }
+            ), 400
+        hint = (
+            _alang(
+                ' (для ключа нужно право legacy-asset:manage)', ' (the key needs the legacy-asset:manage permission)'
+            )
+            if 'key: HTTP 40' in ' '.join(errors)
+            else ''
+        )
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Не удалось скачать ассет — ', 'Could not download the asset — ')
+                + '; '.join(errors)
+                + hint,
+            }
+        ), 502
     if raw[:8] != b'<roblox!':
-        return jsonify({'ok': False, 'error': _alang('Это не бинарная модель .rbxm (XML-формат импорт не поддерживает)', 'This is not a binary .rbxm model (the XML format is not supported by import)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Это не бинарная модель .rbxm (XML-формат импорт не поддерживает)',
+                    'This is not a binary .rbxm model (the XML format is not supported by import)',
+                ),
+            }
+        ), 400
     with tempfile.NamedTemporaryFile(suffix='.rbxm', delete=False) as tmp:
         tmp.write(raw)
         tmp_path = tmp.name
@@ -1048,10 +1186,13 @@ def _oc_cookie_universe_get(uid):
     devs = d.get('playableDevices') or []
     pt = str(d.get('privacyType') or '').lower()
     return 200, {
-        'displayName': d.get('name') or '', 'description': d.get('description') or '',
+        'displayName': d.get('name') or '',
+        'description': d.get('description') or '',
         'visibility': 'PUBLIC' if pt == 'public' else 'PRIVATE' if pt == 'private' else 'VISIBILITY_UNSPECIFIED',
-        'desktopEnabled': 'Computer' in devs, 'mobileEnabled': 'Phone' in devs,
-        'tabletEnabled': 'Tablet' in devs, 'consoleEnabled': 'Console' in devs,
+        'desktopEnabled': 'Computer' in devs,
+        'mobileEnabled': 'Phone' in devs,
+        'tabletEnabled': 'Tablet' in devs,
+        'consoleEnabled': 'Console' in devs,
     }
 
 
@@ -1095,7 +1236,9 @@ def api_cloud_universe(universe_id):
     (cookie; it can't do all fields — the rest go to 'skipped'). PATCH accepts only fields from _OC_UNIVERSE_FIELDS;
     updateMask is assembled from the fields sent."""
     if not universe_id.isdigit():
-        return jsonify({'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}
+        ), 400
     path = f'/cloud/v2/universes/{universe_id}'
     try:
         if request.method == 'GET':
@@ -1116,12 +1259,15 @@ def api_cloud_universe(universe_id):
                 return jsonify({'ok': False, 'error': f'{k}: wrong type'}), 400
             body[k] = v
         if body.get('visibility') not in (None, 'PUBLIC', 'PRIVATE'):
-            return jsonify({'ok': False, 'error': _alang('visibility: PUBLIC или PRIVATE', 'visibility: PUBLIC or PRIVATE')}), 400
+            return jsonify(
+                {'ok': False, 'error': _alang('visibility: PUBLIC или PRIVATE', 'visibility: PUBLIC or PRIVATE')}
+            ), 400
         if not body:
             return jsonify({'ok': False, 'error': _alang('Нечего обновлять', 'Nothing to update')}), 400
         st, data, via = _oc_dual(
             lambda: _oc_call('PATCH', path, body=body, query={'updateMask': ','.join(body)}),
-            lambda: _oc_cookie_universe_patch(universe_id, body))
+            lambda: _oc_cookie_universe_patch(universe_id, body),
+        )
         return _oc_reply(st, data, via)
     except Exception as e:
         return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
@@ -1132,9 +1278,19 @@ def api_cloud_universe_restart(universe_id):
     """Restarting servers after publishing: POST cloud/v2/universes/{id}:restartServers (key only —
     this method has no cookie analog)."""
     if not universe_id.isdigit():
-        return jsonify({'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}
+        ), 400
     if not _roblox_api_key():
-        return jsonify({'ok': False, 'error': _alang('Перезапуск серверов работает только с API-ключом (право universe:write)', 'Restarting servers works only with an API key (universe:write permission)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Перезапуск серверов работает только с API-ключом (право universe:write)',
+                    'Restarting servers works only with an API key (universe:write permission)',
+                ),
+            }
+        ), 400
     try:
         st, data = _oc_call('POST', f'/cloud/v2/universes/{universe_id}:restartServers', body={})
     except Exception as e:
@@ -1164,8 +1320,12 @@ import zlib as _mat_zlib
 
 _MAT_API = '/material-generation/v2'
 _MAT_KINDS = ('color', 'normal', 'metalness', 'roughness')
-_MAT_MAP_PROPS = (('color', 'ColorMap'), ('normal', 'NormalMap'),
-                  ('metalness', 'MetalnessMap'), ('roughness', 'RoughnessMap'))
+_MAT_MAP_PROPS = (
+    ('color', 'ColorMap'),
+    ('normal', 'NormalMap'),
+    ('metalness', 'MetalnessMap'),
+    ('roughness', 'RoughnessMap'),
+)
 _MAT_PROMPT_MAX = 1000
 # Generation/upload start calls on Roblox's side can be slower than an ordinary JSON call:
 # give them a longer limit; polling status calls should stay short so a dead network is noticed.
@@ -1186,25 +1346,69 @@ _MAT_LOCAL_VALUE_RE = _re.compile(r'^localmat:([0-9a-f]{16}):(color|normal|metal
 
 # Enum.Material values offered by the material dialog (default 256 = Plastic).
 _MAT_BASE_VALUES = {
-    256, 272, 288, 512, 528, 784, 788, 800, 804, 816, 820, 832, 836, 848,
-    864, 880, 896, 912, 1040, 1056, 1072, 1088, 1280, 1284, 1296, 1312,
-    1328, 1344, 1360, 1376, 1392, 1536, 1552, 1568, 1584,
+    256,
+    272,
+    288,
+    512,
+    528,
+    784,
+    788,
+    800,
+    804,
+    816,
+    820,
+    832,
+    836,
+    848,
+    864,
+    880,
+    896,
+    912,
+    1040,
+    1056,
+    1072,
+    1088,
+    1280,
+    1284,
+    1296,
+    1312,
+    1328,
+    1344,
+    1360,
+    1376,
+    1392,
+    1536,
+    1552,
+    1568,
+    1584,
 }
 
 # Explicit property types for MaterialVariant. Several of them (enum, int64,
 # PhysicalProperties, SharedString, Content, Capabilities) cannot be inferred
 # from a Python value, and Transparency is in _DERIVED_PROPS so it must be known.
 _MAT_VARIANT_TYPES = {
-    'Name': 0x01, 'AttributesSerialize': 0x01, 'ColorMap': 0x01, 'NormalMap': 0x01,
-    'RoughnessMap': 0x01, 'MetalnessMap': 0x01, 'TexturePack': 0x01,
+    'Name': 0x01,
+    'AttributesSerialize': 0x01,
+    'ColorMap': 0x01,
+    'NormalMap': 0x01,
+    'RoughnessMap': 0x01,
+    'MetalnessMap': 0x01,
+    'TexturePack': 0x01,
     'EmissiveMaskContent': 0x22,
-    'BaseMaterial': 0x12, 'AlphaMode': 0x12, 'MaterialPattern': 0x12,
-    'StudsPerTile': 0x04, 'EmissiveStrength': 0x04, 'Transparency': 0x04,
-    'EmissiveTint': 0x0c,
-    'SourceAssetId': 0x1b, 'Tags': 0x1c,
+    'BaseMaterial': 0x12,
+    'AlphaMode': 0x12,
+    'MaterialPattern': 0x12,
+    'StudsPerTile': 0x04,
+    'EmissiveStrength': 0x04,
+    'Transparency': 0x04,
+    'EmissiveTint': 0x0C,
+    'SourceAssetId': 0x1B,
+    'Tags': 0x1C,
     'CustomPhysicalProperties': 0x19,
-    'Capabilities': 0x21, 'DefinesCapabilities': 0x02,
-    'HistoryId': 0x1f, 'UniqueId': 0x1f,
+    'Capabilities': 0x21,
+    'DefinesCapabilities': 0x02,
+    'HistoryId': 0x1F,
+    'UniqueId': 0x1F,
 }
 
 
@@ -1251,12 +1455,19 @@ def _mat_op_id(v):
     return s
 
 
-_MAT_STATE_PENDING = ('pending', 'queued', 'in_progress', 'inprogress', 'running',
-                      'processing', 'started', 'created', 'waiting')
-_MAT_STATE_COMPLETE = ('complete', 'completed', 'done', 'success', 'succeeded',
-                       'finished', 'ready')
-_MAT_STATE_FAILED = ('failed', 'failure', 'error', 'errored', 'cancelled',
-                     'canceled', 'rejected', 'expired')
+_MAT_STATE_PENDING = (
+    'pending',
+    'queued',
+    'in_progress',
+    'inprogress',
+    'running',
+    'processing',
+    'started',
+    'created',
+    'waiting',
+)
+_MAT_STATE_COMPLETE = ('complete', 'completed', 'done', 'success', 'succeeded', 'finished', 'ready')
+_MAT_STATE_FAILED = ('failed', 'failure', 'error', 'errored', 'cancelled', 'canceled', 'rejected', 'expired')
 # Numeric enum order if an endpoint serializes OperationStatus as 0/1/2.
 _MAT_STATE_NUM = {0: 'pending', 1: 'complete', 2: 'failed'}
 
@@ -1297,9 +1508,10 @@ def _mat_payload(data):
         nxt = None
         for key in ('data', 'result', 'response'):
             inner = cur.get(key)
-            if isinstance(inner, dict) and any(k in inner for k in (
-                    'status', 'state', 'materials', 'operationId', 'operationid',
-                    'error', 'errors', 'operation')):
+            if isinstance(inner, dict) and any(
+                k in inner
+                for k in ('status', 'state', 'materials', 'operationId', 'operationid', 'error', 'errors', 'operation')
+            ):
                 nxt = inner
                 break
         if nxt is None:
@@ -1391,94 +1603,113 @@ def _mat_error_text(data, status, via):
     hints = {
         'GenerationNotEnabled': (
             'Генерация материалов не включена для этого аккаунта/ключа. Можно использовать локальную генерацию.',
-            'Material generation is not enabled for this account/key. You can use local generation instead.'),
+            'Material generation is not enabled for this account/key. You can use local generation instead.',
+        ),
         'NotAuthenticated': (
             'Roblox не принял вход: проверьте API-ключ или войдите в аккаунт.',
-            'Roblox did not accept the credentials: check the API key or sign in to your account.'),
+            'Roblox did not accept the credentials: check the API key or sign in to your account.',
+        ),
         'BadRequestParamsOutOfRange': (
             'Промпт или число сэмплов вне допустимого диапазона.',
-            'The prompt or sample count is outside the allowed range.'),
+            'The prompt or sample count is outside the allowed range.',
+        ),
         'TextToImageService': (
             'Сервис генерации изображений Roblox вернул ошибку. Попробуйте позже или локальную генерацию.',
-            'Roblox text-to-image service failed. Try again later or use local generation.'),
+            'Roblox text-to-image service failed. Try again later or use local generation.',
+        ),
         'TextFullyFiltered': (
             'Текст промпта полностью отфильтрован модерацией Roblox — измените описание.',
-            'The prompt was completely filtered by Roblox moderation — change the description.'),
+            'The prompt was completely filtered by Roblox moderation — change the description.',
+        ),
         'ImageModeration': (
             'Сгенерированное изображение не прошло модерацию Roblox — попробуйте другой промпт.',
-            'The generated image failed Roblox moderation — try another prompt.'),
+            'The generated image failed Roblox moderation — try another prompt.',
+        ),
         'ImageFiltered': (
             'Изображение отфильтровано модерацией Roblox — попробуйте другой промпт.',
-            'The image was filtered by Roblox moderation — try another prompt.'),
+            'The image was filtered by Roblox moderation — try another prompt.',
+        ),
         'TextFilterFailed': (
             'Проверка текста модерацией не удалась — повторите позже.',
-            'Text moderation check failed — try again later.'),
+            'Text moderation check failed — try again later.',
+        ),
         'InternalConfiguration': (
             'Внутренняя ошибка конфигурации генератора Roblox.',
-            'Internal configuration error in Roblox material generation.'),
+            'Internal configuration error in Roblox material generation.',
+        ),
         'AccountingUserHasNoBudget': (
             'У аккаунта закончился лимит/бюджет генерации материалов.',
-            'The account has no remaining material-generation budget.'),
+            'The account has no remaining material-generation budget.',
+        ),
         'AccountingFailed': (
             'Не удалось списать лимит генерации у аккаунта.',
-            'Roblox could not charge the generation quota for the account.'),
-        'RefillFailed': (
-            'Не удалось пополнить лимит генерации.',
-            'Roblox could not refill the generation quota.'),
+            'Roblox could not charge the generation quota for the account.',
+        ),
+        'RefillFailed': ('Не удалось пополнить лимит генерации.', 'Roblox could not refill the generation quota.'),
         'MapGenerationFailed': (
             'Не удалось сгенерировать одну из карт материала. Попробуйте ещё раз.',
-            'Failed to generate one of the material maps. Try again.'),
-        'UploadFailed': (
-            'Не удалось загрузить материал в Roblox.',
-            'Failed to upload the material to Roblox.'),
-        'BadMimeType': (
-            'Недопустимый тип файла карты.',
-            'Unsupported map file type.'),
+            'Failed to generate one of the material maps. Try again.',
+        ),
+        'UploadFailed': ('Не удалось загрузить материал в Roblox.', 'Failed to upload the material to Roblox.'),
+        'BadMimeType': ('Недопустимый тип файла карты.', 'Unsupported map file type.'),
         'OperationDoesNotExist': (
             'Операция не найдена или устарела — запустите генерацию заново.',
-            'The operation was not found or expired — start generation again.'),
-        'BadUploadSamples': (
-            'Неверные номера выбранных сэмплов для загрузки.',
-            'Invalid sample IDs for upload.'),
+            'The operation was not found or expired — start generation again.',
+        ),
+        'BadUploadSamples': ('Неверные номера выбранных сэмплов для загрузки.', 'Invalid sample IDs for upload.'),
         'OperationNotComplete': (
             'Операция ещё не завершена — подождите и повторите.',
-            'The operation is not complete yet — wait and retry.'),
+            'The operation is not complete yet — wait and retry.',
+        ),
         'QuotaExceeded': (
             'Превышена квота генерации материалов. Попробуйте позже.',
-            'Material-generation quota exceeded. Try again later.'),
+            'Material-generation quota exceeded. Try again later.',
+        ),
         'Unknown': (
             'Roblox вернул неизвестную ошибку генерации материалов.',
-            'Roblox returned an unknown material-generation error.'),
+            'Roblox returned an unknown material-generation error.',
+        ),
     }
     hint = ''
     # Roblox's CSRF rejection is not a missing API-key scope
     if msg and 'xsrf' in msg.lower():
-        hint = _alang('Roblox не подтвердил сессию входа (CSRF). Войдите в аккаунт заново в окне «Аккаунт».',
-                      'Roblox did not accept the account session (CSRF). Sign in again in the «Account» window.')
+        hint = _alang(
+            'Roblox не подтвердил сессию входа (CSRF). Войдите в аккаунт заново в окне «Аккаунт».',
+            'Roblox did not accept the account session (CSRF). Sign in again in the «Account» window.',
+        )
     if code in hints:
         hint = _alang(*hints[code])
     elif status == 401:
-        hint = _alang('Ключ или вход не принят Roblox: проверьте API-ключ/аккаунт.',
-                      'Roblox rejected the key or login: check the API key/account.')
+        hint = _alang(
+            'Ключ или вход не принят Roblox: проверьте API-ключ/аккаунт.',
+            'Roblox rejected the key or login: check the API key/account.',
+        )
     elif status == 403 and not (msg and 'xsrf' in msg.lower()):
-        hint = _alang('Нет прав: ключу нужны права asset-generation:write и asset-generation:read.',
-                      'Permission denied: the key needs asset-generation:write and asset-generation:read.')
+        hint = _alang(
+            'Нет прав: ключу нужны права asset-generation:write и asset-generation:read.',
+            'Permission denied: the key needs asset-generation:write and asset-generation:read.',
+        )
     elif status == 408:
-        hint = _alang('Roblox не принял запрос за отведённое время. Повторите попытку.',
-                      'Roblox timed out receiving the request. Try again.')
+        hint = _alang(
+            'Roblox не принял запрос за отведённое время. Повторите попытку.',
+            'Roblox timed out receiving the request. Try again.',
+        )
     elif status == 429:
-        hint = _alang('Слишком много запросов к Roblox: подождите минуту.',
-                      'Too many requests to Roblox: wait a minute.')
+        hint = _alang(
+            'Слишком много запросов к Roblox: подождите минуту.', 'Too many requests to Roblox: wait a minute.'
+        )
     elif status >= 500:
-        hint = _alang('Ошибка на стороне Roblox — попробуйте позже.',
-                      'Roblox-side error — try again later.')
+        hint = _alang('Ошибка на стороне Roblox — попробуйте позже.', 'Roblox-side error — try again later.')
     if status == 403 and via == 'api-key' and hint and not (msg and 'xsrf' in msg.lower()):
-        hint = _alang('Проверьте права API-ключа asset-generation:write/read.',
-                      'Check the API key permissions asset-generation:write/read.')
+        hint = _alang(
+            'Проверьте права API-ключа asset-generation:write/read.',
+            'Check the API key permissions asset-generation:write/read.',
+        )
     parts = [p for p in (hint, msg if msg and msg != hint else '') if p]
     if not parts:
-        parts.append(_alang('Roblox отклонил запрос генерации материала.',
-                            'Roblox rejected the material-generation request.'))
+        parts.append(
+            _alang('Roblox отклонил запрос генерации материала.', 'Roblox rejected the material-generation request.')
+        )
     text = '; '.join(parts)
     if status and not (200 <= status < 300):
         text = f'HTTP {status}: {text}'
@@ -1498,11 +1729,23 @@ def _mat_reply(status, data, via=None, require_status=False, require_op=False):
                 has_error = True
                 break
     ok_http = 200 <= int(status or 0) < 300
-    known = ('operationId', 'operationid', 'operation_id', 'status', 'state',
-             'operationStatus', 'materials', 'error', 'errors', 'message',
-             'data', 'result', 'response', 'filteredText')
-    unexpected = ok_http and not has_error and (
-        not isinstance(data, dict) or not any(k in data for k in known))
+    known = (
+        'operationId',
+        'operationid',
+        'operation_id',
+        'status',
+        'state',
+        'operationStatus',
+        'materials',
+        'error',
+        'errors',
+        'message',
+        'data',
+        'result',
+        'response',
+        'filteredText',
+    )
+    unexpected = ok_http and not has_error and (not isinstance(data, dict) or not any(k in data for k in known))
     missing_state = ok_http and require_status and not has_error and state is None
     missing_op = ok_http and require_op and not has_error and not op
     ok = ok_http and not has_error and not unexpected and not missing_state and not missing_op
@@ -1514,13 +1757,21 @@ def _mat_reply(status, data, via=None, require_status=False, require_op=False):
     if not ok:
         diag = _mat_diag(data, src)
         if missing_state:
-            text, code = _alang(
-                'Roblox вернул ответ Material Generator без понятного статуса (' + diag + ').',
-                'Roblox returned a Material Generator response without a recognizable status (' + diag + ').'), ''
+            text, code = (
+                _alang(
+                    'Roblox вернул ответ Material Generator без понятного статуса (' + diag + ').',
+                    'Roblox returned a Material Generator response without a recognizable status (' + diag + ').',
+                ),
+                '',
+            )
         elif missing_op:
-            text, code = _alang(
-                'Roblox запустил операцию, но не вернул operationId (' + diag + ').',
-                'Roblox started the operation but returned no operationId (' + diag + ').'), ''
+            text, code = (
+                _alang(
+                    'Roblox запустил операцию, но не вернул operationId (' + diag + ').',
+                    'Roblox started the operation but returned no operationId (' + diag + ').',
+                ),
+                '',
+            )
         else:
             text, code = _mat_error_text(data, status, via)
             if unexpected:
@@ -1537,8 +1788,10 @@ def _mat_error_from_exc(exc, timeout=None):
     raw = f'{type(exc).__name__}: {exc}'.strip()
     low = raw.lower()
     if isinstance(exc, TimeoutError) or 'timed out' in low or 'timeout' in low:
-        return _alang('Roblox не ответил вовремя (сетевой таймаут). Попробуйте ещё раз или локальную генерацию.',
-                      'Roblox did not respond in time (network timeout). Try again or use local generation.')
+        return _alang(
+            'Roblox не ответил вовремя (сетевой таймаут). Попробуйте ещё раз или локальную генерацию.',
+            'Roblox did not respond in time (network timeout). Try again or use local generation.',
+        )
     return _alang('Нет соединения с Roblox: ', 'No connection to Roblox: ') + raw[:240]
 
 
@@ -1593,7 +1846,8 @@ def _mat_call(path, body):
         try:
             st, data, via = _oc_dual(
                 lambda: _oc_call('POST', full, body=body, timeout=timeout_now()),
-                lambda: _oc_cookie_call('POST', _OC_BASE + full, body=body, timeout=timeout_now()))
+                lambda: _oc_cookie_call('POST', _OC_BASE + full, body=body, timeout=timeout_now()),
+            )
         except Exception as e:
             ms = int((time.monotonic() - started) * 1000)
             print(f'[material] {path} attempt {attempts} failed: {type(e).__name__} after {ms} ms')
@@ -1604,9 +1858,13 @@ def _mat_call(path, body):
                 continue
             raise
         ms = int((time.monotonic() - started) * 1000)
-        bad = (st != 200 or not isinstance(data, dict)
-               or bool(data.get('error')) or bool(data.get('errors'))
-               or ('message' in data and len(data) == 1))
+        bad = (
+            st != 200
+            or not isinstance(data, dict)
+            or bool(data.get('error'))
+            or bool(data.get('errors'))
+            or ('message' in data and len(data) == 1)
+        )
         if not is_poll or bad:
             print(f'[material] {path} attempt {attempts}: HTTP {st} via={via} {ms} ms {_mat_log_summary(data)}')
         # 408: the server never got the whole request (flaky network or proxy), so it is safe to send again.
@@ -1623,12 +1881,20 @@ def api_material_generate():
     data = data if isinstance(data, dict) else {}
     prompt = _mat_prompt(data.get('prompt', data.get('textPrompt')))
     if prompt is None:
-        return jsonify({'ok': False, 'error': _alang('Введите промпт (до 1000 символов)',
-                                                    'Enter a prompt (up to 1000 characters)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Введите промпт (до 1000 символов)', 'Enter a prompt (up to 1000 characters)'),
+            }
+        ), 400
     samples = _mat_int(data.get('samples', 2))
     if samples is None or not (1 <= samples <= 4):
-        return jsonify({'ok': False, 'error': _alang('Число сэмплов должно быть от 1 до 4',
-                                                    'The number of samples must be 1 to 4')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Число сэмплов должно быть от 1 до 4', 'The number of samples must be 1 to 4'),
+            }
+        ), 400
     try:
         st, payload, via = _mat_call('/generate-material-async', {'textPrompt': prompt, 'samples': samples})
     except Exception as e:
@@ -1659,8 +1925,9 @@ def api_material_upload():
         return jsonify({'ok': False, 'error': _alang('Нужен operationId', 'operationId is required')}), 400
     raw_ids = data.get('sampleIds')
     if not isinstance(raw_ids, list) or not (1 <= len(raw_ids) <= 16):
-        return jsonify({'ok': False, 'error': _alang('Нужен непустой список sampleIds',
-                                                    'A non-empty sampleIds list is required')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Нужен непустой список sampleIds', 'A non-empty sampleIds list is required')}
+        ), 400
     sample_ids = []
     for x in raw_ids:
         iv = _mat_int(x)
@@ -1668,8 +1935,7 @@ def api_material_upload():
             return jsonify({'ok': False, 'error': _alang('Неверный номер сэмпла', 'Invalid sample ID')}), 400
         sample_ids.append(iv)
     try:
-        st, payload, via = _mat_call('/upload-material-async',
-                                     {'operationId': op, 'sampleIds': sample_ids})
+        st, payload, via = _mat_call('/upload-material-async', {'operationId': op, 'sampleIds': sample_ids})
     except Exception as e:
         return _mat_error_response(e, _MAT_START_BUDGET)
     return _mat_reply(st, payload, via, require_op=True)
@@ -1690,6 +1956,7 @@ def api_material_upload_status():
 
 
 # --- preview proxy for temporary generated map URLs (never log the signed URLs) ---
+
 
 def _mat_preview_allowed(url):
     try:
@@ -1727,40 +1994,52 @@ def api_material_preview():
     data = data if isinstance(data, dict) else {}
     url = data.get('url')
     if not isinstance(url, str) or not url or len(url) > 2048 or not _mat_preview_allowed(url):
-        return jsonify({'ok': False, 'error': _alang('Ссылка на карту не разрешена',
-                                                    'The map URL is not allowed')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Ссылка на карту не разрешена', 'The map URL is not allowed')}
+        ), 400
     try:
         opener = _req.build_opener(_MatSafeRedirect)
-        rq = _req.Request(url, headers={
-            'Accept': 'image/png,image/jpeg,image/webp,image/*;q=0.8',
-            'Accept-Encoding': 'identity',
-            'User-Agent': 'Mozilla/5.0',
-        })
+        rq = _req.Request(
+            url,
+            headers={
+                'Accept': 'image/png,image/jpeg,image/webp,image/*;q=0.8',
+                'Accept-Encoding': 'identity',
+                'User-Agent': 'Mozilla/5.0',
+            },
+        )
         with opener.open(rq, timeout=20) as resp:
             if not _mat_preview_allowed(resp.geturl()):
-                return jsonify({'ok': False, 'error': _alang('Ссылка на карту не разрешена',
-                                                            'The map URL is not allowed')}), 400
+                return jsonify(
+                    {'ok': False, 'error': _alang('Ссылка на карту не разрешена', 'The map URL is not allowed')}
+                ), 400
             cl = resp.headers.get('Content-Length')
             if cl and cl.isdigit() and int(cl) > _MAT_PREVIEW_MAX_BYTES:
-                return jsonify({'ok': False, 'error': _alang('Карта слишком большая',
-                                                            'The map image is too large')}), 400
+                return jsonify(
+                    {'ok': False, 'error': _alang('Карта слишком большая', 'The map image is too large')}
+                ), 400
             raw = resp.read(_MAT_PREVIEW_MAX_BYTES + 1)
     except Exception:
-        return jsonify({'ok': False, 'error': _alang('Не удалось получить превью карты у Roblox',
-                                                    'Could not fetch the map preview from Roblox')}), 502
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Не удалось получить превью карты у Roblox', 'Could not fetch the map preview from Roblox'
+                ),
+            }
+        ), 502
     if len(raw) > _MAT_PREVIEW_MAX_BYTES:
         return jsonify({'ok': False, 'error': _alang('Карта слишком большая', 'The map image is too large')}), 400
     ctype = _mat_guess_image_type(raw)
     if not ctype:
-        return jsonify({'ok': False, 'error': _alang('Ответ не является изображением',
-                                                    'The response is not an image')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Ответ не является изображением', 'The response is not an image')}
+        ), 400
     token = _mat_secrets.token_hex(16)
     with _MAT_LOCAL_LOCK:
         _MAT_PREVIEW_CACHE[token] = (raw, ctype)
         _MAT_PREVIEW_ORDER.append(token)
         _MAT_PREVIEW_BYTES[0] += len(raw)
-        while _MAT_PREVIEW_ORDER and (len(_MAT_PREVIEW_ORDER) > 32
-                                      or _MAT_PREVIEW_BYTES[0] > _MAT_PREVIEW_MAX_TOTAL):
+        while _MAT_PREVIEW_ORDER and (len(_MAT_PREVIEW_ORDER) > 32 or _MAT_PREVIEW_BYTES[0] > _MAT_PREVIEW_MAX_TOTAL):
             old = _MAT_PREVIEW_ORDER.pop(0)
             old_hit = _MAT_PREVIEW_CACHE.pop(old, None)
             if old_hit:
@@ -1784,6 +2063,7 @@ def api_material_preview_map(token):
 
 # --- local procedural fallback (pure stdlib PNG maps, tileable and deterministic) ---
 
+
 def _mat_cache_dir():
     base = Path(os.environ.get('RSW_DATA_DIR') or _mat_tempfile.gettempdir()) / 'rsw_material_cache'
     base.mkdir(parents=True, exist_ok=True)
@@ -1801,46 +2081,72 @@ def _mat_hash01(x, y, seed):
 
 
 def _mat_vnoise(u, v, period, seed):
-    x0 = int(math.floor(u)); y0 = int(math.floor(v))
-    fx = u - x0; fy = v - y0
-    sx = fx * fx * (3.0 - 2.0 * fx); sy = fy * fy * (3.0 - 2.0 * fy)
-    xa = x0 % period; xb = (x0 + 1) % period
-    ya = y0 % period; yb = (y0 + 1) % period
-    a = _mat_hash01(xa, ya, seed); b = _mat_hash01(xb, ya, seed)
-    c = _mat_hash01(xa, yb, seed); d = _mat_hash01(xb, yb, seed)
+    x0 = int(math.floor(u))
+    y0 = int(math.floor(v))
+    fx = u - x0
+    fy = v - y0
+    sx = fx * fx * (3.0 - 2.0 * fx)
+    sy = fy * fy * (3.0 - 2.0 * fy)
+    xa = x0 % period
+    xb = (x0 + 1) % period
+    ya = y0 % period
+    yb = (y0 + 1) % period
+    a = _mat_hash01(xa, ya, seed)
+    b = _mat_hash01(xb, ya, seed)
+    c = _mat_hash01(xa, yb, seed)
+    d = _mat_hash01(xb, yb, seed)
     return (a + (b - a) * sx) * (1.0 - sy) + (c + (d - c) * sx) * sy
 
 
 def _mat_fbm(u, v, period, seed):
-    val = 0.0; amp = 1.0; norm = 0.0; p = period
+    val = 0.0
+    amp = 1.0
+    norm = 0.0
+    p = period
     for o in range(3):
         val += amp * _mat_vnoise(u * p, v * p, p, seed + o * 1013)
-        norm += amp; amp *= 0.5; p *= 2
+        norm += amp
+        amp *= 0.5
+        p *= 2
     return val / norm
 
 
 def _mat_hsv(h, s, v):
     h = h % 1.0
-    i = int(h * 6.0); f = h * 6.0 - i
-    p = v * (1.0 - s); q = v * (1.0 - f * s); t = v * (1.0 - (1.0 - f) * s)
+    i = int(h * 6.0)
+    f = h * 6.0 - i
+    p = v * (1.0 - s)
+    q = v * (1.0 - f * s)
+    t = v * (1.0 - (1.0 - f) * s)
     r, g, b = [(v, t, p), (q, v, p), (p, v, t), (p, q, v), (t, p, v), (v, p, q)][i % 6]
-    return int(max(0, min(255, round(r * 255)))), int(max(0, min(255, round(g * 255)))), int(max(0, min(255, round(b * 255))))
+    return (
+        int(max(0, min(255, round(r * 255)))),
+        int(max(0, min(255, round(g * 255)))),
+        int(max(0, min(255, round(b * 255)))),
+    )
 
 
 def _mat_png(n, r, g, b):
     def chunk(tag, payload):
-        return (_mat_struct.pack('>I', len(payload)) + tag + payload +
-                _mat_struct.pack('>I', _mat_zlib.crc32(tag + payload) & 0xFFFFFFFF))
+        return (
+            _mat_struct.pack('>I', len(payload))
+            + tag
+            + payload
+            + _mat_struct.pack('>I', _mat_zlib.crc32(tag + payload) & 0xFFFFFFFF)
+        )
+
     raw = bytearray()
     for y in range(n):
         raw.append(0)
         start = y * n
         for i in range(start, start + n):
             raw.extend((max(0, min(255, int(r[i]))), max(0, min(255, int(g[i]))), max(0, min(255, int(b[i])))))
-    return (b'\x89PNG\r\n\x1a\n' +
-            chunk(b'IHDR', _mat_struct.pack('>IIBBBBB', n, n, 8, 2, 0, 0, 0)) +
-            chunk(b'IDAT', _mat_zlib.compress(bytes(raw), 6)) +
-            chunk(b'IEND', b''))
+    return (
+        b'\x89PNG\r\n\x1a\n'
+        + chunk(b'IHDR', _mat_struct.pack('>IIBBBBB', n, n, 8, 2, 0, 0, 0))
+        + chunk(b'IDAT', _mat_zlib.compress(bytes(raw), 6))
+        + chunk(b'IEND', b'')
+    )
 
 
 def _mat_local_maps(prompt, seed_text=''):
@@ -1870,10 +2176,14 @@ def _mat_local_maps(prompt, seed_text=''):
         style = 'generic'
     digest = _mat_hashlib.sha256((prompt + '\n' + str(seed_text)).encode('utf-8')).digest()
     seed = int.from_bytes(digest[:4], 'big')
-    hue = ((seed % 360) / 360.0)
+    hue = (seed % 360) / 360.0
     total = n * n
-    cr = [0] * total; cg = [0] * total; cb = [0] * total
-    height = [0.0] * total; metal = [0] * total; rough = [0] * total
+    cr = [0] * total
+    cg = [0] * total
+    cb = [0] * total
+    height = [0.0] * total
+    metal = [0] * total
+    rough = [0] * total
     tau = 2.0 * math.pi
     warm_metal = any(w in t for w in ('gold', 'brass', 'bronze', 'copper', 'золот', 'бронз', 'медн'))
     for y in range(n):
@@ -1883,7 +2193,9 @@ def _mat_local_maps(prompt, seed_text=''):
             i = y * n + x
             noise = _mat_fbm(u, v, 4, seed)
             fine = _mat_vnoise(u * 24, v * 24, 24, seed + 71)
-            h = noise; met = 0.0; rg = 0.7
+            h = noise
+            met = 0.0
+            rg = 0.7
             if style == 'wood':
                 plank = int(u * 4) % 4
                 seam = 1.0 if abs((u * 4) - round(u * 4)) < 0.035 else 0.0
@@ -1893,11 +2205,18 @@ def _mat_local_maps(prompt, seed_text=''):
                 cr[i] = int(min(255, (118 + 58 * grain) * b * (0.88 + 0.2 * noise)))
                 cg[i] = int(min(255, (75 + 38 * grain) * b * (0.86 + 0.2 * noise)))
                 cb[i] = int(min(255, (40 + 22 * grain) * b * (0.84 + 0.2 * noise)))
-                if seam: cr[i] = int(cr[i] * 0.55); cg[i] = int(cg[i] * 0.55); cb[i] = int(cb[i] * 0.55)
-                met = 0.02; rg = 0.68 + 0.2 * fine
+                if seam:
+                    cr[i] = int(cr[i] * 0.55)
+                    cg[i] = int(cg[i] * 0.55)
+                    cb[i] = int(cb[i] * 0.55)
+                met = 0.02
+                rg = 0.68 + 0.2 * fine
             elif style == 'brick':
-                rows = 8; cols = 4
-                rf = v * rows; row = int(rf) % rows; fy = rf - math.floor(rf)
+                rows = 8
+                cols = 4
+                rf = v * rows
+                row = int(rf) % rows
+                fy = rf - math.floor(rf)
                 xf = u * cols + (0.5 if row % 2 else 0.0)
                 fx = xf - math.floor(xf)
                 mortar = fx < 0.045 or fx > 0.955 or fy < 0.09 or fy > 0.91
@@ -1932,23 +2251,29 @@ def _mat_local_maps(prompt, seed_text=''):
                 cr[i] = int(36 + 42 * fine + 18 * noise)
                 cg[i] = int(92 + 76 * noise + 24 * fine)
                 cb[i] = int(28 + 38 * fine + 12 * noise)
-                met = 0.0; rg = 0.82 + 0.13 * fine
+                met = 0.0
+                rg = 0.82 + 0.13 * fine
             elif style == 'sand':
                 ripple = 0.5 + 0.5 * math.sin((u * 6.0 + v * 2.0 + noise * 0.6) * tau)
                 h = 0.35 + 0.4 * noise + 0.25 * ripple
                 cr[i] = int(188 + 42 * noise + 12 * fine)
                 cg[i] = int(158 + 42 * ripple + 12 * noise)
                 cb[i] = int(102 + 30 * noise + 10 * fine)
-                met = 0.0; rg = 0.86 + 0.1 * fine
+                met = 0.0
+                rg = 0.86 + 0.1 * fine
             elif style == 'marble':
                 vein = 0.5 + 0.5 * math.sin((u * 3.0 + v * 2.0 + noise * 1.8) * tau)
                 vein = min(1.0, abs(vein - 0.5) * 4.0)
                 h = 0.45 + 0.3 * noise + 0.25 * vein
                 base = 190 + 42 * noise
-                cr[i] = int(base + 8 * vein); cg[i] = int(base + 5 * vein); cb[i] = int(base + 10 * vein)
-                cr[i] = int(cr[i] * (0.78 + 0.22 * vein)); cg[i] = int(cg[i] * (0.78 + 0.22 * vein))
+                cr[i] = int(base + 8 * vein)
+                cg[i] = int(base + 5 * vein)
+                cb[i] = int(base + 10 * vein)
+                cr[i] = int(cr[i] * (0.78 + 0.22 * vein))
+                cg[i] = int(cg[i] * (0.78 + 0.22 * vein))
                 cb[i] = int(cb[i] * (0.78 + 0.22 * vein))
-                met = 0.03; rg = 0.22 + 0.2 * noise
+                met = 0.03
+                rg = 0.22 + 0.2 * noise
             elif style == 'lava':
                 split = abs(math.sin((u * 3.0 + v * 2.0 + noise * 1.4) * tau))
                 hot = max(0.0, 1.0 - split * 3.2) ** 2
@@ -1956,42 +2281,56 @@ def _mat_local_maps(prompt, seed_text=''):
                 cr[i] = int(34 + 24 * noise + 221 * hot)
                 cg[i] = int(26 + 18 * noise + 104 * hot)
                 cb[i] = int(22 + 14 * noise + 18 * hot)
-                met = 0.04; rg = 0.72 + 0.18 * fine - 0.15 * hot
+                met = 0.04
+                rg = 0.72 + 0.18 * fine - 0.15 * hot
             elif style == 'ice':
                 crack = min(1.0, abs(math.sin((u * 4.0 + v * 3.0 + noise * 1.5) * tau)) * 2.5)
                 h = 0.4 + 0.35 * noise + 0.25 * crack
                 cr[i] = int(150 + 60 * crack + 25 * noise)
                 cg[i] = int(190 + 45 * crack + 25 * noise)
                 cb[i] = int(215 + 32 * crack + 18 * noise)
-                met = 0.06; rg = 0.12 + 0.16 * noise
+                met = 0.06
+                rg = 0.12 + 0.16 * noise
             elif style == 'fabric':
                 weave = 0.5 + 0.5 * math.sin(u * tau * 16) * math.sin(v * tau * 16)
                 h = 0.3 + 0.45 * weave + 0.25 * noise
                 base = _mat_hsv(hue, 0.38, 0.62 + 0.16 * weave)
                 cr[i], cg[i], cb[i] = base
-                met = 0.0; rg = 0.84 + 0.12 * fine
+                met = 0.0
+                rg = 0.84 + 0.12 * fine
             elif style == 'stone':
                 crack = min(1.0, abs(math.sin((u * 2.0 + v * 3.0 + noise * 2.0) * tau)) * 3.5)
                 h = 0.25 + 0.55 * noise + 0.2 * crack
                 base = int(92 + 68 * noise + 22 * fine)
-                cr[i] = int(base + 6 * crack); cg[i] = int(base + 4 * crack); cb[i] = int(base + 2 * crack)
-                met = 0.02; rg = 0.76 + 0.16 * fine
+                cr[i] = int(base + 6 * crack)
+                cg[i] = int(base + 4 * crack)
+                cb[i] = int(base + 2 * crack)
+                met = 0.02
+                rg = 0.76 + 0.16 * fine
             else:
                 h = noise
                 base = _mat_hsv(hue + 0.08 * (noise - 0.5), 0.45, 0.42 + 0.38 * noise + 0.15 * fine)
                 cr[i], cg[i], cb[i] = base
-                met = 0.08 + 0.08 * fine; rg = 0.55 + 0.28 * noise
+                met = 0.08 + 0.08 * fine
+                rg = 0.55 + 0.28 * noise
             height[i] = max(0.0, min(1.0, h))
             metal[i] = int(max(0, min(255, round(met * 255))))
             rough[i] = int(max(0, min(255, round(rg * 255))))
-    nr = [0] * total; ng = [0] * total; nb = [0] * total
+    nr = [0] * total
+    ng = [0] * total
+    nb = [0] * total
     for y in range(n):
-        ym = ((y - 1) % n) * n; yp = ((y + 1) % n) * n; row = y * n
+        ym = ((y - 1) % n) * n
+        yp = ((y + 1) % n) * n
+        row = y * n
         for x in range(n):
-            xm = (x - 1) % n; xp = (x + 1) % n
+            xm = (x - 1) % n
+            xp = (x + 1) % n
             dx = height[row + xp] - height[row + xm]
             dy = height[yp + x] - height[ym + x]
-            nx = -dx * 5.0; ny = -dy * 5.0; nz = 1.0
+            nx = -dx * 5.0
+            ny = -dy * 5.0
+            nz = 1.0
             inv = 1.0 / math.sqrt(nx * nx + ny * ny + nz * nz)
             nr[row + x] = int(max(0, min(255, round((nx * inv * 0.5 + 0.5) * 255))))
             ng[row + x] = int(max(0, min(255, round((ny * inv * 0.5 + 0.5) * 255))))
@@ -2010,8 +2349,12 @@ def api_material_local():
     data = data if isinstance(data, dict) else {}
     prompt = _mat_prompt(data.get('prompt'))
     if prompt is None:
-        return jsonify({'ok': False, 'error': _alang('Введите промпт (до 1000 символов)',
-                                                    'Enter a prompt (up to 1000 characters)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Введите промпт (до 1000 символов)', 'Enter a prompt (up to 1000 characters)'),
+            }
+        ), 400
     raw_seed = data.get('seed')
     seed_text = '' if raw_seed is None else str(raw_seed)[:120]
     try:
@@ -2047,6 +2390,7 @@ def api_material_map_file(token, kind):
 
 # --- applying a MaterialVariant to a selected Part ---
 
+
 def _mat_parse_map_value(raw, kind):
     """Normalizes one map property. Empty -> '', numeric id -> rbxassetid://N,
     localmat:<16 hex>:<kind> stays as-is. Returns None on an invalid value."""
@@ -2081,15 +2425,20 @@ def api_material_apply():
     studs = _mat_float(data.get('studsPerTile', 10.0))
     name_raw = data.get('name', 'GeneratedMaterial')
     if isinstance(name_raw, bool) or not isinstance(name_raw, str):
-        return jsonify({'ok': False, 'error': _alang('Имя материала должно быть строкой',
-                                                    'The material name must be a string')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Имя материала должно быть строкой', 'The material name must be a string')}
+        ), 400
     name = name_raw.strip() or 'GeneratedMaterial'
     name = name[:100]
     if base_material is None or base_material not in _MAT_BASE_VALUES:
         return jsonify({'ok': False, 'error': _alang('Неизвестный BaseMaterial', 'Unknown BaseMaterial')}), 400
     if studs is None or not (0.1 <= studs <= 1000.0):
-        return jsonify({'ok': False, 'error': _alang('StudsPerTile должен быть от 0.1 до 1000',
-                                                    'StudsPerTile must be from 0.1 to 1000')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('StudsPerTile должен быть от 0.1 до 1000', 'StudsPerTile must be from 0.1 to 1000'),
+            }
+        ), 400
     maps_in = data.get('maps')
     maps_in = maps_in if isinstance(maps_in, dict) else {}
     maps = {}
@@ -2108,8 +2457,9 @@ def api_material_apply():
             raw = ''
         val = _mat_parse_map_value(raw, kind)
         if val is None:
-            return jsonify({'ok': False, 'error': _alang(f'Некорректная карта: {kind}',
-                                                        f'Invalid map value: {kind}')}), 400
+            return jsonify(
+                {'ok': False, 'error': _alang(f'Некорректная карта: {kind}', f'Invalid map value: {kind}')}
+            ), 400
         maps[kind] = val
 
     with _collab_cond:
@@ -2120,8 +2470,7 @@ def api_material_apply():
         pmap = parsed['parent_map']
         allp = parsed['props']
         if ref is None or r2c.get(ref) not in PART_CLASSES:
-            return jsonify({'ok': False, 'error': _alang('Выберите Part в сцене',
-                                                        'Select a Part in the scene')}), 400
+            return jsonify({'ok': False, 'error': _alang('Выберите Part в сцене', 'Select a Part in the scene')}), 400
 
         collab_on = bool(_collab['on'] or _cg['on'])
         part_old = _collab_snapshot_props(parsed, ref, ['MaterialVariantSerialized', 'Material']) if collab_on else None
@@ -2141,8 +2490,11 @@ def api_material_apply():
         variant_ref = None
         if not new_service:
             for r in sorted(r2c):
-                if (r2c.get(r) == 'MaterialVariant' and pmap.get(r) == service_ref
-                        and str(allp.get(r, {}).get('Name', '')) == name):
+                if (
+                    r2c.get(r) == 'MaterialVariant'
+                    and pmap.get(r) == service_ref
+                    and str(allp.get(r, {}).get('Name', '')) == name
+                ):
                     variant_ref = r
                     break
         new_variant = variant_ref is None
@@ -2240,22 +2592,27 @@ def api_material_apply():
                 if new_variant:
                     redo.append(('put', variant_ref, 'MaterialVariant', service_ref, _copy.deepcopy(mv_props)))
                 else:
-                    redo.append(('props', variant_ref,
-                                 _collab_snapshot_props(parsed, variant_ref, names_snapshot)))
-                redo.append(('props', ref,
-                             _collab_snapshot_props(parsed, ref, ['MaterialVariantSerialized', 'Material'])))
+                    redo.append(('props', variant_ref, _collab_snapshot_props(parsed, variant_ref, names_snapshot)))
+                redo.append(
+                    ('props', ref, _collab_snapshot_props(parsed, ref, ['MaterialVariantSerialized', 'Material']))
+                )
                 cls, nm = _collab_obj(parsed, ref)
-                _collab_push('set', ref, nm, cls, prop='Material', undo=undo, redo=redo,
-                             coalesce=False)
+                _collab_push('set', ref, nm, cls, prop='Material', undo=undo, redo=redo, coalesce=False)
             except Exception:
                 traceback.print_exc()
 
-    return jsonify({
-        'ok': True, 'ref': ref, 'name': name, 'baseMaterial': base_material,
-        'studsPerTile': float(studs), 'maps': maps,
-        'service': {'ref': service_ref, 'created': new_service},
-        'materialVariant': {'ref': variant_ref, 'created': new_variant},
-    })
+    return jsonify(
+        {
+            'ok': True,
+            'ref': ref,
+            'name': name,
+            'baseMaterial': base_material,
+            'studsPerTile': float(studs),
+            'maps': maps,
+            'service': {'ref': service_ref, 'created': new_service},
+            'materialVariant': {'ref': variant_ref, 'created': new_variant},
+        }
+    )
 
 
 @flask_app.route('/material.js')

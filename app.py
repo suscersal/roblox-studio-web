@@ -16,9 +16,7 @@ import faulthandler as _cfh
 
 
 def _crash_open_log():
-    for base in (_cos.environ.get('RSW_DATA_DIR'),
-                 _cos.path.dirname(_cos.path.abspath(__file__)),
-                 _ctmp.gettempdir()):
+    for base in (_cos.environ.get('RSW_DATA_DIR'), _cos.path.dirname(_cos.path.abspath(__file__)), _ctmp.gettempdir()):
         if not base:
             continue
         path = _cos.path.join(base, 'rsw_crash.log')
@@ -40,12 +38,12 @@ def _crash_env_lines():
         f'argv      : {_csys.argv!r}',
         f'file      : {_cos.path.abspath(__file__)}',
     ]
-    keys = [k for k in _cos.environ if k.startswith('RSW_') or k in
-            ('TERMUX_VERSION', 'FLASK_DEBUG', 'VIRTUAL_ENV')]
+    keys = [k for k in _cos.environ if k.startswith('RSW_') or k in ('TERMUX_VERSION', 'FLASK_DEBUG', 'VIRTUAL_ENV')]
     if keys:
         lines.append('env       : ' + ', '.join(f'{k}={_cos.environ[k]}' for k in sorted(keys)))
     try:
         from importlib import metadata as _md
+
         vers = []
         for pkg in ('flask', 'werkzeug'):
             try:
@@ -61,9 +59,7 @@ def _crash_env_lines():
 def _crash_report(title, exc_type=None, exc=None, tb=None, extra=None):
     """Write a detailed crash report. Never raises."""
     try:
-        out = ['=' * 72,
-               f'{_cdt.datetime.now().isoformat(timespec="seconds")}  {title}',
-               '=' * 72]
+        out = ['=' * 72, f'{_cdt.datetime.now().isoformat(timespec="seconds")}  {title}', '=' * 72]
         out += _crash_env_lines()
         if extra:
             out += list(extra)
@@ -116,6 +112,7 @@ def _crash_cleanup():
 
 
 import atexit as _catexit
+
 _catexit.register(_crash_cleanup)
 # ---------------------------------------------------------------------------
 
@@ -133,6 +130,7 @@ import time
 from urllib.parse import quote
 from rbxl_parser import parse_rbxl, save_rbxl, publish_place, export_rbxm, import_rbxm, scan_rbxm
 from rbxl_parser import union_mesh_from_parsed as _union_mesh_solid, union_mesh_render_json
+
 try:
     from class_metadata import CLASS_META
 except Exception:  # a missing/old OTA bundle must not break startup: the Add dialog falls back to its built-in list
@@ -143,7 +141,6 @@ import sys
 import subprocess
 import os
 import io
-
 
 
 # The .whl cache next to the script — after the first (only) install with
@@ -157,8 +154,9 @@ import io
 # points to a real writable folder (for example filesDir/vendor).
 # On an ordinary launch (`python app.py` in Termux/on a PC) — a path next to
 # the script, as before.
-VENDOR_DIR = Path(os.environ['RSW_VENDOR_DIR']) if os.environ.get('RSW_VENDOR_DIR') \
-    else Path(__file__).parent / 'vendor'
+VENDOR_DIR = (
+    Path(os.environ['RSW_VENDOR_DIR']) if os.environ.get('RSW_VENDOR_DIR') else Path(__file__).parent / 'vendor'
+)
 _WHEELS_DIR = VENDOR_DIR / 'wheels'
 
 
@@ -175,11 +173,20 @@ def _ensure(pkg, imp=None):
     if has_cached:
         print(f'[RbxStudio] Installing {pkg} from the local cache (offline)...')
         try:
-            subprocess.check_call([
-                sys.executable, '-m', 'pip', 'install', pkg,
-                '--break-system-packages', '-q',
-                '--no-index', '--find-links', str(_WHEELS_DIR),
-            ])
+            subprocess.check_call(
+                [
+                    sys.executable,
+                    '-m',
+                    'pip',
+                    'install',
+                    pkg,
+                    '--break-system-packages',
+                    '-q',
+                    '--no-index',
+                    '--find-links',
+                    str(_WHEELS_DIR),
+                ]
+            )
             return
         except subprocess.CalledProcessError:
             print(f'[RbxStudio] The offline cache for {pkg} did not fit, trying the network...')
@@ -188,17 +195,33 @@ def _ensure(pkg, imp=None):
     # First we download the wheel into the cache, then install from it — this way the cache
     # is refilled regardless of whether pip install has its own cache.
     try:
-        subprocess.check_call([
-            sys.executable, '-m', 'pip', 'download', pkg,
-            '-d', str(_WHEELS_DIR), '-q',
-        ])
+        subprocess.check_call(
+            [
+                sys.executable,
+                '-m',
+                'pip',
+                'download',
+                pkg,
+                '-d',
+                str(_WHEELS_DIR),
+                '-q',
+            ]
+        )
     except subprocess.CalledProcessError:
         pass  # even without downloading the .whl the ordinary install below may work
-    subprocess.check_call([
-        sys.executable, '-m', 'pip', 'install', pkg,
-        '--break-system-packages', '-q',
-        '--find-links', str(_WHEELS_DIR),
-    ])
+    subprocess.check_call(
+        [
+            sys.executable,
+            '-m',
+            'pip',
+            'install',
+            pkg,
+            '--break-system-packages',
+            '-q',
+            '--find-links',
+            str(_WHEELS_DIR),
+        ]
+    )
 
 
 _ensure('flask')
@@ -216,8 +239,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 # passes through an environment variable precisely for this case; if
 # it is absent (an ordinary `python app.py` launch from a PC), we use the previous
 # behavior — a path next to this file.
-_ICONS_BASE = Path(os.environ['RSW_ICONS_DIR']) if os.environ.get('RSW_ICONS_DIR') \
-    else Path(__file__).parent
+_ICONS_BASE = Path(os.environ['RSW_ICONS_DIR']) if os.environ.get('RSW_ICONS_DIR') else Path(__file__).parent
 
 ICONS_DIR = _ICONS_BASE / 'icons'
 PORT = 47182  # a non-standard port — 8080 is often taken by other apps/ADB
@@ -228,8 +250,7 @@ _icon_b64 = {}
 
 def _load_icons():
     global CLASS_ICONS
-    for p in [_ICONS_BASE / 'icons.json',
-              _ICONS_BASE / 'icons.txt']:
+    for p in [_ICONS_BASE / 'icons.json', _ICONS_BASE / 'icons.txt']:
         if not p.exists():
             continue
         try:
@@ -247,10 +268,7 @@ def _load_icons():
         for f in ICONS_DIR.iterdir():
             if f.suffix.lower() == '.png':
                 try:
-                    _icon_b64[f.name] = (
-                        'data:image/png;base64,' +
-                        base64.b64encode(f.read_bytes()).decode()
-                    )
+                    _icon_b64[f.name] = 'data:image/png;base64,' + base64.b64encode(f.read_bytes()).decode()
                 except Exception:
                     pass
 
@@ -267,28 +285,52 @@ def icon_src(cls):
 
 
 state = {
-    'parsed':    None,
+    'parsed': None,
     'file_path': None,
     'static_cache': None,
 }
 
 HIDDEN = {
-    'Debris', 'CookiesService', 'InsertService', 'GamePassService', 'VRService',
-    'Selection', 'ContextActionService', 'Instance', 'LuaWebService',
-    'FilteredSelection', 'LocalizationService', 'PhysicsService',
-    'TouchInputService', 'AvatarSettings', 'GuidRegistryService',
-    'ProcessInstancePhysicsService', 'HttpService', 'UGCAvatarService',
-    'VirtualInputManager', 'VideoService', 'CollectionService',
-    'VideoCaptureService', 'NonReplicatedCSGDictionaryService',
-    'CSGDictionaryService', 'TweenService', 'PermissionsService',
+    'Debris',
+    'CookiesService',
+    'InsertService',
+    'GamePassService',
+    'VRService',
+    'Selection',
+    'ContextActionService',
+    'Instance',
+    'LuaWebService',
+    'FilteredSelection',
+    'LocalizationService',
+    'PhysicsService',
+    'TouchInputService',
+    'AvatarSettings',
+    'GuidRegistryService',
+    'ProcessInstancePhysicsService',
+    'HttpService',
+    'UGCAvatarService',
+    'VirtualInputManager',
+    'VideoService',
+    'CollectionService',
+    'VideoCaptureService',
+    'NonReplicatedCSGDictionaryService',
+    'CSGDictionaryService',
+    'TweenService',
+    'PermissionsService',
 }
 
 # default sizes for new parts from the Add dialog (as in Roblox; the ladder is tall so there is something to climb)
 _ADD_SIZE_DEFAULTS = {'Seat': (4, 1, 2), 'VehicleSeat': (4, 1, 2), 'TrussPart': (2, 10, 2), 'SpawnLocation': (6, 1, 6)}
 
 PART_CLASSES = {
-    'Part', 'WedgePart', 'CornerWedgePart', 'TrussPart',
-    'SpawnLocation', 'Seat', 'VehicleSeat', 'SpherePart',
+    'Part',
+    'WedgePart',
+    'CornerWedgePart',
+    'TrussPart',
+    'SpawnLocation',
+    'Seat',
+    'VehicleSeat',
+    'SpherePart',
     # MeshPart used not to be included here — such objects were silently skipped
     # in build_all_scene_objects (see below) and didn't get into the scene at all,
     # although the parser sees them and the class is actively used in
@@ -311,9 +353,17 @@ PART_CLASSES = {
 # on top of the 3D viewport in Play (see index.html, buildGuiOverlay/#gui-overlay),
 # and not as three.js/cannon.js scene objects, like PART_CLASSES.
 GUI_ROOT_CLASSES = {'ScreenGui', 'BillboardGui', 'SurfaceGui'}
-GUI_CONTAINER_CLASSES = {'Frame', 'ScrollingFrame', 'CanvasGroup'}   # CanvasGroup: a container with a shared transparency (GroupTransparency)
+GUI_CONTAINER_CLASSES = {
+    'Frame',
+    'ScrollingFrame',
+    'CanvasGroup',
+}  # CanvasGroup: a container with a shared transparency (GroupTransparency)
 GUI_LEAF_CLASSES = {
-    'TextLabel', 'TextButton', 'TextBox', 'ImageLabel', 'ImageButton',
+    'TextLabel',
+    'TextButton',
+    'TextBox',
+    'ImageLabel',
+    'ImageButton',
 }
 # UICorner/UIStroke aren't drawn as a separate DOM node — they are modifiers
 # of the neighboring GUI object (border-radius / outline), see index.html
@@ -322,36 +372,83 @@ GUI_LEAF_CLASSES = {
 # never learned about the TopLeftRadius/.../Thickness stored in the
 # .rbxl itself, and all GUI plates in Play were always drawn with square corners and
 # without an outline, regardless of what is really configured in the file.
-GUI_DECORATION_CLASSES = {'UICorner', 'UIStroke', 'UIScale', 'UIListLayout', 'UIGridLayout'}   # layouts: the layout properties are needed by the client, they have no DOM node   # UIScale: the parent's scale (see applyGuiElementStyle)
+GUI_DECORATION_CLASSES = {
+    'UICorner',
+    'UIStroke',
+    'UIScale',
+    'UIListLayout',
+    'UIGridLayout',
+}  # layouts: the layout properties are needed by the client, they have no DOM node   # UIScale: the parent's scale (see applyGuiElementStyle)
 GUI_CLASSES = GUI_ROOT_CLASSES | GUI_CONTAINER_CLASSES | GUI_LEAF_CLASSES | GUI_DECORATION_CLASSES
 
 # The properties that the frontend really needs to draw the GUI overlay —
 # a deliberately narrow list (like SCRIPT_CLASSES above in spirit), so as not to
 # push arbitrary binary/rare properties over the network for the sake of one div.
 GUI_PROPS = (
-    'Name', 'Position', 'Size', 'AnchorPoint', 'Visible', 'Enabled',
-    'ZIndex', 'BackgroundColor3', 'BackgroundTransparency', 'BorderSizePixel',
-    'BorderColor3', 'Text', 'TextColor3', 'TextTransparency', 'TextSize',
-    'TextScaled', 'TextWrapped', 'TextXAlignment', 'TextYAlignment', 'Font',
-    'Image', 'ScaleType', 'ClipsDescendants',
+    'Name',
+    'Position',
+    'Size',
+    'AnchorPoint',
+    'Visible',
+    'Enabled',
+    'ZIndex',
+    'BackgroundColor3',
+    'BackgroundTransparency',
+    'BorderSizePixel',
+    'BorderColor3',
+    'Text',
+    'TextColor3',
+    'TextTransparency',
+    'TextSize',
+    'TextScaled',
+    'TextWrapped',
+    'TextXAlignment',
+    'TextYAlignment',
+    'Font',
+    'Image',
+    'ScaleType',
+    'ClipsDescendants',
     # UICorner: some files (this one included) store an independent radius
     # per corner (the newer UICorner variant in Roblox) instead of
     # one shared CornerRadius — the frontend understands both variants.
-    'CornerRadius', 'TopLeftRadius', 'TopRightRadius',
-    'BottomLeftRadius', 'BottomRightRadius',
+    'CornerRadius',
+    'TopLeftRadius',
+    'TopRightRadius',
+    'BottomLeftRadius',
+    'BottomRightRadius',
     # UIStroke
-    'Color', 'Thickness', 'Transparency',
+    'Color',
+    'Thickness',
+    'Transparency',
     # UIScale
     'Scale',
     # CanvasGroup
     'GroupTransparency',
     # SurfaceGui (an interface on a part's face)
-    'Face', 'SizingMode', 'PixelsPerStud', 'CanvasSize', 'AlwaysOnTop', 'Brightness',
+    'Face',
+    'SizingMode',
+    'PixelsPerStud',
+    'CanvasSize',
+    'AlwaysOnTop',
+    'Brightness',
     # BillboardGui (an interface in the world, facing the camera)
-    'Adornee', 'StudsOffset', 'StudsOffsetWorldSpace', 'SizeOffset', 'ExtentsOffset', 'MaxDistance',
+    'Adornee',
+    'StudsOffset',
+    'StudsOffsetWorldSpace',
+    'SizeOffset',
+    'ExtentsOffset',
+    'MaxDistance',
     # UIListLayout / UIGridLayout (layout of descendants)
-    'FillDirection', 'Padding', 'HorizontalAlignment', 'VerticalAlignment', 'SortOrder', 'StartCorner',
-    'CellSize', 'CellPadding', 'FillDirectionMaxCells', 'LayoutOrder',
+    'FillDirection',
+    'Padding',
+    'HorizontalAlignment',
+    'VerticalAlignment',
+    'SortOrder',
+    'StartCorner',
+    'CellSize',
+    'CellPadding',
+    'FillDirectionMaxCells',
+    'LayoutOrder',
 )
 
 # Script/LocalScript run in DIFFERENT environments in real Roblox
@@ -373,9 +470,11 @@ def safe_float(v, default=0.0):
 def get_vec3(d, default=1.0):
     if not isinstance(d, dict):
         return default, default, default
-    return (safe_float(d.get('x', default), default),
-            safe_float(d.get('y', default), default),
-            safe_float(d.get('z', default), default))
+    return (
+        safe_float(d.get('x', default), default),
+        safe_float(d.get('y', default), default),
+        safe_float(d.get('z', default), default),
+    )
 
 
 def get_color(c):
@@ -407,8 +506,17 @@ def get_part_color(props):
 # RightAngleRamp=10, CornerWedge=11. Previously 1 was read as a cylinder and 6
 # (Brick) as a wedge — the numbers were mixed up.
 MESHTYPE_TO_SHAPE = {
-    0: 'head', 1: 'box', 2: 'wedge', 3: 'sphere', 4: 'cylinder',
-    6: 'box', 7: 'wedge', 8: 'cone', 9: 'wedge', 10: 'wedge', 11: 'wedge',
+    0: 'head',
+    1: 'box',
+    2: 'wedge',
+    3: 'sphere',
+    4: 'cylinder',
+    6: 'box',
+    7: 'wedge',
+    8: 'cone',
+    9: 'wedge',
+    10: 'wedge',
+    11: 'wedge',
 }
 
 
@@ -454,12 +562,17 @@ def get_rot_matrix(cf):
         cy, sy = math.cos(ry), math.sin(ry)
         cz, sz = math.cos(rz), math.sin(rz)
         return [
-            cy*cz, -cy*sz, sy,
-            sx*sy*cz+cx*sz, -sx*sy*sz+cx*cz, -sx*cy,
-            -cx*sy*cz+sx*sz, cx*sy*sz+sx*cz, cx*cy
+            cy * cz,
+            -cy * sz,
+            sy,
+            sx * sy * cz + cx * sz,
+            -sx * sy * sz + cx * cz,
+            -sx * cy,
+            -cx * sy * cz + sx * sz,
+            cx * sy * sz + sx * cz,
+            cx * cy,
         ]
     return [1, 0, 0, 0, 1, 0, 0, 0, 1]
-
 
 
 # --- Union geometry from its SOURCE parts --------------------------------------------------------------
@@ -468,7 +581,10 @@ def get_rot_matrix(cf):
 # rbxm with the parts the union is made of (legs, tabletop...), in the union's LOCAL space. We build the mesh from them:
 # real operands instead of a solid box. Limitations: subtracting operands (NegateOperation) are skipped, and the intersections of
 # parts aren't merged — extra faces remain inside (it doesn't affect the look, since they are inside).
-_UNION_CHILD_SHAPES_BOX = {None, 1}   # Part.Shape: 1 = Block (default); other shapes are approximated by the operand's box
+_UNION_CHILD_SHAPES_BOX = {
+    None,
+    1,
+}  # Part.Shape: 1 = Block (default); other shapes are approximated by the operand's box
 
 
 def _box_triangles(pos, rot, half):
@@ -482,7 +598,9 @@ def _box_triangles(pos, rot, half):
         base = len(positions)
         for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
             loc = [0.0, 0.0, 0.0]
-            loc[k] = sgn * half[k]; loc[u] = su * half[u]; loc[v] = sv * half[v]
+            loc[k] = sgn * half[k]
+            loc[u] = su * half[u]
+            loc[v] = sv * half[v]
             positions.append([pos[i] + sum(rot[i * 3 + j] * loc[j] for j in range(3)) for i in range(3)])
         nrm = [sum(rot[i * 3 + j] * ax[j] for j in range(3)) for i in range(3)]
         normals.append(nrm)
@@ -501,6 +619,7 @@ def _collect_union_child_boxes(parsed, ref, depth=0, out=None):
     """Recursively collects the (pos, rot, half) operands of union ref in its local space. None — no data."""
     import os as _os, tempfile as _tmp
     from rbxl_parser import parse_rbxl as _parse
+
     out = [] if out is None else out
     ss = parsed.get('shared_strings') or []
     props = parsed['props'].get(ref, {})
@@ -541,7 +660,7 @@ def _collect_union_child_boxes(parsed, ref, depth=0, out=None):
     got = False
     for cref, cls in r2c.items():
         if cls not in ('Part', 'MeshPart', 'UnionOperation', 'PartOperationAsset'):
-            continue   # NegateOperation and the rest — we don't add
+            continue  # NegateOperation and the rest — we don't add
         pr = cp.get(cref, {})
         sz = pr.get('Size') or pr.get('InitialSize')
         cf = pr.get('CFrame')
@@ -558,7 +677,8 @@ def _collect_union_child_boxes(parsed, ref, depth=0, out=None):
                 for spos, srot, shalf in sub:
                     wp = [pos[i] + sum(rot[i * 3 + j] * spos[j] for j in range(3)) for i in range(3)]
                     wr = [sum(rot[i * 3 + k] * srot[k * 3 + j] for k in range(3)) for i in range(3) for j in range(3)]
-                    out.append((wp, wr, shalf)); got = True
+                    out.append((wp, wr, shalf))
+                    got = True
                 continue
         out.append((pos, rot, (sz['x'] / 2, sz['y'] / 2, sz['z'] / 2)))
         got = True
@@ -581,15 +701,22 @@ def union_mesh_from_parsed(parsed, ref):
             pts, nrms, faces = _box_triangles(pos, rot, half)
             base = len(positions)
             nbase = len(normals)
-            positions.extend(pts); normals.extend(nrms)
+            positions.extend(pts)
+            normals.extend(nrms)
             for ni, tri in faces:
                 for t in tri:
                     index.append(base + t)
                     normal_index.append(nbase + ni)
-        result = {'positions': positions, 'normals': normals, 'index': index, 'normal_index': normal_index,
-                  'triangles': len(index) // 3}
+        result = {
+            'positions': positions,
+            'normals': normals,
+            'index': index,
+            'normal_index': normal_index,
+            'triangles': len(index) // 3,
+        }
     cache[ref] = result
     return result
+
 
 def serialize_prop(v):
     if isinstance(v, bytes):
@@ -601,7 +728,7 @@ def serialize_prop(v):
         return str(v)
 
 
-CHUNK_SIZE = 48.0   # studs — the target side size of one fragment
+CHUNK_SIZE = 48.0  # studs — the target side size of one fragment
 CHUNK_MAX_GRID = 16  # a limit on both X and Z for the user's sake
 # A threshold below which we don't cut an object — there is no point spawning fragments
 # for a conventional 60x2x2 fence.
@@ -652,9 +779,7 @@ def chunk_box_object(o):
             wy = o['py'] + axis_a[1] * off_a + axis_b[1] * off_b
             wz = o['pz'] + axis_a[2] * off_a + axis_b[2] * off_b
 
-            new_sizes = {dim_names[big_a]: cell_a,
-                         dim_names[big_b]: cell_b,
-                         dim_names[keep]: dims[keep][1]}
+            new_sizes = {dim_names[big_a]: cell_a, dim_names[big_b]: cell_b, dim_names[keep]: dims[keep][1]}
 
             chunk = dict(o)
             chunk.update(new_sizes)
@@ -683,7 +808,6 @@ def chunk_large_objects(objs):
         else:
             out.append(o)
     return out
-
 
 
 # The scene version counter: edits in the editor (adding/deleting/changing
@@ -821,8 +945,7 @@ def _asset_url_num(value):
     return m.group() if m else None
 
 
-_MATERIAL_LOCAL_MAP_RE = _re.compile(
-    r'^localmat:[0-9a-f]{16}:(?:color|normal|metalness|roughness)$')
+_MATERIAL_LOCAL_MAP_RE = _re.compile(r'^localmat:[0-9a-f]{16}:(?:color|normal|metalness|roughness)$')
 
 
 def _material_map_ref(value):
@@ -843,8 +966,10 @@ def _material_map_ref(value):
 # so a shirt can't be put on the legs and pants on the arms).
 R6_CLOTH_LIMBS = {
     'Torso': ('shirt', 'pants'),
-    'Left Arm': ('shirt',), 'Right Arm': ('shirt',),
-    'Left Leg': ('pants',), 'Right Leg': ('pants',),
+    'Left Arm': ('shirt',),
+    'Right Arm': ('shirt',),
+    'Left Leg': ('pants',),
+    'Right Leg': ('pants',),
 }
 
 
@@ -855,7 +980,7 @@ def _extract_part_texture_id(ref, cls, props, children_by_parent, all_props, ref
     3) the TextureId of a child SpecialMesh.
     The first one found wins — combining several textures on one
     box approximation won't work anyway, this is not a full UV mesh.
-    
+
     Returns (texture_id, face) — face is taken ONLY from a Decal (its
     Face property — which face to apply it to, 'Front' by default,
     as in Roblox itself) and only for it: previously the texture was put as
@@ -1085,9 +1210,11 @@ def build_all_scene_objects():
                 for handle in children_by_parent.get(sib, ()):
                     if parsed['referent_to_class'].get(handle) not in PART_CLASSES:
                         continue
-                    if any(parsed['referent_to_class'].get(a) == 'Attachment'
-                           and parsed['props'].get(a, {}).get('Name') == 'FaceCenterAttachment'
-                           for a in children_by_parent.get(handle, ())):
+                    if any(
+                        parsed['referent_to_class'].get(a) == 'Attachment'
+                        and parsed['props'].get(a, {}).get('Name') == 'FaceCenterAttachment'
+                        for a in children_by_parent.get(handle, ())
+                    ):
                         opacity = 0.0
 
         # Shape: Part.Shape (0=Ball, 1=Block, 2=Cylinder — axis along X),
@@ -1101,8 +1228,7 @@ def build_all_scene_objects():
         CONE_IDS = ['9756362', '1033714', '9887819', 'cone.mesh']
         mesh_scale = None
         mesh_offset = None
-        sm = find_special_mesh(ref, children_by_parent, parsed['props'],
-                               parsed['referent_to_class'])
+        sm = find_special_mesh(ref, children_by_parent, parsed['props'], parsed['referent_to_class'])
         if sm is not None:
             mt = sm.get('MeshType', 0)
             if isinstance(mt, str):
@@ -1158,8 +1284,8 @@ def build_all_scene_objects():
                 cloth = {'limb': name, 'shirt': shirt_id, 'pants': pants_id}
 
         texture_id, texture_face = _extract_part_texture_id(
-            ref, cls, props, children_by_parent, parsed['props'],
-            parsed['referent_to_class'])
+            ref, cls, props, children_by_parent, parsed['props'], parsed['referent_to_class']
+        )
         # The Decal's own transparency (0..1). A Decal on an invisible part (Transparency=1) is a common
         # trick for posters/signs: the part isn't visible, but the picture is. Previously the texture
         # was tinted with the PART's transparency, and such posters disappeared.
@@ -1174,13 +1300,11 @@ def build_all_scene_objects():
                         except (TypeError, ValueError):
                             texture_opacity = 1.0
                         break
-        decals = _extract_decals(ref, children_by_parent, parsed['props'],
-                                 parsed['referent_to_class']) or None
-        alpha_mode = _surface_alpha_mode(ref, cls, children_by_parent, parsed['props'],
-                                         parsed['referent_to_class'])
+        decals = _extract_decals(ref, children_by_parent, parsed['props'], parsed['referent_to_class']) or None
+        alpha_mode = _surface_alpha_mode(ref, cls, children_by_parent, parsed['props'], parsed['referent_to_class'])
         real_mesh_id = _extract_real_mesh_id(
-            ref, cls, props, children_by_parent, parsed['props'],
-            parsed['referent_to_class'])
+            ref, cls, props, children_by_parent, parsed['props'], parsed['referent_to_class']
+        )
 
         anchored = props.get('Anchored', False)
         if isinstance(anchored, str):
@@ -1191,8 +1315,7 @@ def build_all_scene_objects():
 
         # A union has a real mesh if SolidMeshHolder decodes.
         # We don't send the mesh itself over the network — the client fetches it via /api/union_mesh.
-        union_mesh = (cls == 'UnionOperation'
-                      and union_mesh_from_parsed(parsed, ref) is not None)
+        union_mesh = cls == 'UnionOperation' and union_mesh_from_parsed(parsed, ref) is not None
         # Newer Studio saves a union WITHOUT embedded geometry (MeshData/MeshData2/ChildData are empty): only a link to its mesh
         # asset in Content («.../asset/?id=1999766009»). Such unions were drawn as a plain box (the TV's body, the screen frame…). The link
         # is fetched like a MeshPart's MeshId — the client fits the mesh into the union's Size.
@@ -1206,8 +1329,9 @@ def build_all_scene_objects():
         if isinstance(_po, dict):
             _pp = list(get_pos(_po))
             _pr = [float(v) for v in get_rot_matrix(_po)]
-            if (any(abs(v) > 1e-6 for v in _pp)
-                    or any(abs(x - y) > 1e-6 for x, y in zip(_pr, [1, 0, 0, 0, 1, 0, 0, 0, 1]))):
+            if any(abs(v) > 1e-6 for v in _pp) or any(
+                abs(x - y) > 1e-6 for x, y in zip(_pr, [1, 0, 0, 0, 1, 0, 0, 0, 1])
+            ):
                 pivot_offset = _pp + _pr
 
         # The part lies in a container that doesn't exist in the world (ServerStorage/ReplicatedStorage — a template storage): the client doesn't draw it
@@ -1221,24 +1345,47 @@ def build_all_scene_objects():
             _g += 1
         not_in_world = _r2c.get(_root) in ('ServerStorage', 'ReplicatedStorage', 'StarterPack')
 
-        objs.append({
-            'ref': ref, 'class': cls, 'name': name,
-            'nw': bool(not_in_world),
-            'shape': shape,
-            'pivotOffset': pivot_offset,
-            'px': px, 'py': py, 'pz': pz,
-            'sx': sx, 'sy': sy, 'sz': sz_,
-            'rot': rot_matrix, 'color': color, 'texture': texture_id,
-            'textureFace': texture_face, 'textureOpacity': texture_opacity, 'decals': decals, 'alphaMode': alpha_mode,
-            'meshId': real_mesh_id,
-            'opacity': opacity,
-            'meshScale': mesh_scale, 'meshOffset': mesh_offset, 'cloth': cloth,
-            'material': material, 'mvar': mvar,
-            'unionMesh': union_mesh,
-            'anchored': bool(anchored), 'cancollide': bool(cancollide),
-            'disabled': bool(props.get('Disabled')) if cls in ('Seat', 'VehicleSeat') else False,
-            'trussStyle': (props.get('Style') if isinstance(props.get('Style'), int) and not isinstance(props.get('Style'), bool) else 0) if cls == 'TrussPart' else None,
-        })
+        objs.append(
+            {
+                'ref': ref,
+                'class': cls,
+                'name': name,
+                'nw': bool(not_in_world),
+                'shape': shape,
+                'pivotOffset': pivot_offset,
+                'px': px,
+                'py': py,
+                'pz': pz,
+                'sx': sx,
+                'sy': sy,
+                'sz': sz_,
+                'rot': rot_matrix,
+                'color': color,
+                'texture': texture_id,
+                'textureFace': texture_face,
+                'textureOpacity': texture_opacity,
+                'decals': decals,
+                'alphaMode': alpha_mode,
+                'meshId': real_mesh_id,
+                'opacity': opacity,
+                'meshScale': mesh_scale,
+                'meshOffset': mesh_offset,
+                'cloth': cloth,
+                'material': material,
+                'mvar': mvar,
+                'unionMesh': union_mesh,
+                'anchored': bool(anchored),
+                'cancollide': bool(cancollide),
+                'disabled': bool(props.get('Disabled')) if cls in ('Seat', 'VehicleSeat') else False,
+                'trussStyle': (
+                    props.get('Style')
+                    if isinstance(props.get('Style'), int) and not isinstance(props.get('Style'), bool)
+                    else 0
+                )
+                if cls == 'TrussPart'
+                else None,
+            }
+        )
 
     _scene_build_cache.update(parsed_id=pid, objs=objs)
     return objs
@@ -1259,11 +1406,12 @@ def make_scene_objects(cx=None, cy=None, cz=None, r=None, limit=None, chunk=Fals
     # points-based path in api_scene (the editor's ordinary scene load);
     # the main Play streaming now goes through the chunk-based
     # gather_objects_in_radius above and doesn't use this path.
-    query_points = list(points) if points else (
-        [(cx, cy, cz)] if cx is not None and cy is not None and cz is not None else []
+    query_points = (
+        list(points) if points else ([(cx, cy, cz)] if cx is not None and cy is not None and cz is not None else [])
     )
 
     if query_points:
+
         def dist_to_nearest_point(o):
             # The distance to the center understates the priority of large objects:
             # a long floor slab can have its center a hundred studs from
@@ -1273,12 +1421,10 @@ def make_scene_objects(cx=None, cy=None, cz=None, r=None, limit=None, chunk=Fals
             # the center. The estimate is conservative (it may slightly understate
             # the real distance to the OBB), but is guaranteed not to discard
             # an object that is actually nearby.
-            bounding_radius = math.sqrt(
-                o['sx'] ** 2 + o['sy'] ** 2 + o['sz'] ** 2) * 0.5
+            bounding_radius = math.sqrt(o['sx'] ** 2 + o['sy'] ** 2 + o['sz'] ** 2) * 0.5
             best = None
-            for (qx, qy, qz) in query_points:
-                center_d = math.sqrt(
-                    (o['px'] - qx) ** 2 + (o['py'] - qy) ** 2 + (o['pz'] - qz) ** 2)
+            for qx, qy, qz in query_points:
+                center_d = math.sqrt((o['px'] - qx) ** 2 + (o['py'] - qy) ** 2 + (o['pz'] - qz) ** 2)
                 d = max(0.0, center_d - bounding_radius)
                 if best is None or d < best:
                     best = d
@@ -1295,6 +1441,7 @@ def make_scene_objects(cx=None, cy=None, cz=None, r=None, limit=None, chunk=Fals
 
 
 flask_app = Flask(__name__)
+
 
 # ============ COLLABORATION (2+ people on one map) ============
 # There is one server and it holds the single map state (state['parsed']); the second
@@ -1313,15 +1460,18 @@ import secrets as _secrets
 import socket as _socket
 import threading as _threading
 
-COLLAB_MAX_OPS = 2000          # log length; old revisions drop out of the history
+COLLAB_MAX_OPS = 2000  # log length; old revisions drop out of the history
 COLLAB_MAX_UNDO_BYTES = 65536  # We no longer snapshot a script's Source (such an edit isn't rolled back)
-COLLAB_PEER_TTL = 15           # seconds without a poll — the person is considered gone
+COLLAB_PEER_TTL = 15  # seconds without a poll — the person is considered gone
 
 _collab = {
-    'on': False, 'token': None, 'rev': 0, 'base': 0,
-    'ops': [],      # {rev,t,by,byId,type,ref,name,cls,prop,n,undo,redo}
-    'peers': {},    # id -> {name, seen, sel}
-    'pv': 0,        # «presence» version: changes when someone joined/changed their selected object
+    'on': False,
+    'token': None,
+    'rev': 0,
+    'base': 0,
+    'ops': [],  # {rev,t,by,byId,type,ref,name,cls,prop,n,undo,redo}
+    'peers': {},  # id -> {name, seen, sel}
+    'pv': 0,  # «presence» version: changes when someone joined/changed their selected object
 }
 # One lock for everything: a map edit + a log write are atomic (while api_add without
 # a lock could hand the same ref to two simultaneous PUTs); the Condition on
@@ -1343,8 +1493,9 @@ def _collab_who():
     return cid, name
 
 
-def _collab_push(typ, ref=None, name='', cls='', prop='', n=1, undo=None, redo=None,
-                 who=None, remote=False, coalesce=True):
+def _collab_push(
+    typ, ref=None, name='', cls='', prop='', n=1, undo=None, redo=None, who=None, remote=False, coalesce=True
+):
     """Appends an operation to the log (call under _collab_cond). remote=True — the edit
     came through git from another author (who): we write it to our own log, but don't send it back."""
     c = _collab
@@ -1356,17 +1507,38 @@ def _collab_push(typ, ref=None, name='', cls='', prop='', n=1, undo=None, redo=N
     last = c['ops'][-1] if c['ops'] else None
     # consecutive edits of the SAME property by one person within 5 s — one entry
     # (an input field / script autosave): undo stays the very first old value
-    if (coalesce and typ == 'set' and not remote and last and last['type'] == 'set' and cid and last['byId'] == cid
-            and last['ref'] == ref and last['prop'] == prop and time.time() - last['t'] < 5):
+    if (
+        coalesce
+        and typ == 'set'
+        and not remote
+        and last
+        and last['type'] == 'set'
+        and cid
+        and last['byId'] == cid
+        and last['ref'] == ref
+        and last['prop'] == prop
+        and time.time() - last['t'] < 5
+    ):
         c['rev'] += 1
         last.update(rev=c['rev'], t=time.time(), redo=redo)
         _cg_pending_add(last)
         _collab_cond.notify_all()
         return
     c['rev'] += 1
-    op = {'rev': c['rev'], 't': time.time(), 'by': who, 'byId': cid,
-          'type': typ, 'ref': ref, 'name': name, 'cls': cls,
-          'prop': prop, 'n': n, 'undo': undo, 'redo': redo}
+    op = {
+        'rev': c['rev'],
+        't': time.time(),
+        'by': who,
+        'byId': cid,
+        'type': typ,
+        'ref': ref,
+        'name': name,
+        'cls': cls,
+        'prop': prop,
+        'n': n,
+        'undo': undo,
+        'redo': redo,
+    }
     c['ops'].append(op)
     if not remote:
         _cg_pending_add(op)
@@ -1390,6 +1562,7 @@ def _collab_reset(typ='reload'):
 # ('put',   ref, cls, parent, props)           — create/restore an object
 # ('rm',    ref)                               — delete an object
 # ('parent', ref, parent)                      — change the parent
+
 
 def _collab_apply(parsed, acts):
     for a in acts:
@@ -1447,6 +1620,7 @@ def _collab_snapshot_props(parsed, ref, names):
 
 def _collab_track(kind):
     """Decorator for editing endpoints. kind: set | add | del | move | reload | import."""
+
     def deco(fn):
         @_functools.wraps(fn)
         def wrapper(*args, **kwargs):
@@ -1454,7 +1628,9 @@ def _collab_track(kind):
                 if not (_collab['on'] or _cg['on']):
                     return fn(*args, **kwargs)
                 if kind == 'reload' and _collab['on'] and not _collab_is_local():
-                    return jsonify({'ok': False, 'error': _alang('Карту открывает только хост', 'Only the host can open a map')}), 403
+                    return jsonify(
+                        {'ok': False, 'error': _alang('Карту открывает только хост', 'Only the host can open a map')}
+                    ), 403
                 parsed = state['parsed']
                 body = request.get_json(silent=True) if request.is_json else None
                 body = body if isinstance(body, dict) else {}
@@ -1470,13 +1646,17 @@ def _collab_track(kind):
                         ref = kwargs.get('ref')
                         if ref in parsed['referent_to_class']:
                             cls, nm = _collab_obj(parsed, ref)
-                            pre = (ref, cls, nm, parsed['parent_map'].get(ref, -1),
-                                   _copy.deepcopy(parsed['props'].get(ref, {})))
+                            pre = (
+                                ref,
+                                cls,
+                                nm,
+                                parsed['parent_map'].get(ref, -1),
+                                _copy.deepcopy(parsed['props'].get(ref, {})),
+                            )
                     elif parsed and kind == 'move':
                         pm = parsed['parent_map']
-                        pre = {r: pm.get(r, -1) for r in (body.get('refs') or [])
-                               if isinstance(r, int)}
-                except Exception:   # a snapshot must not break the edit itself
+                        pre = {r: pm.get(r, -1) for r in (body.get('refs') or []) if isinstance(r, int)}
+                except Exception:  # a snapshot must not break the edit itself
                     traceback.print_exc()
                     pre = None
                 rv = fn(*args, **kwargs)
@@ -1488,41 +1668,57 @@ def _collab_track(kind):
                     parsed = state['parsed']
                     if kind in ('reload',):
                         if _cg['on']:
-                            _cg_disable(_alang('Открыта другая карта — git отключён, подключите заново', 'Another map is open — git is disconnected, connect again'))
+                            _cg_disable(
+                                _alang(
+                                    'Открыта другая карта — git отключён, подключите заново',
+                                    'Another map is open — git is disconnected, connect again',
+                                )
+                            )
                         _collab_reset('reload')
                     elif kind == 'import':
                         _collab_push('import', n=int(js.get('count') or 0))
                     elif kind == 'add':
                         ref = js.get('ref')
                         cls, nm = _collab_obj(parsed, ref)
-                        snap = (ref, cls, parsed['parent_map'].get(ref, -1),
-                                _copy.deepcopy(parsed['props'].get(ref, {})))
-                        _collab_push('add', ref, nm, cls,
-                                     undo=[('rm', ref)], redo=[('put',) + snap])
+                        snap = (
+                            ref,
+                            cls,
+                            parsed['parent_map'].get(ref, -1),
+                            _copy.deepcopy(parsed['props'].get(ref, {})),
+                        )
+                        _collab_push('add', ref, nm, cls, undo=[('rm', ref)], redo=[('put',) + snap])
                     elif kind == 'del' and pre:
                         ref, cls, nm, par, props = pre
-                        _collab_push('del', ref, nm, cls,
-                                     undo=[('put', ref, cls, par, props)], redo=[('rm', ref)])
+                        _collab_push('del', ref, nm, cls, undo=[('put', ref, cls, par, props)], redo=[('rm', ref)])
                     elif kind == 'set' and pre:
                         ref, prop, old = pre
                         cls, nm = _collab_obj(parsed, ref)
                         new = _collab_snapshot_props(parsed, ref, list(old.keys()))
                         if ref not in parsed['referent_to_class'] or new == old:
                             return rv
-                        _collab_push('set', ref, nm, cls, prop=prop or '',
-                                     undo=[('props', ref, old)], redo=[('props', ref, new)])
+                        _collab_push(
+                            'set', ref, nm, cls, prop=prop or '', undo=[('props', ref, old)], redo=[('props', ref, new)]
+                        )
                     elif kind == 'move' and pre:
                         moved = [r for r in (js.get('moved') or []) if r in pre]
                         if moved:
                             par = parsed['parent_map']
                             cls, nm = _collab_obj(parsed, moved[0])
-                            _collab_push('move', moved[0], nm, cls, n=len(moved),
-                                         undo=[('parent', r, pre[r]) for r in moved],
-                                         redo=[('parent', r, par.get(r, -1)) for r in moved])
+                            _collab_push(
+                                'move',
+                                moved[0],
+                                nm,
+                                cls,
+                                n=len(moved),
+                                undo=[('parent', r, pre[r]) for r in moved],
+                                redo=[('parent', r, par.get(r, -1)) for r in moved],
+                            )
                 except Exception:
                     traceback.print_exc()
                 return rv
+
         return wrapper
+
     return deco
 
 
@@ -1534,21 +1730,32 @@ def _collab_gate():
     if not request.path.startswith('/api/'):
         return None
     if not c['on']:
-        if (request.method in ('GET', 'HEAD', 'OPTIONS') or _collab_is_local()
-                or os.environ.get('RSW_ALLOW_REMOTE') == '1'):
+        if (
+            request.method in ('GET', 'HEAD', 'OPTIONS')
+            or _collab_is_local()
+            or os.environ.get('RSW_ALLOW_REMOTE') == '1'
+        ):
             return None
-        return jsonify({'ok': False, 'error': _alang('Изменения разрешены только с этого устройства. Включите комнату',
-                                                     'Changes are allowed only from this device. Turn on a room')}), 403
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Изменения разрешены только с этого устройства. Включите комнату',
+                    'Changes are allowed only from this device. Turn on a room',
+                ),
+            }
+        ), 403
     is_collab = request.path.startswith('/api/collab/')
-    if request.method in ('GET', 'HEAD', 'OPTIONS') and not (
-            is_collab and request.path != '/api/collab/status'):
+    if request.method in ('GET', 'HEAD', 'OPTIONS') and not (is_collab and request.path != '/api/collab/status'):
         return None
     if _collab_is_local():
         return None
     tok = request.headers.get('X-Collab-Token') or ''
     if c['token'] and _secrets.compare_digest(tok, c['token']):
         return None
-    return jsonify({'ok': False, 'error': _alang('Нужен код комнаты', 'A room code is required'), 'needToken': True}), 403
+    return jsonify(
+        {'ok': False, 'error': _alang('Нужен код комнаты', 'A room code is required'), 'needToken': True}
+    ), 403
 
 
 def _collab_public(op):
@@ -1557,8 +1764,11 @@ def _collab_public(op):
 
 def _collab_peers():
     now = time.time()
-    return [{'id': i, 'name': p['name'], 'sel': p['sel']}
-            for i, p in _collab['peers'].items() if now - p['seen'] < COLLAB_PEER_TTL]
+    return [
+        {'id': i, 'name': p['name'], 'sel': p['sel']}
+        for i, p in _collab['peers'].items()
+        if now - p['seen'] < COLLAB_PEER_TTL
+    ]
 
 
 def _collab_touch():
@@ -1569,7 +1779,7 @@ def _collab_touch():
         _collab['peers'][cid] = {'name': who, 'seen': time.time(), 'sel': sel}
         if old is None or old['sel'] != sel or old['name'] != who:
             _collab['pv'] += 1
-            _collab_cond.notify_all()       # wake other people's polls — let them see it right away
+            _collab_cond.notify_all()  # wake other people's polls — let them see it right away
 
 
 def _collab_lan_urls():
@@ -1598,6 +1808,7 @@ def _collab_lan_urls():
         if _re.match(r'172\.(1[6-9]|2\d|3[01])\.', ip):
             return 1
         return 2 if ip.startswith('10.') else 3
+
     return ['http://%s:%d' % (ip, PORT) for ip in sorted(ips, key=lambda x: (rank(x), x))]
 
 
@@ -1605,9 +1816,15 @@ def _collab_lan_urls():
 def api_collab_status():
     c = _collab
     with _collab_cond:
-        out = {'ok': True, 'on': c['on'], 'rev': c['rev'], 'base': c['base'],
-               'peers': _collab_peers(), 'local': _collab_is_local()}
-        if c['on'] and _collab_is_local():       # the code and addresses are seen only by the host
+        out = {
+            'ok': True,
+            'on': c['on'],
+            'rev': c['rev'],
+            'base': c['base'],
+            'peers': _collab_peers(),
+            'local': _collab_is_local(),
+        }
+        if c['on'] and _collab_is_local():  # the code and addresses are seen only by the host
             out['token'] = c['token']
             out['urls'] = _collab_lan_urls()
         return jsonify(out)
@@ -1616,7 +1833,9 @@ def api_collab_status():
 @flask_app.route('/api/collab/start', methods=['POST'])
 def api_collab_start():
     if not _collab_is_local():
-        return jsonify({'ok': False, 'error': _alang('Комнату запускает только хост', 'Only the host can start the room')}), 403
+        return jsonify(
+            {'ok': False, 'error': _alang('Комнату запускает только хост', 'Only the host can start the room')}
+        ), 403
     with _collab_cond:
         if not _collab['on']:
             _collab['on'] = True
@@ -1630,7 +1849,9 @@ def api_collab_start():
 @flask_app.route('/api/collab/stop', methods=['POST'])
 def api_collab_stop():
     if not _collab_is_local():
-        return jsonify({'ok': False, 'error': _alang('Комнату закрывает только хост', 'Only the host can close the room')}), 403
+        return jsonify(
+            {'ok': False, 'error': _alang('Комнату закрывает только хост', 'Only the host can close the room')}
+        ), 403
     with _collab_cond:
         _collab.update({'on': False, 'token': None, 'ops': [], 'peers': {}})
         _collab['base'] = _collab['rev']
@@ -1668,8 +1889,7 @@ def api_collab_poll():
             return jsonify({'ok': True, 'on': False, 'rev': c['rev'], 'ops': [], 'peers': []})
         reset = since > c['rev'] or since < c['base']
         ops = [] if reset else [_collab_public(o) for o in c['ops'] if o['rev'] > since]
-        return jsonify({'ok': True, 'on': True, 'rev': c['rev'], 'reset': reset,
-                        'ops': ops, 'peers': _collab_peers()})
+        return jsonify({'ok': True, 'on': True, 'rev': c['rev'], 'reset': reset, 'ops': ops, 'peers': _collab_peers()})
 
 
 @flask_app.route('/api/collab/ping')
@@ -1685,9 +1905,15 @@ def api_collab_ping():
 def api_collab_history():
     limit = min(request.args.get('limit', 100, type=int), COLLAB_MAX_OPS)
     with _collab_cond:
-        ops = _collab['ops'][-limit:][::-1]       # newest on top
-        return jsonify({'ok': True, 'rev': _collab['rev'], 'base': _collab['base'],
-                        'ops': [dict(_collab_public(o), undoable=o['undo'] is not None) for o in ops]})
+        ops = _collab['ops'][-limit:][::-1]  # newest on top
+        return jsonify(
+            {
+                'ok': True,
+                'rev': _collab['rev'],
+                'base': _collab['base'],
+                'ops': [dict(_collab_public(o), undoable=o['undo'] is not None) for o in ops],
+            }
+        )
 
 
 @flask_app.route('/api/collab/revert', methods=['POST'])
@@ -1705,13 +1931,26 @@ def api_collab_revert():
         if not c['on'] or not parsed:
             return jsonify({'ok': False, 'error': _alang('Нет открытой комнаты/карты', 'No open room/map')}), 400
         if target < c['base'] or target > c['rev']:
-            return jsonify({'ok': False, 'error': _alang('Эта ревизия уже выпала из истории', 'This revision has already dropped out of the history')}), 400
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang(
+                        'Эта ревизия уже выпала из истории', 'This revision has already dropped out of the history'
+                    ),
+                }
+            ), 400
         later = [o for o in c['ops'] if o['rev'] > target]
         if not later:
             return jsonify({'ok': True, 'reverted': 0, 'rev': c['rev']})
         bad = [o['rev'] for o in later if o['undo'] is None]
         if bad:
-            return jsonify({'ok': False, 'error': _alang('Не откатываются операции: %s', 'These operations cannot be reverted: %s') % bad[:5]}), 409
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang('Не откатываются операции: %s', 'These operations cannot be reverted: %s')
+                    % bad[:5],
+                }
+            ), 409
         undo_all = [a for o in reversed(later) for a in o['undo']]
         redo_all = [a for o in later for a in o['redo']]
         _collab_apply(parsed, undo_all)
@@ -1733,8 +1972,7 @@ import re as _re
 import shutil as _shutil
 import subprocess as _subprocess
 
-_CG_DIR = os.environ.get('RSW_COLLAB_GIT_DIR') or os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), 'collab-git')
+_CG_DIR = os.environ.get('RSW_COLLAB_GIT_DIR') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'collab-git')
 _cg = {'on': False, 'sync': None, 'err': '', 'last': ''}
 
 
@@ -1770,13 +2008,24 @@ def _cg_disable(why=''):
 
 def _cg_git(*args, cwd=None, timeout=90):
     try:
-        p = _subprocess.run(['git'] + list(args), cwd=cwd or _CG_DIR, capture_output=True,
-                            text=True, timeout=timeout,
-                            env=dict(os.environ, GIT_TERMINAL_PROMPT='0', LC_ALL='C'))
+        p = _subprocess.run(
+            ['git'] + list(args),
+            cwd=cwd or _CG_DIR,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=dict(os.environ, GIT_TERMINAL_PROMPT='0', LC_ALL='C'),
+        )
     except FileNotFoundError:
-        return 127, _alang('git не найден: установите git и перезапустите редактор', 'git not found: install git and restart the editor')
+        return 127, _alang(
+            'git не найден: установите git и перезапустите редактор',
+            'git not found: install git and restart the editor',
+        )
     except _subprocess.TimeoutExpired:
-        return 124, _alang('git: нет ответа (сеть или запрос пароля). Настройте вход заранее: SSH-ключ или токен', 'git: no response (network or a password prompt). Set up sign-in beforehand: an SSH key or a token')
+        return 124, _alang(
+            'git: нет ответа (сеть или запрос пароля). Настройте вход заранее: SSH-ключ или токен',
+            'git: no response (network or a password prompt). Set up sign-in beforehand: an SSH key or a token',
+        )
     return p.returncode, ((p.stdout or '') + (p.stderr or '')).strip()
 
 
@@ -1784,7 +2033,7 @@ def _cg_git(*args, cwd=None, timeout=90):
 def _cg_enc(v):
     if v is _MISSING:
         return {'__m': 1}
-    if isinstance(v, (bytes, bytearray)):          # binary properties (Terrain, attributes, etc.)
+    if isinstance(v, (bytes, bytearray)):  # binary properties (Terrain, attributes, etc.)
         return {'__b': _b64.b64encode(bytes(v)).decode('ascii')}
     if isinstance(v, tuple):
         return {'__t': [_cg_enc(x) for x in v]}
@@ -1907,8 +2156,7 @@ def _collab_inverse(parsed, a):
         p = parsed['props'].get(ref, {})
         return [('props', ref, {n: (_copy.deepcopy(p[n]) if n in p else _MISSING) for n in a[2]})]
     if k in ('put', 'rm') and ref in r2c:
-        return [('put', ref, r2c[ref], parsed['parent_map'].get(ref, -1),
-                 _copy.deepcopy(parsed['props'].get(ref, {})))]
+        return [('put', ref, r2c[ref], parsed['parent_map'].get(ref, -1), _copy.deepcopy(parsed['props'].get(ref, {})))]
     if k == 'put':
         return [('rm', ref)]
     if k == 'parent':
@@ -1963,14 +2211,28 @@ def _cg_export():
         for o in raw:
             acts = o.get('acts')
             if o['type'] == 'add' and acts:
-                s['mine'].add(acts[0][1])          # from now on the object is «mine»
+                s['mine'].add(acts[0][1])  # from now on the object is «mine»
             if acts is not None:
                 acts = [_cg_canon_act(s, a) for a in acts]
                 for a in acts:
                     _cg_lww(s, a, o['t'], s['slug'], local=True)
-            f.write(_json.dumps({'seq': seq, 't': o['t'], 'by': s['name'], 'type': o['type'],
-                                 'name': o['name'], 'cls': o['cls'], 'prop': o['prop'],
-                                 'n': o['n'], 'acts': acts}, ensure_ascii=False) + '\n')
+            f.write(
+                _json.dumps(
+                    {
+                        'seq': seq,
+                        't': o['t'],
+                        'by': s['name'],
+                        'type': o['type'],
+                        'name': o['name'],
+                        'cls': o['cls'],
+                        'prop': o['prop'],
+                        'n': o['n'],
+                        'acts': acts,
+                    },
+                    ensure_ascii=False,
+                )
+                + '\n'
+            )
             seq += 1
     os.remove(pf)
     _cg_save()
@@ -1996,7 +2258,7 @@ def _cg_apply_remote():
             try:
                 o = _json.loads(l)
             except ValueError:
-                break                              # an unfinished line — we'll pick it up next time
+                break  # an unfinished line — we'll pick it up next time
             batch.append((o.get('t', 0), slug, i, o))
             cur = i + 1
         newcur[slug] = cur
@@ -2004,13 +2266,13 @@ def _cg_apply_remote():
     batch.sort(key=lambda x: (x[0], x[1], x[2]))
     for t, slug, _i, o in batch:
         if o.get('acts') is None:
-            skipped += 1                           # import etc.: can't be reproduced from a file
+            skipped += 1  # import etc.: can't be reproduced from a file
             continue
         undo, redo, first = [], [], None
         for a in o['acts']:
             a = _cg_lww(s, a, t, slug)
             if a is None:
-                continue                           # we already have a fresher edit
+                continue  # we already have a fresher edit
             la = _cg_local_act(s, parsed, a)
             if la is None:
                 continue
@@ -2019,9 +2281,18 @@ def _cg_apply_remote():
             redo.append(la)
             first = la[1] if first is None else first
         if redo:
-            _collab_push(o['type'], first, o.get('name', ''), o.get('cls', ''), o.get('prop', ''),
-                         o.get('n', 1), undo=[x for u in reversed(undo) for x in u], redo=redo,
-                         who=o.get('by', slug), remote=True)
+            _collab_push(
+                o['type'],
+                first,
+                o.get('name', ''),
+                o.get('cls', ''),
+                o.get('prop', ''),
+                o.get('n', 1),
+                undo=[x for u in reversed(undo) for x in u],
+                redo=redo,
+                who=o.get('by', slug),
+                remote=True,
+            )
             done += 1
     s['cursor'].update(newcur)
     _cg_save()
@@ -2041,7 +2312,14 @@ def _cg_fail(msg, code=400):
 
 def _cg_host_only():
     if not _collab_is_local():
-        return jsonify({'ok': False, 'error': _alang('Git-синхронизацию настраивает только хост', 'Only the host configures git synchronization')}), 403
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Git-синхронизацию настраивает только хост', 'Only the host configures git synchronization'
+                ),
+            }
+        ), 403
     return None
 
 
@@ -2059,9 +2337,11 @@ _GH_API = os.environ.get('RSW_GH_API') or 'https://api.github.com'
 
 def _gh_parse(remote):
     """-> (owner, repository, token-from-address) or None if this is not a GitHub address."""
-    m = (_re.match(r'^(?:https?://(?:([^/@\s]+)@)?github\.com/|git@github\.com:|ssh://git@github\.com/|github\.com/)'
-                   r'([\w.-]+)/([\w.-]+?)(?:\.git)?/?$', remote.strip())
-         or _re.match(r'^()([\w.-]+)/([\w.-]+?)(?:\.git)?$', remote.strip()))
+    m = _re.match(
+        r'^(?:https?://(?:([^/@\s]+)@)?github\.com/|git@github\.com:|ssh://git@github\.com/|github\.com/)'
+        r'([\w.-]+)/([\w.-]+?)(?:\.git)?/?$',
+        remote.strip(),
+    ) or _re.match(r'^()([\w.-]+)/([\w.-]+?)(?:\.git)?$', remote.strip())
     if not m:
         return None
     tok = (m.group(1) or '').split(':')[-1]
@@ -2098,12 +2378,21 @@ def _gh_err(st, msg):
     if st == 0:
         return msg
     if st == 401:
-        return _alang('GitHub не принял токен (401): он неверный или истёк', 'GitHub rejected the token (401): it is invalid or expired')
+        return _alang(
+            'GitHub не принял токен (401): он неверный или истёк',
+            'GitHub rejected the token (401): it is invalid or expired',
+        )
     if st in (403, 404):
-        return (_alang('GitHub %d: нет доступа к репозиторию. Проверьте имя и что у токена выбран именно этот '
-                'репозиторий с правом Contents: Read and write (%s)', 'GitHub %d: no access to the repository. Check the name and that the token has exactly this repository selected with Contents: Read and write (%s)') % (st, msg))
+        return _alang(
+            'GitHub %d: нет доступа к репозиторию. Проверьте имя и что у токена выбран именно этот '
+            'репозиторий с правом Contents: Read and write (%s)',
+            'GitHub %d: no access to the repository. Check the name and that the token has exactly this repository selected with Contents: Read and write (%s)',
+        ) % (st, msg)
     if st == 409 and 'empty' in str(msg).lower():
-        return _alang('Репозиторий пустой: создайте его с файлом README (Add a README file) и повторите', 'The repository is empty: create it with a README file (Add a README file) and try again')
+        return _alang(
+            'Репозиторий пустой: создайте его с файлом README (Add a README file) и повторите',
+            'The repository is empty: create it with a README file (Add a README file) and try again',
+        )
     return 'GitHub %d: %s' % (st, msg)
 
 
@@ -2111,26 +2400,39 @@ def _gh_put(token, g, path, data, message, sha=None):
     body = {'message': message, 'content': _b64.b64encode(data).decode('ascii'), 'branch': g['branch']}
     if sha:
         body['sha'] = sha
-    return _gh_req('PUT', '/repos/%s/%s/contents/%s' % (g['owner'], g['repo'], path), token,
-                   body=body, timeout=180)
+    return _gh_req('PUT', '/repos/%s/%s/contents/%s' % (g['owner'], g['repo'], path), token, body=body, timeout=180)
 
 
 def _gh_get(token, g, path, raw=False):
-    return _gh_req('GET', '/repos/%s/%s/contents/%s?ref=%s' % (g['owner'], g['repo'], path, g['branch']),
-                   token, raw=raw, timeout=120)
+    return _gh_req(
+        'GET',
+        '/repos/%s/%s/contents/%s?ref=%s' % (g['owner'], g['repo'], path, g['branch']),
+        token,
+        raw=raw,
+        timeout=120,
+    )
 
 
 def _cg_setup_api(owner, repo, token, name):
     if not _re.fullmatch(r'[A-Za-z0-9_\-]{10,255}', token):
-        return _cg_fail(_alang('Токен выглядит неверно: вставьте его целиком, без пробелов', 'The token looks wrong: paste it in full, without spaces'))
+        return _cg_fail(
+            _alang(
+                'Токен выглядит неверно: вставьте его целиком, без пробелов',
+                'The token looks wrong: paste it in full, without spaces',
+            )
+        )
     with _collab_cond:
         st, info = _gh_req('GET', '/repos/%s/%s' % (owner, repo), token)
         if st != 200:
             return _cg_fail(_gh_err(st, info))
         if (info.get('permissions') or {}).get('push') is False:
-            return _cg_fail(_alang('У токена нет права записи: нужен Contents: Read and write', 'The token has no write permission: Contents: Read and write is required'))
-        g = {'owner': owner, 'repo': repo, 'branch': info.get('default_branch') or 'main',
-             'sha': {}, 'mine': ''}
+            return _cg_fail(
+                _alang(
+                    'У токена нет права записи: нужен Contents: Read and write',
+                    'The token has no write permission: Contents: Read and write is required',
+                )
+            )
+        g = {'owner': owner, 'repo': repo, 'branch': info.get('default_branch') or 'main', 'sha': {}, 'mine': ''}
         st, meta = _gh_get(token, g, 'meta.json')
         if st not in (200, 404):
             return _cg_fail(_gh_err(st, meta))
@@ -2139,14 +2441,23 @@ def _cg_setup_api(owner, repo, token, name):
         if joining:
             st, base = _gh_get(token, g, 'base.rbxl', raw=True)
             if st != 200:
-                return _cg_fail(_alang('Не удалось скачать base.rbxl: ', 'Could not download base.rbxl: ') + _gh_err(st, base))
+                return _cg_fail(
+                    _alang('Не удалось скачать base.rbxl: ', 'Could not download base.rbxl: ') + _gh_err(st, base)
+                )
         else:
             parsed, src = state['parsed'], state['file_path']
             if not parsed or not src or not os.path.isfile(src):
-                return _cg_fail(_alang('Сначала откройте карту (с файла на диске)', 'Open a map first (from a file on disk)'))
+                return _cg_fail(
+                    _alang('Сначала откройте карту (с файла на диске)', 'Open a map first (from a file on disk)')
+                )
             if parsed.get('_modified'):
-                return _cg_fail(_alang('В карте есть несохранённые изменения: сохраните её (Save) и повторите', 'The map has unsaved changes: save it (Save) and try again'))
-        if os.path.exists(_CG_DIR):                # we don't delete the previous folder — we move it aside
+                return _cg_fail(
+                    _alang(
+                        'В карте есть несохранённые изменения: сохраните её (Save) и повторите',
+                        'The map has unsaved changes: save it (Save) and try again',
+                    )
+                )
+        if os.path.exists(_CG_DIR):  # we don't delete the previous folder — we move it aside
             os.rename(_CG_DIR, _CG_DIR + '.old-%d' % int(time.time()))
         # an empty .git is needed only as a place for sync service files (rsw-sync/pending)
         os.makedirs(_cg_path('.git'))
@@ -2167,15 +2478,27 @@ def _cg_setup_api(owner, repo, token, name):
         else:
             with open(src, 'rb') as f:
                 data = f.read()
-            for path, blob in (('base.rbxl', data),
-                               ('meta.json', _json.dumps({'format': 1, 'base': 'base.rbxl',
-                                                          'created_by': name}).encode('utf-8'))):
-                st, r = _gh_put(token, g, path, blob, _alang('Начало совместной работы: ', 'Collaboration started: ') + path)
+            for path, blob in (
+                ('base.rbxl', data),
+                ('meta.json', _json.dumps({'format': 1, 'base': 'base.rbxl', 'created_by': name}).encode('utf-8')),
+            ):
+                st, r = _gh_put(
+                    token, g, path, blob, _alang('Начало совместной работы: ', 'Collaboration started: ') + path
+                )
                 if st not in (200, 201):
                     return _cg_fail(_gh_err(st, r))
-        _cg['sync'] = {'slug': slug, 'name': name, 'remote': 'github.com/%s/%s' % (owner, repo),
-                       'mode': 'api', 'token': token, 'gh': g, 'cursor': {},
-                       'mine': set(), 'c2l': {}, 'l2c': {}}
+        _cg['sync'] = {
+            'slug': slug,
+            'name': name,
+            'remote': 'github.com/%s/%s' % (owner, repo),
+            'mode': 'api',
+            'token': token,
+            'gh': g,
+            'cursor': {},
+            'mine': set(),
+            'c2l': {},
+            'l2c': {},
+        }
         _cg['on'], _cg['err'] = True, ''
         _cg_save()
         applied = skipped = 0
@@ -2196,7 +2519,7 @@ def _cg_fetch_api(s):
     mine = 'ops/%s.jsonl' % s['slug']
     st, lst = _gh_get(token, g, 'ops')
     if st == 404:
-        lst = []                                            # nobody has sent anything yet
+        lst = []  # nobody has sent anything yet
     elif st != 200 or not isinstance(lst, list):
         return _gh_err(st, lst)
     for e in lst:
@@ -2216,7 +2539,7 @@ def _cg_sync_api():
     """Send our own ops file, download changed ones of others, apply (call under _collab_cond)."""
     s = _cg['sync']
     g, token = s['gh'], s['token']
-    sent = _cg_export()          # own edits -> the local ops/<me>.jsonl (the sending below is idempotent)
+    sent = _cg_export()  # own edits -> the local ops/<me>.jsonl (the sending below is idempotent)
     mine = 'ops/%s.jsonl' % s['slug']
     if os.path.exists(_cg_path(mine)):
         with open(_cg_path(mine), 'rb') as f:
@@ -2224,11 +2547,13 @@ def _cg_sync_api():
         h = _hashlib.sha256(data).hexdigest()
         if h != g.get('mine'):
             for attempt in (1, 2):
-                st, r = _gh_put(token, g, mine, data, _alang('Правки: %s', 'Edits: %s') % s['name'], sha=g['sha'].get(mine))
+                st, r = _gh_put(
+                    token, g, mine, data, _alang('Правки: %s', 'Edits: %s') % s['name'], sha=g['sha'].get(mine)
+                )
                 if st in (200, 201):
                     g['sha'][mine], g['mine'] = r['content']['sha'], h
                     break
-                if st in (409, 422) and attempt == 1:       # lost the sha (for example, the file already exists)
+                if st in (409, 422) and attempt == 1:  # lost the sha (for example, the file already exists)
                     st2, meta = _gh_get(token, g, mine)
                     if st2 == 200 and isinstance(meta, dict):
                         g['sha'][mine] = meta.get('sha')
@@ -2248,12 +2573,20 @@ def _cg_sync_api():
 @flask_app.route('/api/collab/git/status')
 def api_cg_status():
     s = _cg['sync'] or {}
-    return jsonify({'ok': True, 'git': bool(_shutil.which('git')), 'on': _cg['on'],
-                    'api': s.get('mode') == 'api',
-                    'remote': _cg_mask(s.get('remote', '')), 'name': s.get('name', ''),
-                    'pending': _cg_pending_count() if _cg['on'] else 0,
-                    'err': _cg['err'], 'last': _cg['last'],
-                    'work': (state['file_path'] or '') if _cg['on'] else ''})
+    return jsonify(
+        {
+            'ok': True,
+            'git': bool(_shutil.which('git')),
+            'on': _cg['on'],
+            'api': s.get('mode') == 'api',
+            'remote': _cg_mask(s.get('remote', '')),
+            'name': s.get('name', ''),
+            'pending': _cg_pending_count() if _cg['on'] else 0,
+            'err': _cg['err'],
+            'last': _cg['last'],
+            'work': (state['file_path'] or '') if _cg['on'] else '',
+        }
+    )
 
 
 @flask_app.route('/api/collab/git/setup', methods=['POST'])
@@ -2268,17 +2601,26 @@ def api_cg_setup():
     name = (body.get('name') or '').strip()[:32] or 'Host'
     if not remote:
         return _cg_fail(_alang('Укажите адрес репозитория', 'Enter the repository address'))
-    if remote.startswith('-') or any(c in remote for c in '\r\n\x00') or _re.match(r'[A-Za-z][A-Za-z0-9+.-]*::', remote):
+    if (
+        remote.startswith('-')
+        or any(c in remote for c in '\r\n\x00')
+        or _re.match(r'[A-Za-z][A-Za-z0-9+.-]*::', remote)
+    ):
         return _cg_fail(_alang('Некорректный адрес репозитория', 'Invalid repository address'))
     gh = _gh_parse(remote)
     token = (body.get('token') or '').strip() or (gh[2] if gh else '')
     if gh and token and (body.get('api') or not _shutil.which('git')):
-        return _cg_setup_api(gh[0], gh[1], token, name)      # without git: via the GitHub API
+        return _cg_setup_api(gh[0], gh[1], token, name)  # without git: via the GitHub API
     if not _shutil.which('git'):
-        return _cg_fail(_alang('git на этом устройстве нет (так в APK). Укажите токен GitHub — тогда синхронизация '
-                        'пойдёт напрямую через интернет, без git', 'There is no git on this device (as in the APK). Enter a GitHub token — then synchronization will go directly over the internet, without git'))
+        return _cg_fail(
+            _alang(
+                'git на этом устройстве нет (так в APK). Укажите токен GitHub — тогда синхронизация '
+                'пойдёт напрямую через интернет, без git',
+                'There is no git on this device (as in the APK). Enter a GitHub token — then synchronization will go directly over the internet, without git',
+            )
+        )
     with _collab_cond:
-        if os.path.exists(_CG_DIR):                # we don't delete the previous folder — we move it aside
+        if os.path.exists(_CG_DIR):  # we don't delete the previous folder — we move it aside
             os.rename(_CG_DIR, _CG_DIR + '.old-%d' % int(time.time()))
         rc, out = _cg_git('clone', '--', remote, _CG_DIR, cwd=os.path.dirname(_CG_DIR), timeout=180)
         if rc != 0:
@@ -2302,22 +2644,32 @@ def api_cg_setup():
         else:
             parsed, src = state['parsed'], state['file_path']
             if not parsed or not src or not os.path.isfile(src):
-                return _cg_fail(_alang('Сначала откройте карту (с файла на диске)', 'Open a map first (from a file on disk)'))
+                return _cg_fail(
+                    _alang('Сначала откройте карту (с файла на диске)', 'Open a map first (from a file on disk)')
+                )
             if parsed.get('_modified'):
-                return _cg_fail(_alang('В карте есть несохранённые изменения: сохраните её (Save) и повторите', 'The map has unsaved changes: save it (Save) and try again'))
+                return _cg_fail(
+                    _alang(
+                        'В карте есть несохранённые изменения: сохраните её (Save) и повторите',
+                        'The map has unsaved changes: save it (Save) and try again',
+                    )
+                )
             _shutil.copyfile(src, _cg_path('base.rbxl'))
             with open(_cg_path('.gitignore'), 'w', encoding='utf-8') as f:
                 f.write('work.rbxl\n')
             with open(_cg_path('meta.json'), 'w', encoding='utf-8') as f:
                 _json.dump({'format': 1, 'base': 'base.rbxl', 'created_by': name}, f)
             _cg_git('checkout', '-B', 'main')
-        _cg['sync'] = {'slug': slug, 'name': name, 'remote': remote, 'cursor': {},
-                       'mine': set(), 'c2l': {}, 'l2c': {}}
+        _cg['sync'] = {'slug': slug, 'name': name, 'remote': remote, 'cursor': {}, 'mine': set(), 'c2l': {}, 'l2c': {}}
         _cg['on'], _cg['err'] = True, ''
         _cg_save()
         if not joining:
             _cg_git('add', '-A')
-            rc, out = _cg_git('commit', '-m', _alang('Начало совместной работы: исходная карта', 'Collaboration started: the original map'))
+            rc, out = _cg_git(
+                'commit',
+                '-m',
+                _alang('Начало совместной работы: исходная карта', 'Collaboration started: the original map'),
+            )
             rc, out = _cg_git('push', '-u', 'origin', 'main', timeout=180)
             if rc != 0:
                 return _cg_fail('git push: ' + out[-400:])
@@ -2337,7 +2689,12 @@ def api_cg_sync():
         return _cg_fail(_alang('Git не подключён', 'Git is not connected'))
     with _collab_cond:
         if not state['parsed']:
-            return _cg_fail(_alang('Карта не открыта: откройте work.rbxl из папки collab-git', 'The map is not open: open work.rbxl from the collab-git folder'))
+            return _cg_fail(
+                _alang(
+                    'Карта не открыта: откройте work.rbxl из папки collab-git',
+                    'The map is not open: open work.rbxl from the collab-git folder',
+                )
+            )
         if _cg['sync'].get('mode') == 'api':
             return _cg_sync_api()
         sent = _cg_export()
@@ -2361,7 +2718,7 @@ def api_cg_sync():
             if rc == 0:
                 break
             if attempt == 2:
-                return _cg_fail('git push: ' + out[-400:])   # the edits are already in the local repository
+                return _cg_fail('git push: ' + out[-400:])  # the edits are already in the local repository
         _cg['err'], _cg['last'] = '', time.strftime('%H:%M:%S')
         return jsonify({'ok': True, 'sent': sent, 'pulled': pulled, 'skipped': skipped})
 
@@ -2387,6 +2744,7 @@ def collab_js():
     except OSError:
         src = '/* collab.js not found */'
     return _no_cache(Response(src, mimetype='application/javascript'))
+
 
 # Where to download from if there is no local file yet — the same list as in
 # setup_termux.sh. The autoload below makes setup_termux.sh itself
@@ -2414,7 +2772,7 @@ VENDOR_SOURCES = {
     # (for example, the repository was renamed/moved), fix the URL.
     'cm6-bundle.min.js': 'https://raw.githubusercontent.com/suscersal/roblox-studio-web/main/vendor/cm6-bundle.min.js',
 }
-    
+
 
 def _download_vendor_file(fn):
     """Downloads fn from the CDN straight into VENDOR_DIR. True — success (the file is on disk)."""
@@ -2471,8 +2829,16 @@ def vendor_files(fn):
 # Abstract / internal / service classes that Studio's metadata still lists with a category but that cannot be
 # created from Insert Object. Maintained by hand (the metadata has no "creatable" flag).
 _ADD_NOT_CREATABLE = {
-    'Light', 'Constraint', 'StyleBase', 'TextSource', 'SurfaceGuiBase', 'ValueBase', 'AvatarRules',
-    'RenderingTest', 'AuroraScript', 'TextChatService',
+    'Light',
+    'Constraint',
+    'StyleBase',
+    'TextSource',
+    'SurfaceGuiBase',
+    'ValueBase',
+    'AvatarRules',
+    'RenderingTest',
+    'AuroraScript',
+    'TextChatService',
 }
 
 
@@ -2485,7 +2851,15 @@ def api_class_meta():
     Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category then ExplorerOrder, name."""
     out = []
     for name, m in CLASS_META.items():
-        if name in _ADD_NOT_CREATABLE or not m.get('c') or m.get('s') or m.get('i') == 0 or m.get('b') == 0 or m.get('d') or m.get('f'):
+        if (
+            name in _ADD_NOT_CREATABLE
+            or not m.get('c')
+            or m.get('s')
+            or m.get('i') == 0
+            or m.get('b') == 0
+            or m.get('d')
+            or m.get('f')
+        ):
             continue
         out.append({'name': name, 'category': m['c'], 'order': m.get('o', 1000), 'parent': m.get('p', '')})
     out.sort(key=lambda x: (x['category'], x['order'], x['name']))
@@ -2534,8 +2908,11 @@ def _recents_load():
 
 
 def _recents_key(e):
-    return ('file', os.path.normcase(str(e.get('path', '')))) if e.get('kind') == 'file' \
+    return (
+        ('file', os.path.normcase(str(e.get('path', ''))))
+        if e.get('kind') == 'file'
         else ('roblox', str(e.get('placeId', '')))
+    )
 
 
 def _recents_save(items):
@@ -2547,8 +2924,9 @@ def _recents_save(items):
     os.replace(tmp, d / 'recent_files.json')
     cd = _recents_copy_dir()
     if cd.is_dir():
-        keep = {os.path.normcase(os.path.realpath(e['path'])) for e in items
-                if e.get('kind') == 'file' and e.get('path')}
+        keep = {
+            os.path.normcase(os.path.realpath(e['path'])) for e in items if e.get('kind') == 'file' and e.get('path')
+        }
         for f in cd.iterdir():
             if f.is_file() and os.path.normcase(os.path.realpath(f)) not in keep:
                 try:
@@ -2561,6 +2939,7 @@ def _recents_add(entry):
     """Must not break the main scenario: any errors are swallowed."""
     try:
         import datetime
+
         entry['opened'] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
         items = [e for e in _recents_load() if _recents_key(e) != _recents_key(entry)]
         items.insert(0, entry)
@@ -2571,7 +2950,7 @@ def _recents_add(entry):
 
 def _recents_add_file(path, name=None):
     p = Path(path)
-    if not name:   # reopening: we keep the previous (original) name of the entry
+    if not name:  # reopening: we keep the previous (original) name of the entry
         key = ('file', os.path.normcase(str(p)))
         name = next((e.get('name') for e in _recents_load() if _recents_key(e) == key), None)
     _recents_add({'kind': 'file', 'path': str(p), 'name': name or p.name})
@@ -2584,7 +2963,9 @@ def api_recents_remove():
     body = request.get_json(silent=True) or {}
     kind = body.get('kind')
     if kind not in ('file', 'roblox'):
-        return jsonify({'ok': False, 'error': _alang('kind должен быть file или roblox', 'kind must be file or roblox')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('kind должен быть file или roblox', 'kind must be file or roblox')}
+        ), 400
     probe = {'kind': kind, 'path': body.get('path', ''), 'placeId': body.get('placeId', '')}
     key = _recents_key(probe)
     items = _recents_load()
@@ -2612,7 +2993,9 @@ def api_recents():
 def api_open():
     body = request.json or {}
     path = body.get('path', '')
-    shown = (body.get('name') or '').strip() or None   # the real file name (Android hands over a copy imported_<digits>.rbxl)
+    shown = (
+        body.get('name') or ''
+    ).strip() or None  # the real file name (Android hands over a copy imported_<digits>.rbxl)
     try:
         parsed = parse_rbxl(path)
         state['parsed'] = parsed
@@ -2631,7 +3014,7 @@ def api_open_upload():
     index.html) — used everywhere except the Android APK with the SAF bridge (there
     Kotlin already puts the file into the app's private storage and passes
     the ordinary /api/open a real path on disk).
-    
+
     Unlike /api/open, a path on the SERVER's disk for a file chosen by
     the user doesn't exist here in principle — the browser hands over only
     BYTES (this applies to desktop too: the server and the browser tab are physically
@@ -2662,9 +3045,10 @@ def api_open_upload():
         # saveFile() opens "Save as" itself instead of a silent write into a
         # vanished temp file.
         state['file_path'] = None
-        try:   # a copy for the «recent» list (the upload has no path on disk)
+        try:  # a copy for the «recent» list (the upload has no path on disk)
             if os.path.getsize(tmp_path) <= RECENTS_MAX_COPY:
                 import shutil
+
                 safe = _re.sub(r'[^\w.\- ]', '_', Path(file.filename).name)[:120] or 'place.rbxl'
                 cd = _recents_copy_dir()
                 cd.mkdir(parents=True, exist_ok=True)
@@ -2673,11 +3057,13 @@ def api_open_upload():
                 _recents_add_file(dst, name=Path(file.filename).name)
         except Exception:
             traceback.print_exc()
-        return jsonify({
-            'ok': True,
-            'count': len(parsed['referent_to_class']),
-            'name': file.filename,
-        })
+        return jsonify(
+            {
+                'ok': True,
+                'count': len(parsed['referent_to_class']),
+                'name': file.filename,
+            }
+        )
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 400
     finally:
@@ -2698,7 +3084,7 @@ def _rbx_get_place_bytes_cookie(place_id, version=None):
     if version:
         url += f'&version={int(version)}'
     r = _req.Request(url, headers=_roblox_headers())
-    with _req.urlopen(r, timeout=120) as resp:   # urllib follows the redirect to the CDN itself
+    with _req.urlopen(r, timeout=120) as resp:  # urllib follows the redirect to the CDN itself
         return _rbx_maybe_gunzip(resp.read())
 
 
@@ -2712,8 +3098,8 @@ def _rbx_get_place_bytes_key(place_id, version=None):
     if version:
         url += f'/version/{int(version)}'
     meta_req = _req.Request(
-        url, headers={'x-api-key': api_key, 'Accept': 'application/json',
-                      'Accept-Encoding': 'identity'})
+        url, headers={'x-api-key': api_key, 'Accept': 'application/json', 'Accept-Encoding': 'identity'}
+    )
     with _req.urlopen(meta_req, timeout=30) as resp:
         meta = json.loads(_rbx_maybe_gunzip(resp.read()).decode('utf-8', 'replace'))
     location = meta.get('location')
@@ -2730,8 +3116,7 @@ def _rbx_get_place_bytes(place_id, version=None):
     is configured; if configured but everything failed, raises
     RuntimeError with the reasons for each method (+ .status from HTTPError)."""
     errors, status = [], None
-    for name, fn in (('account sign-in', _rbx_get_place_bytes_cookie),
-                     ('Open Cloud key', _rbx_get_place_bytes_key)):
+    for name, fn in (('account sign-in', _rbx_get_place_bytes_cookie), ('Open Cloud key', _rbx_get_place_bytes_key)):
         try:
             data = fn(place_id, version)
         except _urlerr.HTTPError as e:
@@ -2770,30 +3155,35 @@ def _rbx_group_universes(archived='false', max_groups=30):
         gid, gname = g
         out, cursor = [], None
         for _ in range(3):
-            url = (f'https://develop.roblox.com/v1/groups/{gid}/universes'
-                   f'?isArchived={archived}&limit=50&sortOrder=Desc')
+            url = f'https://develop.roblox.com/v1/groups/{gid}/universes?isArchived={archived}&limit=50&sortOrder=Desc'
             if cursor:
                 url += '&cursor=' + _urlparse.quote(cursor)
             try:
                 dd = _rbx_get_json(url)
             except Exception:
-                return out      # no rights to the group / network — skip it
+                return out  # no rights to the group / network — skip it
             for u in (dd.get('data') or []) if isinstance(dd, dict) else []:
                 if not (u.get('id') and u.get('rootPlaceId')):
                     continue
-                out.append({
-                    'universeId': u['id'], 'placeId': u['rootPlaceId'],
-                    'name': u.get('name') or str(u['id']),
-                    'private': (u.get('privacyType') or 'Private') != 'Public',
-                    'updated': u.get('updated') or u.get('created') or '',
-                    'owner': gname or u.get('creatorName') or '',
-                    'group': True, 'icon': None})
+                out.append(
+                    {
+                        'universeId': u['id'],
+                        'placeId': u['rootPlaceId'],
+                        'name': u.get('name') or str(u['id']),
+                        'private': (u.get('privacyType') or 'Private') != 'Public',
+                        'updated': u.get('updated') or u.get('created') or '',
+                        'owner': gname or u.get('creatorName') or '',
+                        'group': True,
+                        'icon': None,
+                    }
+                )
             cursor = dd.get('nextPageCursor') if isinstance(dd, dict) else None
             if not cursor:
                 break
         return out
 
     from concurrent.futures import ThreadPoolExecutor
+
     res = []
     with ThreadPoolExecutor(max_workers=6) as ex:
         for part in ex.map(one, groups):
@@ -2809,14 +3199,18 @@ def api_roblox_experiences():
     thumbnails.roblox.com. We return up to 150, newest changes first.
     ?archived=1 — the Archive section (archived experiences)."""
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'needLogin': True,
-                        'error': _alang('Нужен вход в аккаунт Roblox', 'Roblox account sign-in is required')}), 401
+        return jsonify(
+            {
+                'ok': False,
+                'needLogin': True,
+                'error': _alang('Нужен вход в аккаунт Roblox', 'Roblox account sign-in is required'),
+            }
+        ), 401
     archived = 'true' if request.args.get('archived') in ('1', 'true') else 'false'
     items, cursor = [], None
     try:
         for _ in range(3):
-            url = ('https://develop.roblox.com/v1/user/universes'
-                   f'?isArchived={archived}&limit=50&sortOrder=Desc')
+            url = f'https://develop.roblox.com/v1/user/universes?isArchived={archived}&limit=50&sortOrder=Desc'
             if cursor:
                 url += '&cursor=' + _urlparse.quote(cursor)
             d = _rbx_get_json(url)
@@ -2824,13 +3218,17 @@ def api_roblox_experiences():
             for u in rows:
                 if not (u.get('id') and u.get('rootPlaceId')):
                     continue
-                items.append({
-                    'universeId': u['id'], 'placeId': u['rootPlaceId'],
-                    'name': u.get('name') or str(u['id']),
-                    'private': (u.get('privacyType') or 'Private') != 'Public',
-                    'updated': u.get('updated') or u.get('created') or '',
-                    'owner': u.get('creatorName') or '',
-                    'icon': None})
+                items.append(
+                    {
+                        'universeId': u['id'],
+                        'placeId': u['rootPlaceId'],
+                        'name': u.get('name') or str(u['id']),
+                        'private': (u.get('privacyType') or 'Private') != 'Public',
+                        'updated': u.get('updated') or u.get('created') or '',
+                        'owner': u.get('creatorName') or '',
+                        'icon': None,
+                    }
+                )
             cursor = d.get('nextPageCursor') if isinstance(d, dict) else None
             if not cursor:
                 break
@@ -2853,11 +3251,13 @@ def api_roblox_experiences():
     # icons (optional: on error placeholders remain)
     try:
         for i in range(0, len(items), 50):
-            chunk = items[i:i + 50]
+            chunk = items[i : i + 50]
             ids = ','.join(str(x['universeId']) for x in chunk)
-            d = _rbx_get_json('https://thumbnails.roblox.com/v1/games/icons'
-                              f'?universeIds={ids}&returnPolicy=PlaceHolder'
-                              '&size=256x256&format=Png&isCircular=false')
+            d = _rbx_get_json(
+                'https://thumbnails.roblox.com/v1/games/icons'
+                f'?universeIds={ids}&returnPolicy=PlaceHolder'
+                '&size=256x256&format=Png&isCircular=false'
+            )
             by_id = {r.get('targetId'): r for r in (d.get('data') or [])}
             for x in chunk:
                 r = by_id.get(x['universeId'])
@@ -2874,15 +3274,17 @@ def api_roblox_experiences():
 # or next to app.py). groupId — a Roblox group id: its games are pulled in automatically (public API),
 # games — manually pinned ({"name": "druns", "placeId": 123, "universeId": 456}; universeId is optional).
 STUDIO_GAMES_DEFAULT = {
-    'title': None,      # None — the title is taken from the interface translation (st_studio); a string — shown as is
+    'title': None,  # None — the title is taken from the interface translation (st_studio); a string — shown as is
     'groupId': 0,
     'games': [],
 }
 # The list is loaded FROM THE SERVER: a JSON in the repository (change the file, commit — everyone is updated without rebuilding the APK).
 # RSW_STUDIO_URL — your own link; "url" in a local studio_games.json overrides it too. No network — the last
 # successfully loaded copy (studio_games.cache.json in the data folder), then what is baked in above.
-STUDIO_GAMES_URL = os.environ.get('RSW_STUDIO_URL') or \
-    'https://raw.githubusercontent.com/suscersal/roblox-studio-web/main/studio_games.json'
+STUDIO_GAMES_URL = (
+    os.environ.get('RSW_STUDIO_URL')
+    or 'https://raw.githubusercontent.com/suscersal/roblox-studio-web/main/studio_games.json'
+)
 _STUDIO_REMOTE = {'at': 0.0, 'cfg': None}
 
 
@@ -2894,8 +3296,9 @@ def _studio_remote_config(url):
     cache_file = _recents_dir() / 'studio_games.cache.json'
     cfg = None
     try:
-        r = _req.Request(url, headers={'User-Agent': 'RbxStudioWeb', 'Accept': 'application/json',
-                                       'Cache-Control': 'no-cache'})
+        r = _req.Request(
+            url, headers={'User-Agent': 'RbxStudioWeb', 'Accept': 'application/json', 'Cache-Control': 'no-cache'}
+        )
         with _req.urlopen(r, timeout=6) as resp:
             data = json.loads(_rbx_maybe_gunzip(resp.read()).decode('utf-8', 'replace'))
         if isinstance(data, dict):
@@ -2920,6 +3323,7 @@ def _studio_remote_config(url):
 def _studio_config():
     """Order (each next one overrides the previous): what is baked into app.py → studio_games.json next to app.py (from the repository)
     → the list from the server → a manual studio_games.json in the app's data folder (if it is set separately, RSW_DATA_DIR)."""
+
     def read(f):
         try:
             if f.is_file():
@@ -2956,11 +3360,18 @@ def api_studio_games():
         if key in seen:
             return
         seen.add(key)
-        items.append({'name': str(name or place_id), 'placeId': place_id,
-                      'universeId': int(universe_id) if universe_id else '',
-                      'updated': updated or '', 'owner': owner or '', 'icon': None})
+        items.append(
+            {
+                'name': str(name or place_id),
+                'placeId': place_id,
+                'universeId': int(universe_id) if universe_id else '',
+                'updated': updated or '',
+                'owner': owner or '',
+                'icon': None,
+            }
+        )
 
-    for g in (cfg.get('games') or []):
+    for g in cfg.get('games') or []:
         if isinstance(g, dict) and g.get('placeId'):
             add(g.get('name'), g.get('placeId'), g.get('universeId'))
 
@@ -2969,17 +3380,21 @@ def api_studio_games():
     if group_id:
         try:
             cursor = None
-            for _ in range(10):     # previously only the first 50 games of a group were taken
-                url = (f'https://games.roblox.com/v2/groups/{int(group_id)}/games'
-                       '?accessFilter=2&limit=50&sortOrder=Desc')
+            for _ in range(10):  # previously only the first 50 games of a group were taken
+                url = f'https://games.roblox.com/v2/groups/{int(group_id)}/games?accessFilter=2&limit=50&sortOrder=Desc'
                 if cursor:
                     url += '&cursor=' + _urlparse.quote(cursor)
                 d = _rbx_get_json(url)
-                for u in (d.get('data') or []):
+                for u in d.get('data') or []:
                     root = (u.get('rootPlace') or {}).get('id')
                     if u.get('id') and root:
-                        add(u.get('name'), root, u.get('id'), u.get('updated') or u.get('created') or '',
-                            (u.get('creator') or {}).get('name') or '')
+                        add(
+                            u.get('name'),
+                            root,
+                            u.get('id'),
+                            u.get('updated') or u.get('created') or '',
+                            (u.get('creator') or {}).get('name') or '',
+                        )
                 cursor = d.get('nextPageCursor') if isinstance(d, dict) else None
                 if not cursor:
                     break
@@ -3003,11 +3418,13 @@ def api_studio_games():
     try:
         with_u = [x for x in items if x['universeId']]
         for i in range(0, len(with_u), 50):
-            chunk = with_u[i:i + 50]
+            chunk = with_u[i : i + 50]
             ids = ','.join(str(x['universeId']) for x in chunk)
-            d = _rbx_get_json('https://thumbnails.roblox.com/v1/games/icons'
-                              f'?universeIds={ids}&returnPolicy=PlaceHolder'
-                              '&size=256x256&format=Png&isCircular=false')
+            d = _rbx_get_json(
+                'https://thumbnails.roblox.com/v1/games/icons'
+                f'?universeIds={ids}&returnPolicy=PlaceHolder'
+                '&size=256x256&format=Png&isCircular=false'
+            )
             by_id = {r.get('targetId'): r for r in (d.get('data') or [])}
             for x in chunk:
                 r = by_id.get(x['universeId'])
@@ -3015,9 +3432,17 @@ def api_studio_games():
                     x['icon'] = r['imageUrl']
     except Exception:
         pass
-    return jsonify({'ok': True, 'title': cfg.get('title') or None, 'games': items,
-                    'configured': bool(group_id or cfg.get('games')), 'groupError': group_err,
-                    'auto': auto, 'needLogin': need_login})
+    return jsonify(
+        {
+            'ok': True,
+            'title': cfg.get('title') or None,
+            'games': items,
+            'configured': bool(group_id or cfg.get('games')),
+            'groupError': group_err,
+            'auto': auto,
+            'needLogin': need_login,
+        }
+    )
 
 
 _DOH_CACHE = {}
@@ -3028,9 +3453,11 @@ def _doh_resolve(host):
     if host in _DOH_CACHE:
         return _DOH_CACHE[host]
     last = None
-    for url in ('https://1.1.1.1/dns-query?name=%s&type=A' % host,
-                'https://8.8.8.8/resolve?name=%s&type=A' % host,
-                'https://dns.google/resolve?name=%s&type=A' % host):
+    for url in (
+        'https://1.1.1.1/dns-query?name=%s&type=A' % host,
+        'https://8.8.8.8/resolve?name=%s&type=A' % host,
+        'https://dns.google/resolve?name=%s&type=A' % host,
+    ):
         try:
             rq = _req.Request(url, headers={'Accept': 'application/dns-json'})
             with _req.urlopen(rq, timeout=8) as resp:
@@ -3047,15 +3474,18 @@ def _doh_resolve(host):
 
 def _fetch_via_doh(pu, hdr):
     import socket as _sock, ssl as _ssl, http.client as _hc
+
     host = pu.hostname
     path = (pu.path or '/') + ('?' + pu.query if pu.query else '')
     err = None
     for ip in _doh_resolve(host):
         try:
+
             class _IPConn(_hc.HTTPSConnection):
                 def connect(self_):
                     sk = _sock.create_connection((ip, 443), 15)
                     self_.sock = self_._context.wrap_socket(sk, server_hostname=host)
+
             conn = _IPConn(host, timeout=15, context=_ssl.create_default_context())
             h = dict(hdr)
             h['Host'] = host
@@ -3071,7 +3501,7 @@ def _fetch_via_doh(pu, hdr):
 
 
 _THUMB_CACHE = {}
-_THUMB_FAIL = {}   # url -> when the last fetch failed (see api_roblox_thumb)
+_THUMB_FAIL = {}  # url -> when the last fetch failed (see api_roblox_thumb)
 _THUMB_CACHE_MAX = 400
 
 
@@ -3079,7 +3509,8 @@ _THUMB_CACHE_MAX = 400
 def api_user_thumb():
     """A user's avatar picture for rbxthumb://type=Avatar...: looked up by UserId, served through /api/roblox/thumb."""
     kind = {'avatarheadshot': 'avatar-headshot', 'avatarbust': 'avatar-bust', 'avatar': 'avatar'}.get(
-        request.args.get('type', '').lower())
+        request.args.get('type', '').lower()
+    )
     uid = request.args.get('id', '')
     if not kind or not uid.isdigit():
         return Response('bad request', status=400)
@@ -3115,10 +3546,10 @@ def api_roblox_thumb():
         if failed_at and time.time() - failed_at < 30:
             # failed a moment ago (a VPN/network that cuts TLS): don't wait for the attempts again on every request
             return Response('thumb fetch failed recently, retrying later', status=502)
-        hdr = dict(ROBLOX_HEADERS_BASE)       # without the cookie: the CDN doesn't need it
+        hdr = dict(ROBLOX_HEADERS_BASE)  # without the cookie: the CDN doesn't need it
         hdr['Referer'] = 'https://www.roblox.com/'
         hdr['Accept'] = 'image/avif,image/webp,image/png,image/*;q=0.8'
-        hdr.pop('Accept-Encoding', None)      # we return the image as is, without gzip
+        hdr.pop('Accept-Encoding', None)  # we return the image as is, without gzip
         data = None
         last = None
         # "SSL: UNEXPECTED_EOF" is usually a transient cut of the connection (VPN, mobile network): a couple of retries fix it
@@ -3153,9 +3584,11 @@ def api_roblox_thumb():
 
 
 _TB_THUMB_CACHE = {}
-_TB_THUMB_SEM = _threading.Semaphore(4)   # we don't flood the network with 24 simultaneous thumbnail requests
-_TB_PLACEHOLDER = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 150"><rect width="150" height="150" fill="#111827"/>'
-                   '<text x="75" y="95" font-size="56" text-anchor="middle">\U0001F9F0</text></svg>')
+_TB_THUMB_SEM = _threading.Semaphore(4)  # we don't flood the network with 24 simultaneous thumbnail requests
+_TB_PLACEHOLDER = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 150"><rect width="150" height="150" fill="#111827"/>'
+    '<text x="75" y="95" font-size="56" text-anchor="middle">\U0001f9f0</text></svg>'
+)
 
 
 @flask_app.route('/api/toolbox/thumb/<int:asset_id>')
@@ -3170,8 +3603,11 @@ def api_toolbox_thumb(asset_id):
             data = _TB_THUMB_CACHE.get(key)
             if data is None:
                 try:
-                    d = _rbx_get_json('https://thumbnails.roblox.com/v1/assets?assetIds=' + key +
-                                      '&returnPolicy=PlaceHolder&size=150x150&format=Png&isCircular=false')
+                    d = _rbx_get_json(
+                        'https://thumbnails.roblox.com/v1/assets?assetIds='
+                        + key
+                        + '&returnPolicy=PlaceHolder&size=150x150&format=Png&isCircular=false'
+                    )
                     row = (d.get('data') or [{}])[0] if isinstance(d, dict) else {}
                     if row.get('state') == 'Completed' and row.get('imageUrl'):
                         data = _rbx_get_bytes(row['imageUrl'])
@@ -3195,16 +3631,20 @@ def api_roblox_experience_places():
     """Places inside an Experience (many have one — then the client opens it right away)."""
     um = _re.search(r'\d+', request.args.get('universeId', ''))
     if not um:
-        return jsonify({'ok': False, 'error': _alang('universeId должен быть числом', 'universeId must be a number')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('universeId должен быть числом', 'universeId must be a number')}
+        ), 400
     root = request.args.get('rootPlaceId', '')
     try:
-        d = _rbx_get_json(f'https://develop.roblox.com/v1/universes/{um.group()}'
-                          '/places?limit=100&sortOrder=Asc')
+        d = _rbx_get_json(f'https://develop.roblox.com/v1/universes/{um.group()}/places?limit=100&sortOrder=Asc')
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 502
     rows = d.get('data', []) if isinstance(d, dict) else (d or [])
-    places = [{'id': r.get('id'), 'name': r.get('name') or str(r.get('id')),
-               'root': str(r.get('id')) == root} for r in rows if r.get('id')]
+    places = [
+        {'id': r.get('id'), 'name': r.get('name') or str(r.get('id')), 'root': str(r.get('id')) == root}
+        for r in rows
+        if r.get('id')
+    ]
     return jsonify({'ok': True, 'places': places})
 
 
@@ -3217,6 +3657,7 @@ def api_open_place():
     The result is opened the same way as /api/open/upload; publishing
     back is the ordinary /api/publish."""
     import tempfile
+
     body = request.get_json(silent=True) or {}
     m = _re.search(r'\d+', str(body.get('place_id', '')))
     if not m:
@@ -3229,18 +3670,30 @@ def api_open_place():
         data, via = _rbx_get_place_bytes(place_id, version)
     except Exception as e:
         hints = {
-            401: _alang('вход не принят или истёк — войди в аккаунт заново', 'sign-in was not accepted or has expired — sign in to your account again'),
-            403: _alang('нет доступа к месту: нужен аккаунт с правом редактирования '
-                 '(владелец, группа, Team Create) или копируемое место', 'no access to the place: an account with edit rights is required (owner, group, Team Create) or a copyable place'),
+            401: _alang(
+                'вход не принят или истёк — войди в аккаунт заново',
+                'sign-in was not accepted or has expired — sign in to your account again',
+            ),
+            403: _alang(
+                'нет доступа к месту: нужен аккаунт с правом редактирования '
+                '(владелец, группа, Team Create) или копируемое место',
+                'no access to the place: an account with edit rights is required (owner, group, Team Create) or a copyable place',
+            ),
             404: _alang('место или версия не найдены', 'place or version not found'),
         }
         st = getattr(e, 'status', None)
         msg = str(e) + ((' — ' + hints[st]) if st in hints else '')
         return jsonify({'ok': False, 'status': st, 'error': msg}), 502
     if data is None:
-        return jsonify({'ok': False,
-                        'error': _alang('Войди в аккаунт Roblox (кнопка Account) '
-                                 'или сохрани Open Cloud API-ключ', 'Sign in to your Roblox account (the Account button) or save an Open Cloud API key')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Войди в аккаунт Roblox (кнопка Account) или сохрани Open Cloud API-ключ',
+                    'Sign in to your Roblox account (the Account button) or save an Open Cloud API key',
+                ),
+            }
+        ), 400
 
     # .rbxl is binary ('<roblox!'), .rbxlx is XML ('<roblox ' / '<?xml').
     # Everything else is not a place file (for example, JSON with an error): we don't touch state.
@@ -3249,8 +3702,13 @@ def api_open_place():
     elif data[:7] == b'<roblox' or data[:5] == b'<?xml':
         suffix = '.rbxlx'
     else:
-        return jsonify({'ok': False,
-                        'error': f'The response does not look like a place file ({len(data)} bytes, 'f'starts with: {data[:40]!r})'}), 502
+        return jsonify(
+            {
+                'ok': False,
+                'error': f'The response does not look like a place file ({len(data)} bytes, '
+                f'starts with: {data[:40]!r})',
+            }
+        ), 502
     tmp_path = None
     try:
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
@@ -3258,25 +3716,40 @@ def api_open_place():
             tmp_path = tmp.name
         parsed = parse_rbxl(tmp_path)
         state['parsed'] = parsed
-        state['file_path'] = None   # as with upload: Ctrl+S will open «Save as»
+        state['file_path'] = None  # as with upload: Ctrl+S will open «Save as»
         universe_id = None
         um = _re.search(r'\d+', str(body.get('universe_id', '') or ''))
         if um:
             universe_id = int(um.group())
         else:
-            try:   # Place ID -> Universe ID (a public endpoint), needed for Publish
+            try:  # Place ID -> Universe ID (a public endpoint), needed for Publish
                 d = _rbx_get_json(f'https://apis.roblox.com/universes/v1/places/{place_id}/universe')
                 if isinstance(d, dict) and d.get('universeId'):
                     universe_id = int(d['universeId'])
             except Exception:
                 pass
-        _recents_add({'kind': 'roblox', 'placeId': place_id, 'universeId': universe_id,
-                      'name': (str(body.get('name') or '').strip()[:100] or f'Place {place_id}')})
-        return jsonify({'ok': True, 'count': len(parsed['referent_to_class']),
-                        'place_id': place_id, 'universe_id': universe_id,
-                        'bytes': len(data), 'via': via})
+        _recents_add(
+            {
+                'kind': 'roblox',
+                'placeId': place_id,
+                'universeId': universe_id,
+                'name': (str(body.get('name') or '').strip()[:100] or f'Place {place_id}'),
+            }
+        )
+        return jsonify(
+            {
+                'ok': True,
+                'count': len(parsed['referent_to_class']),
+                'place_id': place_id,
+                'universe_id': universe_id,
+                'bytes': len(data),
+                'via': via,
+            }
+        )
     except Exception as e:
-        return jsonify({'ok': False, 'error': f'Downloaded {len(data)} bytes, but could not parse it as .rbxl: {e}'}), 400
+        return jsonify(
+            {'ok': False, 'error': f'Downloaded {len(data)} bytes, but could not parse it as .rbxl: {e}'}
+        ), 400
     finally:
         if tmp_path:
             try:
@@ -4125,12 +4598,15 @@ def _load_baseplate_into_state():
     the number of objects; on any error raises an exception (api_new falls back to
     an empty scene)."""
     import tempfile
+
     tmp_path = None
     try:
         data = _baseplate_bytes()
         # parse_rbxl doesn't fail on garbage but returns an empty scene — we check ourselves
         if data[:8] != b'<roblox!':
-            raise RuntimeError(_alang('шаблон Baseplate — не бинарный .rbxl', 'the Baseplate template is not a binary .rbxl'))
+            raise RuntimeError(
+                _alang('шаблон Baseplate — не бинарный .rbxl', 'the Baseplate template is not a binary .rbxl')
+            )
         with tempfile.NamedTemporaryFile(suffix='.rbxl', delete=False) as tmp:
             tmp.write(data)
             tmp_path = tmp.name
@@ -4144,7 +4620,7 @@ def _load_baseplate_into_state():
             except Exception:
                 pass
     state['parsed'] = parsed
-    state['file_path'] = None   # Ctrl+S will open «Save as», the template isn't overwritten
+    state['file_path'] = None  # Ctrl+S will open «Save as», the template isn't overwritten
     return len(parsed['referent_to_class'])
 
 
@@ -4163,16 +4639,26 @@ def api_new():
     rebuild the binary completely even without _raw_chunks/_raw_data
     (see the "from scratch" branch in save_rbxl), so Save/Save As afterwards
     works as usual — the path just has to be chosen when saving."""
-    want_empty = ((request.get_json(silent=True) or {}).get('template') == 'empty')
+    want_empty = (request.get_json(silent=True) or {}).get('template') == 'empty'
     if not want_empty:
         try:
             return jsonify({'ok': True, 'count': _load_baseplate_into_state(), 'template': 'Baseplate'})
         except Exception:
-            traceback.print_exc()   # the template failed to load — make an empty scene, as before
+            traceback.print_exc()  # the template failed to load — make an empty scene, as before
     services = [
-        'Workspace', 'Lighting', 'ReplicatedStorage', 'ReplicatedFirst',
-        'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack',
-        'StarterPlayer', 'SoundService', 'Players', 'Teams', 'Chat',
+        'Workspace',
+        'Lighting',
+        'ReplicatedStorage',
+        'ReplicatedFirst',
+        'ServerScriptService',
+        'ServerStorage',
+        'StarterGui',
+        'StarterPack',
+        'StarterPlayer',
+        'SoundService',
+        'Players',
+        'Teams',
+        'Chat',
         'TextChatService',
     ]
     referent_to_class = {}
@@ -4201,35 +4687,107 @@ def api_new():
     return jsonify({'ok': True, 'count': len(referent_to_class)})
 
 
-_VALUE_CLASSES = ('StringValue', 'NumberValue', 'IntValue', 'BoolValue',
-                  'Vector3Value', 'CFrameValue', 'Color3Value', 'ObjectValue')
+_VALUE_CLASSES = (
+    'StringValue',
+    'NumberValue',
+    'IntValue',
+    'BoolValue',
+    'Vector3Value',
+    'CFrameValue',
+    'Color3Value',
+    'ObjectValue',
+)
 
 
-_REF_PROP_CLASSES = ('RigidConstraint', 'WeldConstraint', 'Weld', 'ManualWeld', 'Motor6D', 'Motor', 'BallSocketConstraint',
-                    'NoCollisionConstraint', 'AnimationConstraint', 'HingeConstraint', 'SpringConstraint')
+_REF_PROP_CLASSES = (
+    'RigidConstraint',
+    'WeldConstraint',
+    'Weld',
+    'ManualWeld',
+    'Motor6D',
+    'Motor',
+    'BallSocketConstraint',
+    'NoCollisionConstraint',
+    'AnimationConstraint',
+    'HingeConstraint',
+    'SpringConstraint',
+)
 
 
 # Classes whose properties from the file used NOT to reach Lua (a script read nil + an emulator warning):
 # the new Audio API (AudioPlayer/Wire/...), Lighting post effects, Atmosphere/Clouds, Beam, Smoke/Sparkles,
 # constraints, Highlight. We take ALL properties from the file except service ones.
-_FILE_PROP_CLASSES = frozenset((
-    'Humanoid',   # NPC: MaxHealth/WalkSpeed/HipHeight from the file (Health defaults to MaxHealth, see luaGetGenericProp)
-    'Highlight', 'Decal',   # Decal: Texture/Transparency/Face/ZIndex are read and changed from Lua (TV screens, posters)
-    'AudioPlayer', 'AudioFader', 'AudioCompressor', 'AudioEqualizer', 'AudioEmitter', 'AudioListener',
-    'AudioDeviceOutput', 'AudioReverb', 'AudioEcho', 'AudioDistortion', 'AudioFlanger', 'AudioChorus',
-    'AudioPitchShifter', 'AudioLimiter', 'AudioTextToSpeech', 'AudioFilter', 'Wire', 'HapticEffect',
-    'BloomEffect', 'DepthOfFieldEffect', 'SunRaysEffect', 'ColorCorrectionEffect', 'BlurEffect',
-    'Atmosphere', 'Clouds', 'Beam', 'Smoke', 'Sparkles', 'Highlight',
-    'PrismaticConstraint', 'HingeConstraint', 'ReverbSoundEffect', 'EqualizerSoundEffect',
-    'CompressorSoundEffect', 'DistortionSoundEffect', 'EchoSoundEffect', 'ChorusSoundEffect',
-    'FlangeSoundEffect', 'TremoloSoundEffect',
-))
+_FILE_PROP_CLASSES = frozenset(
+    (
+        'Humanoid',  # NPC: MaxHealth/WalkSpeed/HipHeight from the file (Health defaults to MaxHealth, see luaGetGenericProp)
+        'Highlight',
+        'Decal',  # Decal: Texture/Transparency/Face/ZIndex are read and changed from Lua (TV screens, posters)
+        'AudioPlayer',
+        'AudioFader',
+        'AudioCompressor',
+        'AudioEqualizer',
+        'AudioEmitter',
+        'AudioListener',
+        'AudioDeviceOutput',
+        'AudioReverb',
+        'AudioEcho',
+        'AudioDistortion',
+        'AudioFlanger',
+        'AudioChorus',
+        'AudioPitchShifter',
+        'AudioLimiter',
+        'AudioTextToSpeech',
+        'AudioFilter',
+        'Wire',
+        'HapticEffect',
+        'BloomEffect',
+        'DepthOfFieldEffect',
+        'SunRaysEffect',
+        'ColorCorrectionEffect',
+        'BlurEffect',
+        'Atmosphere',
+        'Clouds',
+        'Beam',
+        'Smoke',
+        'Sparkles',
+        'Highlight',
+        'PrismaticConstraint',
+        'HingeConstraint',
+        'ReverbSoundEffect',
+        'EqualizerSoundEffect',
+        'CompressorSoundEffect',
+        'DistortionSoundEffect',
+        'EchoSoundEffect',
+        'ChorusSoundEffect',
+        'FlangeSoundEffect',
+        'TremoloSoundEffect',
+    )
+)
 # Terrain in the file carries hundreds of Part properties — we take only the water ones.
-_TERRAIN_PROPS = ('WaterColor', 'WaterReflectance', 'WaterTransparency', 'WaterWaveSize', 'WaterWaveSpeed', 'Decoration')
-_FILE_PROP_SKIP = frozenset((
-    'AttributesSerialize', 'Capabilities', 'DefinesCapabilities', 'HistoryId', 'SerializedOverrides',
-    'SourceAssetId', 'Tags', 'UniqueId', 'Name', 'Transparency', 'Color3', 'Color3uint8',
-))
+_TERRAIN_PROPS = (
+    'WaterColor',
+    'WaterReflectance',
+    'WaterTransparency',
+    'WaterWaveSize',
+    'WaterWaveSpeed',
+    'Decoration',
+)
+_FILE_PROP_SKIP = frozenset(
+    (
+        'AttributesSerialize',
+        'Capabilities',
+        'DefinesCapabilities',
+        'HistoryId',
+        'SerializedOverrides',
+        'SourceAssetId',
+        'Tags',
+        'UniqueId',
+        'Name',
+        'Transparency',
+        'Color3',
+        'Color3uint8',
+    )
+)
 # The name in the binary file -> the name in the Lua API (where they differ)
 _FILE_PROP_RENAME = {('AudioPlayer', 'Asset'): 'AssetId'}
 
@@ -4250,8 +4808,17 @@ def _file_props_for_client(cls, q, r2c):
             g[name] = v
         elif isinstance(v, int):
             # a reference to another object of the file (Wire.SourceInstance, Beam.Attachment0, ...) or an ordinary number/enum
-            if k in ('SourceInstance', 'TargetInstance', 'Attachment0', 'Attachment1', 'PositionInstance',
-                     'Adornee', 'Player', 'Part0', 'Part1'):
+            if k in (
+                'SourceInstance',
+                'TargetInstance',
+                'Attachment0',
+                'Attachment1',
+                'PositionInstance',
+                'Adornee',
+                'Player',
+                'Part0',
+                'Part1',
+            ):
                 t[name] = ['ref', v if v in r2c else -1]
             else:
                 g[name] = v
@@ -4274,18 +4841,31 @@ def _file_props_for_client(cls, q, r2c):
 def _attachment_cf(q):
     """Attachment.CFrame from file properties -> [x, y, z, R00..R22] (row-major, like CFrame:GetComponents())."""
     import math as _m
+
     cf = q.get('CFrame') if isinstance(q.get('CFrame'), dict) else {}
-    pos = cf.get('position') if isinstance(cf.get('position'), dict) else (q.get('Position') if isinstance(q.get('Position'), dict) else {})
+    pos = (
+        cf.get('position')
+        if isinstance(cf.get('position'), dict)
+        else (q.get('Position') if isinstance(q.get('Position'), dict) else {})
+    )
     x, y, z = (float(pos.get(k, 0.0)) for k in ('x', 'y', 'z'))
     m = cf.get('matrix')
     if isinstance(m, (list, tuple)) and len(m) == 9:
         rot = [float(v) for v in m]
     elif isinstance(cf.get('angles_deg'), (list, tuple)) and len(cf['angles_deg']) == 3:
-        rx, ry, rz = (_m.radians(float(v)) for v in cf['angles_deg'])   # Orientation: the order Y, X, Z
+        rx, ry, rz = (_m.radians(float(v)) for v in cf['angles_deg'])  # Orientation: the order Y, X, Z
         cx, sx, cy, sy, cz, sz = _m.cos(rx), _m.sin(rx), _m.cos(ry), _m.sin(ry), _m.cos(rz), _m.sin(rz)
-        rot = [cy * cz + sy * sx * sz, -cy * sz + sy * sx * cz, sy * cx,
-               cx * sz, cx * cz, -sx,
-               -sy * cz + cy * sx * sz, sy * sz + cy * sx * cz, cy * cx]
+        rot = [
+            cy * cz + sy * sx * sz,
+            -cy * sz + sy * sx * cz,
+            sy * cx,
+            cx * sz,
+            cx * cz,
+            -sx,
+            -sy * cz + cy * sx * sz,
+            sy * sz + cy * sx * cz,
+            cy * cx,
+        ]
     else:
         rot = [1, 0, 0, 0, 1, 0, 0, 0, 1]
     return [x, y, z] + rot
@@ -4324,25 +4904,35 @@ def _decode_attributes(data):
     bool: 1; int32: 4; float: 4; double: 8; UDim 8; UDim2 16; BrickColor 4; Color3/Vector3 12; Vector2 8).
     Verified on real map data (30 instances, types 0x02/0x03/0x06/0x0F/0x10, the decoder reaches the end)."""
     import struct
+
     out = {}
     try:
         n = struct.unpack_from('<I', data, 0)[0]
         o = 4
         for _ in range(n):
-            ln = struct.unpack_from('<I', data, o)[0]; o += 4
-            name = data[o:o + ln].decode('utf-8', 'replace'); o += ln
-            t = data[o]; o += 1
+            ln = struct.unpack_from('<I', data, o)[0]
+            o += 4
+            name = data[o : o + ln].decode('utf-8', 'replace')
+            o += ln
+            t = data[o]
+            o += 1
             if t == 0x02:
-                l2 = struct.unpack_from('<I', data, o)[0]; o += 4
-                out[name] = data[o:o + l2].decode('utf-8', 'replace'); o += l2
+                l2 = struct.unpack_from('<I', data, o)[0]
+                o += 4
+                out[name] = data[o : o + l2].decode('utf-8', 'replace')
+                o += l2
             elif t == 0x03:
-                out[name] = bool(data[o]); o += 1
+                out[name] = bool(data[o])
+                o += 1
             elif t == 0x04:
-                out[name] = struct.unpack_from('<i', data, o)[0]; o += 4
+                out[name] = struct.unpack_from('<i', data, o)[0]
+                o += 4
             elif t == 0x05:
-                out[name] = struct.unpack_from('<f', data, o)[0]; o += 4
+                out[name] = struct.unpack_from('<f', data, o)[0]
+                o += 4
             elif t == 0x06:
-                out[name] = struct.unpack_from('<d', data, o)[0]; o += 8
+                out[name] = struct.unpack_from('<d', data, o)[0]
+                o += 8
             elif t == 0x09 or t == 0x10:
                 o += 8
             elif t == 0x0A:
@@ -4352,7 +4942,7 @@ def _decode_attributes(data):
             elif t == 0x0F or t == 0x11:
                 o += 12
             else:
-                break    # an unknown type — the size is unknown, we can't read further
+                break  # an unknown type — the size is unknown, we can't read further
     except Exception:
         pass
     return out
@@ -4550,22 +5140,26 @@ def api_scripts():
             disabled = disabled.lower() in ('true', '1')
         if cls != 'ModuleScript' and (not enabled or disabled):
             continue
-        out.append({
-            'ref': ref, 'cls': cls,
-            'name': props.get('Name', cls),
-            'source': props.get('Source', '') or '',
-            'parent': pm.get(ref, -1),
-            'runnable': cls in ('Script', 'LocalScript'),
-            # 'server' for Script, 'client' for LocalScript — see
-            # SCRIPT_SIDE above. The frontend uses this only for
-            # display (a badge in Output/Properties), not for real
-            # network isolation.
-            'side': ('client' if (cls == 'Script' and props.get('RunContext') == 2)
-                     else SCRIPT_SIDE.get(cls, 'server')),
-            # Script.RunContext: 0 = Legacy (server), 1 = Server, 2 = Client — a Script with Client
-            # runs on the client (Players.LocalPlayer exists there), not on the server
-            'runContext': props.get('RunContext'),
-        })
+        out.append(
+            {
+                'ref': ref,
+                'cls': cls,
+                'name': props.get('Name', cls),
+                'source': props.get('Source', '') or '',
+                'parent': pm.get(ref, -1),
+                'runnable': cls in ('Script', 'LocalScript'),
+                # 'server' for Script, 'client' for LocalScript — see
+                # SCRIPT_SIDE above. The frontend uses this only for
+                # display (a badge in Output/Properties), not for real
+                # network isolation.
+                'side': (
+                    'client' if (cls == 'Script' and props.get('RunContext') == 2) else SCRIPT_SIDE.get(cls, 'server')
+                ),
+                # Script.RunContext: 0 = Legacy (server), 1 = Server, 2 = Client — a Script with Client
+                # runs on the client (Players.LocalPlayer exists there), not on the server
+                'runContext': props.get('RunContext'),
+            }
+        )
     return jsonify({'ok': True, 'scripts': out})
 
 
@@ -4594,7 +5188,8 @@ def api_gui_tree():
         if isinstance(enabled, str):
             enabled = enabled.lower() in ('true', '1')
         item = {
-            'ref': ref, 'cls': cls,
+            'ref': ref,
+            'cls': cls,
             'parent': pm.get(ref, -1),
             'enabled': enabled,
         }
@@ -4644,13 +5239,7 @@ def api_tree():
             if child_node:
                 kids.append(child_node)
 
-        return {
-            'ref': ref,
-            'cls': cls,
-            'name': name,
-            'icon': icon_src(cls),
-            'children': kids
-        }
+        return {'ref': ref, 'cls': cls, 'name': name, 'icon': icon_src(cls), 'children': kids}
 
     # Root elements (parent = -1 or missing from parent_map)
     roots = []
@@ -4749,8 +5338,7 @@ def api_scene():
                     pass
 
     objs, total = make_scene_objects(cx, cy, cz, r, limit, chunk=chunk, points=points or None)
-    return jsonify({'ok': True, 'objects': objs, 'total': total,
-                    'rev': id(state.get('parsed'))})
+    return jsonify({'ok': True, 'objects': objs, 'total': total, 'rev': id(state.get('parsed'))})
 
 
 @flask_app.route('/api/proximity_prompts')
@@ -4777,19 +5365,21 @@ def api_proximity_prompts():
         requires_los = props.get('RequiresLineOfSight', True)
         if isinstance(requires_los, str):
             requires_los = requires_los.lower() in ('true', '1')
-        out.append({
-            'ref': ref,
-            'parentRef': parent_ref,
-            'actionText': props.get('ActionText', 'Interact'),
-            'objectText': props.get('ObjectText', ''),
-            'keyCode': props.get('KeyboardKeyCode', 'E'),
-            'holdDuration': safe_float(props.get('HoldDuration', 0.0), 0.0),
-            'maxDistance': safe_float(props.get('MaxActivationDistance', 10.0), 10.0),
-            'requiresLineOfSight': bool(requires_los),
-            'enabled': bool(enabled),
-            'style': props.get('Style', 0),
-            'gamepadKeyCode': props.get('GamepadKeyCode', 1000),
-        })
+        out.append(
+            {
+                'ref': ref,
+                'parentRef': parent_ref,
+                'actionText': props.get('ActionText', 'Interact'),
+                'objectText': props.get('ObjectText', ''),
+                'keyCode': props.get('KeyboardKeyCode', 'E'),
+                'holdDuration': safe_float(props.get('HoldDuration', 0.0), 0.0),
+                'maxDistance': safe_float(props.get('MaxActivationDistance', 10.0), 10.0),
+                'requiresLineOfSight': bool(requires_los),
+                'enabled': bool(enabled),
+                'style': props.get('Style', 0),
+                'gamepadKeyCode': props.get('GamepadKeyCode', 1000),
+            }
+        )
     return jsonify({'ok': True, 'prompts': out})
 
 
@@ -4857,8 +5447,7 @@ def api_get_instance(ref):
     if not parsed:
         return jsonify({'ok': False}), 400
     cls = parsed['referent_to_class'].get(ref, '?')
-    props = {k: serialize_prop(v)
-             for k, v in parsed['props'].get(ref, {}).items()}
+    props = {k: serialize_prop(v) for k, v in parsed['props'].get(ref, {}).items()}
     # Listening to a sound right from Explorer (buildSoundPreviewRow) used to
     # play it "as is", without PlaybackSpeed/PitchShiftSoundEffect —
     # it sounded different from the real game. Octave lies not in the Sound itself but
@@ -4874,12 +5463,17 @@ def api_get_instance(ref):
                 if cp.get('Enabled', True):
                     pitch_octave = safe_float(cp.get('Octave', 0.0), 0.0)
                 break
-    return jsonify({
-        'ok': True, 'ref': ref, 'cls': cls,
-        'icon': icon_src(cls), 'props': props,
-        'parent': parsed['parent_map'].get(ref, -1),
-        'pitchOctave': pitch_octave,
-    })
+    return jsonify(
+        {
+            'ok': True,
+            'ref': ref,
+            'cls': cls,
+            'icon': icon_src(cls),
+            'props': props,
+            'parent': parsed['parent_map'].get(ref, -1),
+            'pitchOctave': pitch_octave,
+        }
+    )
 
 
 def _rbx_post_json(url, data):
@@ -4927,15 +5521,19 @@ def api_roblox_userid():
         return jsonify({'ok': False, 'error': 'Missing username'}), 400
 
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': 'not_logged_in',
-                        'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.')}), 401
+        return jsonify(
+            {
+                'ok': False,
+                'error': 'not_logged_in',
+                'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.'),
+            }
+        ), 401
 
     try:
         # We use the official Roblox endpoint
         resp = _rbx_post_json(
             'https://users.roblox.com/v1/usernames/users',
-            json.dumps({'usernames': [username], 'excludeBannedUsers': False}).encode(
-                'utf-8')
+            json.dumps({'usernames': [username], 'excludeBannedUsers': False}).encode('utf-8'),
         )
         # _rbx_get_json does a GET by default. We need a POST.
         # We'll have to change _rbx_get_json a little or write a separate function.
@@ -4947,12 +5545,14 @@ def api_roblox_userid():
     # Response handling
     if isinstance(resp, dict) and resp.get('data') and len(resp['data']) > 0:
         user_data = resp['data'][0]
-        return jsonify({
-            'ok': True,
-            'id': user_data['id'],
-            'displayName': user_data.get('displayName', ''),
-            'name': user_data.get('name', '')
-        })
+        return jsonify(
+            {
+                'ok': True,
+                'id': user_data['id'],
+                'displayName': user_data.get('displayName', ''),
+                'name': user_data.get('name', ''),
+            }
+        )
     else:
         return jsonify({'ok': False, 'error': _alang('Пользователь не найден', 'User not found')}), 404
 
@@ -4962,15 +5562,20 @@ def build_rot_matrix_from_deg(rx_deg, ry_deg, rz_deg):
     degrees — with the same convention as get_rot_matrix() and the decomposition in
     rbxl_parser.py (R = Rx(rx) * Ry(ry) * Rz(rz)), so that Rotation and CFrame
     stay consistent in both directions."""
-    rx, ry, rz = math.radians(rx_deg), math.radians(
-        ry_deg), math.radians(rz_deg)
+    rx, ry, rz = math.radians(rx_deg), math.radians(ry_deg), math.radians(rz_deg)
     cx, sx = math.cos(rx), math.sin(rx)
     cy, sy = math.cos(ry), math.sin(ry)
     cz, sz = math.cos(rz), math.sin(rz)
     return [
-        cy*cz, -cy*sz, sy,
-        sx*sy*cz+cx*sz, -sx*sy*sz+cx*cz, -sx*cy,
-        -cx*sy*cz+sx*sz, cx*sy*sz+sx*cz, cx*cy
+        cy * cz,
+        -cy * sz,
+        sy,
+        sx * sy * cz + cx * sz,
+        -sx * sy * sz + cx * cz,
+        -sx * cy,
+        -cx * sy * cz + sx * sz,
+        cx * sy * sz + sx * cz,
+        cx * cy,
     ]
 
 
@@ -5010,7 +5615,11 @@ def _cf_make(pos, rot):
 
 def _part_pose(props):
     p = props.get('Position')
-    fb = (safe_float(p.get('x', 0)), safe_float(p.get('y', 0)), safe_float(p.get('z', 0))) if isinstance(p, dict) else None
+    fb = (
+        (safe_float(p.get('x', 0)), safe_float(p.get('y', 0)), safe_float(p.get('z', 0)))
+        if isinstance(p, dict)
+        else None
+    )
     return _cf_read(props.get('CFrame'), fb)
 
 
@@ -5124,8 +5733,14 @@ def api_transform_info():
         if r2c[ref] in PART_CLASSES:
             pos, rot = _part_pose(props)
             ppos, prot = _part_pivot(props)
-            item.update({'pivot': {'p': ppos, 'r': prot}, 'cf': {'p': pos, 'r': rot},
-                         'size': _part_size(props), 'hasPivotOffset': isinstance(props.get('PivotOffset'), dict)})
+            item.update(
+                {
+                    'pivot': {'p': ppos, 'r': prot},
+                    'cf': {'p': pos, 'r': rot},
+                    'size': _part_size(props),
+                    'hasPivotOffset': isinstance(props.get('PivotOffset'), dict),
+                }
+            )
         else:
             wp = props.get('WorldPivotData')
             pp = props.get('PrimaryPart')
@@ -5156,11 +5771,13 @@ def api_transform():
     if not isinstance(ops, list) or not ops:
         return jsonify({'ok': False, 'error': 'ops'}), 400
     r2c = parsed['referent_to_class']
-    changed = {}     # ref -> the «before» snapshot
+    changed = {}  # ref -> the «before» snapshot
 
     def touch(ref):
         if ref not in changed:
-            changed[ref] = _collab_snapshot_props(parsed, ref, _TRANSFORM_PROP_NAMES) if _collab['on'] or _cg['on'] else None
+            changed[ref] = (
+                _collab_snapshot_props(parsed, ref, _TRANSFORM_PROP_NAMES) if _collab['on'] or _cg['on'] else None
+            )
         return parsed['props'].setdefault(ref, {})
 
     with _collab_cond:
@@ -5224,11 +5841,15 @@ def api_transform():
             return jsonify({'ok': True, 'changed': []})
         parsed['_modified'] = True
         bump_scene_version()
-        if (_collab['on'] or _cg['on']):
+        if _collab['on'] or _cg['on']:
             try:
                 refs = list(changed)
                 undo = [('props', r, changed[r]) for r in refs if changed[r] is not None]
-                redo = [('props', r, _collab_snapshot_props(parsed, r, _TRANSFORM_PROP_NAMES)) for r in refs if changed[r] is not None]
+                redo = [
+                    ('props', r, _collab_snapshot_props(parsed, r, _TRANSFORM_PROP_NAMES))
+                    for r in refs
+                    if changed[r] is not None
+                ]
                 cls, nm = _collab_obj(parsed, refs[0])
                 _collab_push('set', refs[0], nm, cls, prop='Transform', n=len(refs), undo=undo, redo=redo)
             except Exception:
@@ -5292,14 +5913,23 @@ def api_set_prop(ref):
         # CFrame in make_scene_objects has priority over Position/Rotation — we synchronize,
         # and write in canonical form (see _part_set_pose), otherwise the position was lost on save.
         if prop == 'Size' and isinstance(val, dict):
-            _part_set_size(props, [safe_float(val.get('x', 1), 1), safe_float(val.get('y', 1), 1), safe_float(val.get('z', 1), 1)])
+            _part_set_size(
+                props, [safe_float(val.get('x', 1), 1), safe_float(val.get('y', 1), 1), safe_float(val.get('z', 1), 1)]
+            )
         if prop == 'Position' and isinstance(val, dict):
             _pos, _rot = _part_pose(props)
-            _part_set_pose(props, [safe_float(val.get('x', 0)), safe_float(val.get('y', 0)), safe_float(val.get('z', 0))], _rot)
+            _part_set_pose(
+                props, [safe_float(val.get('x', 0)), safe_float(val.get('y', 0)), safe_float(val.get('z', 0))], _rot
+            )
         elif prop == 'Rotation' and isinstance(val, dict):
             _pos, _rot = _part_pose(props)
-            _part_set_pose(props, _pos, build_rot_matrix_from_deg(
-                safe_float(val.get('x', 0)), safe_float(val.get('y', 0)), safe_float(val.get('z', 0))))
+            _part_set_pose(
+                props,
+                _pos,
+                build_rot_matrix_from_deg(
+                    safe_float(val.get('x', 0)), safe_float(val.get('y', 0)), safe_float(val.get('z', 0))
+                ),
+            )
     return jsonify({'ok': True})
 
 
@@ -5313,11 +5943,34 @@ def _m3_vec(m, v):
 
 
 _PARTICLE_PROPS = (
-    'Enabled', 'Rate', 'Lifetime', 'Speed', 'SpreadAngle', 'Rotation', 'RotSpeed',
-    'Size', 'Transparency', 'Color', 'Squash', 'Acceleration', 'Drag', 'Texture',
-    'LightEmission', 'LightInfluence', 'Brightness', 'EmissionDirection', 'LockedToPart',
-    'TimeScale', 'ZOffset', 'Shape', 'ShapeStyle', 'ShapeInOut', 'ShapePartial',
-    'Orientation', 'VelocityInheritance', 'WindAffectsDrag',
+    'Enabled',
+    'Rate',
+    'Lifetime',
+    'Speed',
+    'SpreadAngle',
+    'Rotation',
+    'RotSpeed',
+    'Size',
+    'Transparency',
+    'Color',
+    'Squash',
+    'Acceleration',
+    'Drag',
+    'Texture',
+    'LightEmission',
+    'LightInfluence',
+    'Brightness',
+    'EmissionDirection',
+    'LockedToPart',
+    'TimeScale',
+    'ZOffset',
+    'Shape',
+    'ShapeStyle',
+    'ShapeInOut',
+    'ShapePartial',
+    'Orientation',
+    'VelocityInheritance',
+    'WindAffectsDrag',
 )
 
 
@@ -5349,7 +6002,7 @@ def api_particles():
         if cls != 'ParticleEmitter':
             continue
         if not _ref_in_world(ref, pmap, r2c):
-            continue    # emitters of ServerStorage templates used to «burn» in the air at the template's place
+            continue  # emitters of ServerStorage templates used to «burn» in the air at the template's place
         parent = pmap.get(ref, -1)
         pcls = r2c.get(parent)
         if pcls == 'Attachment':
@@ -5371,16 +6024,24 @@ def api_particles():
         wpos = [a + b for a, b in zip(_m3_vec(prot, [ax, ay, az]), [px, py, pz])]
         wrot = _m3_mul(prot, arot)
         sz = pp.get('Size', {})
-        size = [safe_float(sz.get('x', 1), 1), safe_float(sz.get('y', 1), 1), safe_float(sz.get('z', 1), 1)] \
-            if isinstance(sz, dict) else [1, 1, 1]
+        size = (
+            [safe_float(sz.get('x', 1), 1), safe_float(sz.get('y', 1), 1), safe_float(sz.get('z', 1), 1)]
+            if isinstance(sz, dict)
+            else [1, 1, 1]
+        )
         props = allp.get(ref, {})
-        out.append({
-            'ref': ref, 'name': props.get('Name', 'ParticleEmitter'), 'part': part,
-            'onPart': on_part, 'partSize': size,
-            'att': {'p': [ax, ay, az], 'r': arot},
-            'world': {'p': wpos, 'r': wrot},
-            'p': {k: props[k] for k in _PARTICLE_PROPS if k in props},
-        })
+        out.append(
+            {
+                'ref': ref,
+                'name': props.get('Name', 'ParticleEmitter'),
+                'part': part,
+                'onPart': on_part,
+                'partSize': size,
+                'att': {'p': [ax, ay, az], 'r': arot},
+                'world': {'p': wpos, 'r': wrot},
+                'p': {k: props[k] for k in _PARTICLE_PROPS if k in props},
+            }
+        )
     return jsonify({'ok': True, 'emitters': out})
 
 
@@ -5406,11 +6067,9 @@ def api_add():
         px, py, pz = data.get('px', 0), data.get('py', 5), data.get('pz', 0)
         dsx, dsy, dsz = _ADD_SIZE_DEFAULTS.get(cls, (4, 1, 2))
         sx, sy, sz = data.get('sx', dsx), data.get('sy', dsy), data.get('sz', dsz)
-        props['Position'] = {'x': safe_float(
-            px), 'y': safe_float(py), 'z': safe_float(pz)}
+        props['Position'] = {'x': safe_float(px), 'y': safe_float(py), 'z': safe_float(pz)}
         props['Rotation'] = {'x': 0.0, 'y': 0.0, 'z': 0.0}
-        props['Size'] = {'x': safe_float(sx, 4), 'y': safe_float(
-            sy, 1), 'z': safe_float(sz, 2)}
+        props['Size'] = {'x': safe_float(sx, 4), 'y': safe_float(sy, 1), 'z': safe_float(sz, 2)}
         # The CFrame format in props is 9 rotation numbers (by rows) + a separate position. Previously 12 numbers were written here with the position
         # inside matrix: the position got into the rotation elements, and the new part's physics body received a garbage (non-identity) rotation.
         props['CFrame'] = {
@@ -5460,15 +6119,19 @@ def api_reparent():
     moved, skipped = [], []
     for ref in refs:
         if ref not in r2c or ref == parent:
-            skipped.append(ref); continue
+            skipped.append(ref)
+            continue
         # you can't put an object into itself or into its descendant
         if ref in parent_chain:
-            skipped.append(ref); continue
+            skipped.append(ref)
+            continue
         # we don't move services (roots without a parent) and Terrain/Camera
         if pm.get(ref, -1) in (-1, None) or pm.get(ref) not in r2c or r2c[ref] in ('Terrain', 'Camera'):
-            skipped.append(ref); continue
+            skipped.append(ref)
+            continue
         if pm.get(ref) == parent:
-            skipped.append(ref); continue
+            skipped.append(ref)
+            continue
         pm[ref] = parent
         moved.append(ref)
     if moved:
@@ -5510,14 +6173,18 @@ def api_save():
         else:
             out = {}
             for ref, props in parsed['props'].items():
-                out[str(ref)] = {k: serialize_prop(v)
-                                 for k, v in props.items()}
+                out[str(ref)] = {k: serialize_prop(v) for k, v in props.items()}
             with open(p, 'w', encoding='utf-8') as f:
-                json.dump({
-                    'referent_to_class': {str(k): v for k, v in parsed['referent_to_class'].items()},
-                    'parent_map':        {str(k): v for k, v in parsed['parent_map'].items()},
-                    'props':             out,
-                }, f, indent=2, ensure_ascii=False)
+                json.dump(
+                    {
+                        'referent_to_class': {str(k): v for k, v in parsed['referent_to_class'].items()},
+                        'parent_map': {str(k): v for k, v in parsed['parent_map'].items()},
+                        'props': out,
+                    },
+                    f,
+                    indent=2,
+                    ensure_ascii=False,
+                )
             state['file_path'] = str(p)
             return jsonify({'ok': True, 'path': str(p)})
     except Exception as e:
@@ -5533,22 +6200,32 @@ def _publish_hint(status, text=''):
     except (TypeError, ValueError):
         return ''
     if st == 401:
-        return _alang('Ключ не принят: неверный, отозван или просрочен. Создайте новый в Creator Dashboard → Open Cloud → API Keys.',
-                      'The key was not accepted: invalid, revoked or expired. Create a new one in Creator Dashboard → Open Cloud → API Keys.')
+        return _alang(
+            'Ключ не принят: неверный, отозван или просрочен. Создайте новый в Creator Dashboard → Open Cloud → API Keys.',
+            'The key was not accepted: invalid, revoked or expired. Create a new one in Creator Dashboard → Open Cloud → API Keys.',
+        )
     if st == 403:
-        return _alang('Нет прав: у ключа должна быть система universe-places с операцией Write именно для этой игры; '
-                      'ключ должен принадлежать владельцу игры (для группы — создан в группе); проверьте список разрешённых IP у ключа.',
-                      'No permission: the key needs the universe-places system with Write for exactly this experience; '
-                      'the key must belong to the experience owner (for a group — created in the group); check the key\'s allowed IP list.')
+        return _alang(
+            'Нет прав: у ключа должна быть система universe-places с операцией Write именно для этой игры; '
+            'ключ должен принадлежать владельцу игры (для группы — создан в группе); проверьте список разрешённых IP у ключа.',
+            'No permission: the key needs the universe-places system with Write for exactly this experience; '
+            'the key must belong to the experience owner (for a group — created in the group); check the key\'s allowed IP list.',
+        )
     if st == 404:
-        return _alang('Не найдено: проверьте пару Universe ID и Place ID (это разные числа, плейс должен быть в этой игре).',
-                      'Not found: check the Universe ID / Place ID pair (they are different numbers and the place must belong to that experience).')
+        return _alang(
+            'Не найдено: проверьте пару Universe ID и Place ID (это разные числа, плейс должен быть в этой игре).',
+            'Not found: check the Universe ID / Place ID pair (they are different numbers and the place must belong to that experience).',
+        )
     if st == 400:
-        return _alang('Roblox отклонил файл или запрос — подробности в тексте ответа ниже.',
-                      'Roblox rejected the file or the request — see the response text.')
+        return _alang(
+            'Roblox отклонил файл или запрос — подробности в тексте ответа ниже.',
+            'Roblox rejected the file or the request — see the response text.',
+        )
     if st == 429:
-        return _alang('Слишком много запросов: лимит публикации 10 в минуту на ключ. Подождите минуту.',
-                      'Too many requests: the publish limit is 10 per minute per key. Wait a minute.')
+        return _alang(
+            'Слишком много запросов: лимит публикации 10 в минуту на ключ. Подождите минуту.',
+            'Too many requests: the publish limit is 10 per minute per key. Wait a minute.',
+        )
     if st >= 500:
         return _alang('Ошибка на стороне Roblox — повторите позже.', 'Roblox-side error — try again later.')
     return ''
@@ -5590,17 +6267,19 @@ def _cookie_publish_place(place_id, universe_id, rbxl, published=True):
     }
     if universe_id and universe_id.isdigit():
         headers['Roblox-Universe-Id'] = str(universe_id)
-    req_json = json.dumps({'assetType': 'Place', 'assetId': int(place_id),
-                           'published': bool(published), 'creationContext': {}}, separators=(',', ':'))
+    req_json = json.dumps(
+        {'assetType': 'Place', 'assetId': int(place_id), 'published': bool(published), 'creationContext': {}},
+        separators=(',', ':'),
+    )
     bd = _COOKIE_PUBLISH_BOUNDARY.encode('ascii')
-    body = (b'--' + bd + b'\r\n'
-            b'Content-Disposition: form-data; name="request"\r\n\r\n' +
-            req_json.encode('utf-8') + b'\r\n'
-            b'--' + bd + b'\r\n'
-            b'Content-Disposition: form-data; name="fileContent"; filename="contentToUpload"\r\n'
-            b'Content-Type: application/octet-stream\r\n\r\n' +
-            rbxl + b'\r\n'
-            b'--' + bd + b'--\r\n')
+    body = (
+        b'--' + bd + b'\r\n'
+        b'Content-Disposition: form-data; name="request"\r\n\r\n' + req_json.encode('utf-8') + b'\r\n'
+        b'--' + bd + b'\r\n'
+        b'Content-Disposition: form-data; name="fileContent"; filename="contentToUpload"\r\n'
+        b'Content-Type: application/octet-stream\r\n\r\n' + rbxl + b'\r\n'
+        b'--' + bd + b'--\r\n'
+    )
 
     def as_text(d):
         return d if isinstance(d, str) else json.dumps(d, ensure_ascii=False)
@@ -5640,8 +6319,9 @@ def _cookie_publish_place(place_id, universe_id, rbxl, published=True):
             if published and asset.get('isPublished') is False:
                 return False, 502, as_text(asset)
             if not published and asset.get('isPublished') is True:
-                same_published_rev = (pre_published and bool(pre_revision) and
-                                      str(asset.get('revisionId') or '') == pre_revision)
+                same_published_rev = (
+                    pre_published and bool(pre_revision) and str(asset.get('revisionId') or '') == pre_revision
+                )
                 if not same_published_rev:
                     return False, 502, as_text(asset)
             return True, 200, as_text(asset)
@@ -5675,10 +6355,21 @@ def api_publish():
     if not place_id.isdigit():
         return jsonify({'ok': False, 'error': _alang('Place ID должен быть числом', 'Place ID must be a number')}), 400
     if api_key and not universe_id.isdigit() and not has_cookie:
-        return jsonify({'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}
+        ), 400
     if not api_key and not has_cookie:
-        return jsonify({'ok': False, 'error': _alang('Нет API-ключа и входа в аккаунт: введите ключ в окне или настройте их в «Аккаунт»', 'No API key and no account sign-in: enter a key in the window or set them up in «Account»')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Нет API-ключа и входа в аккаунт: введите ключ в окне или настройте их в «Аккаунт»',
+                    'No API key and no account sign-in: enter a key in the window or set them up in «Account»',
+                ),
+            }
+        ), 400
     import tempfile
+
     fd, tmp_path = tempfile.mkstemp(suffix='.rbxl')
     os.close(fd)
     try:
@@ -5697,14 +6388,20 @@ def api_publish():
             with open(tmp_path, 'rb') as f:
                 raw = f.read()
             cookie_uid = universe_id if universe_id.isdigit() else _resolve_place_universe(place_id)
-            ok2, st2, text2 = _cookie_publish_place(place_id, cookie_uid, raw,
-                                                    published=(version_type == 'Published'))
+            ok2, st2, text2 = _cookie_publish_place(place_id, cookie_uid, raw, published=(version_type == 'Published'))
             if not ok2:
                 parts = ([key_note] if key_note else []) + [f'cookie: HTTP {st2}']
                 text2 = '; '.join(parts) + ': ' + text2[:500]
                 print(f'[publish] cookie upload failed: HTTP {st2}: {text2[:300]}')
-            return jsonify({'ok': ok2, 'status': st2, 'text': text2, 'via': 'cookie',
-                            'hint': '' if ok2 else (key_hint or _publish_hint(st2))})
+            return jsonify(
+                {
+                    'ok': ok2,
+                    'status': st2,
+                    'text': text2,
+                    'via': 'cookie',
+                    'hint': '' if ok2 else (key_hint or _publish_hint(st2)),
+                }
+            )
         return jsonify({'ok': False, 'status': status, 'text': text, 'via': via, 'hint': key_hint})
     except Exception as e:
         traceback.print_exc()
@@ -5737,6 +6434,7 @@ def api_save_download():
         ext = '.rbxl'
 
     import tempfile
+
     fd, tmp_path = tempfile.mkstemp(suffix=ext)
     os.close(fd)
     try:
@@ -5769,7 +6467,7 @@ def _rbxm_name(raw):
 @flask_app.route('/api/export/rbxm', methods=['GET', 'POST'])
 def api_export_rbxm():
     """Export of selected objects (with all descendants) to a binary .rbxm.
-    
+
     GET  ?refs=1,2,3&name=model.rbxm — an ordinary browser download (like
     /api/save/download: blob URLs don't work in Android WebView).
     POST {refs: [...], path: "..."} — writes the file to the server's disk; this is how
@@ -5817,7 +6515,7 @@ def api_export_rbxm():
     )
 
 
-_PENDING_IMPORTS = {}   # token -> {'path', 'parent', 'ts'}: models with scripts wait for the user's confirmation
+_PENDING_IMPORTS = {}  # token -> {'path', 'parent', 'ts'}: models with scripts wait for the user's confirmation
 
 
 def _pending_cleanup():
@@ -5843,15 +6541,16 @@ def _finish_rbxm_import(path, parent, confirmed=False):
     shows a window and calls /api/import/rbxm/confirm (or /cancel). Toolbox, an .rbxm from disk and Android all work the same way."""
     import shutil
     import tempfile
+
     if not state['parsed']:
-        api_new()   # nothing to open — we import into a new empty scene
+        api_new()  # nothing to open — we import into a new empty scene
     if not confirmed:
         scan = scan_rbxm(path)
         if scan['scripts']['total']:
             _pending_cleanup()
             fd, keep = tempfile.mkstemp(suffix='.rbxm')
             os.close(fd)
-            shutil.copyfile(path, keep)   # the caller will delete the source temporary file right after the response
+            shutil.copyfile(path, keep)  # the caller will delete the source temporary file right after the response
             tok = _secrets.token_hex(8)
             _PENDING_IMPORTS[tok] = {'path': keep, 'parent': parent, 'ts': time.time()}
             return jsonify({'ok': False, 'needsConfirm': True, 'token': tok, 'scan': scan})
@@ -5864,7 +6563,9 @@ def _finish_rbxm_import(path, parent, confirmed=False):
         traceback.print_exc()
         return jsonify({'ok': False, 'error': str(e)}), 500
     bump_scene_version()
-    return jsonify({'ok': True, 'count': count, 'roots': roots, 'warnings': warnings, 'lighting': info.get('lighting', [])})
+    return jsonify(
+        {'ok': True, 'count': count, 'roots': roots, 'warnings': warnings, 'lighting': info.get('lighting', [])}
+    )
 
 
 @flask_app.route('/api/import/rbxm/confirm', methods=['POST'])
@@ -5874,7 +6575,14 @@ def api_import_rbxm_confirm():
     tok = (request.get_json(silent=True) or {}).get('token')
     v = _PENDING_IMPORTS.get(tok)
     if not v:
-        return jsonify({'ok': False, 'error': _alang('Импорт устарел — повторите вставку модели', 'The import has expired — paste the model again')}), 404
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Импорт устарел — повторите вставку модели', 'The import has expired — paste the model again'
+                ),
+            }
+        ), 404
     try:
         return _finish_rbxm_import(v['path'], v['parent'], confirmed=True)
     finally:
@@ -5905,6 +6613,7 @@ def api_import_rbxm():
 def api_import_rbxm_upload():
     """Import of an .rbxm chosen with an ordinary <input type=file> (see /api/open/upload)."""
     import tempfile
+
     if 'file' not in request.files or not request.files['file'].filename:
         return jsonify({'ok': False, 'error': _alang('Файл не передан', 'No file provided')}), 400
     parent = request.form.get('parent')
@@ -5936,18 +6645,19 @@ def api_browse():
             p = Path.home()
         entries = []
         if p.parent != p:
-            entries.append({'name': '..', 'path': str(
-                p.parent), 'type': 'dir', 'size': 0})
+            entries.append({'name': '..', 'path': str(p.parent), 'type': 'dir', 'size': 0})
         for item in sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())):
             try:
                 is_dir = item.is_dir()
                 ext = item.suffix.lower()
-                entries.append({
-                    'name': item.name,
-                    'path': str(item),
-                    'type': 'dir' if is_dir else ext.lstrip('.') or 'file',
-                    'size': 0 if is_dir else item.stat().st_size,
-                })
+                entries.append(
+                    {
+                        'name': item.name,
+                        'path': str(item),
+                        'type': 'dir' if is_dir else ext.lstrip('.') or 'file',
+                        'size': 0 if is_dir else item.stat().st_size,
+                    }
+                )
             except Exception:
                 pass
         return jsonify({'ok': True, 'path': str(p), 'entries': entries})
@@ -6016,13 +6726,22 @@ def api_roblox_cookie_save():
     it is NOT returned in the response. Only from the local machine: the cookie gives
     full access to the account, and the server listens on 0.0.0.0."""
     if request.remote_addr not in ('127.0.0.1', '::1'):
-        return jsonify({'ok': False, 'error': _alang('Только с локального устройства', 'Only from the local device')}), 403
+        return jsonify(
+            {'ok': False, 'error': _alang('Только с локального устройства', 'Only from the local device')}
+        ), 403
     body = request.get_json(silent=True) or {}
     val = str(body.get('cookie') or '').strip().strip('"\'')
     if val.upper().startswith('.ROBLOSECURITY='):
         val = val.split('=', 1)[1].strip().strip('"\'')
     if len(val) < 100 or any(c in val for c in ' ;\r\n'):
-        return jsonify({'ok': False, 'error': _alang('Не похоже на значение .ROBLOSECURITY', 'This does not look like a .ROBLOSECURITY value')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Не похоже на значение .ROBLOSECURITY', 'This does not look like a .ROBLOSECURITY value'
+                ),
+            }
+        ), 400
 
     p = _roblox_auth_file()
     old = p.read_text(encoding='utf-8') if p.exists() else None
@@ -6076,12 +6795,18 @@ def api_roblox_avatar3d_import_local_upload():
         zip_bytes = file.read()
         with zipfile.ZipFile(io.BytesIO(zip_bytes), 'r') as zf:
             names = zf.namelist()
-            obj_name = next(
-                (n for n in names if n.lower().endswith('.obj')), None)
-            mtl_name = next(
-                (n for n in names if n.lower().endswith('.mtl')), None)
+            obj_name = next((n for n in names if n.lower().endswith('.obj')), None)
+            mtl_name = next((n for n in names if n.lower().endswith('.mtl')), None)
             if not obj_name or not mtl_name:
-                return jsonify({'ok': False, 'error': _alang('В архиве нет .obj или .mtl — это точно экспорт аватара?', 'There is no .obj or .mtl in the archive — is this really an avatar export?')}), 400
+                return jsonify(
+                    {
+                        'ok': False,
+                        'error': _alang(
+                            'В архиве нет .obj или .mtl — это точно экспорт аватара?',
+                            'There is no .obj or .mtl in the archive — is this really an avatar export?',
+                        ),
+                    }
+                ), 400
 
             obj_text = zf.read(obj_name).decode('utf-8', 'replace')
             mtl_text = zf.read(mtl_name).decode('utf-8', 'replace')
@@ -6090,13 +6815,17 @@ def api_roblox_avatar3d_import_local_upload():
                 if n.lower().endswith(('.png', '.jpg', '.jpeg')):
                     data = zf.read(n)
                     mime = 'image/png' if n.lower().endswith('.png') else 'image/jpeg'
-                    textures.append({
-                        'name': n.rsplit('/', 1)[-1],
-                        'data_url': f'data:{mime};base64,' + _b64.b64encode(data).decode('ascii'),
-                    })
+                    textures.append(
+                        {
+                            'name': n.rsplit('/', 1)[-1],
+                            'data_url': f'data:{mime};base64,' + _b64.b64encode(data).decode('ascii'),
+                        }
+                    )
         return jsonify({'ok': True, 'obj_text': obj_text, 'mtl_text': mtl_text, 'textures': textures})
     except zipfile.BadZipFile:
-        return jsonify({'ok': False, 'error': _alang('Файл повреждён или это не .zip', 'The file is corrupted or is not a .zip')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Файл повреждён или это не .zip', 'The file is corrupted or is not a .zip')}
+        ), 400
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 500
 
@@ -6106,8 +6835,9 @@ def _rbx_maybe_gunzip(raw: bytes) -> bytes:
     Accept-Encoding: identity and sends gzip (byte signature 1f 8b),
     we decompress it ourselves — otherwise the output is an unreadable binary mush
     instead of the real JSON/OBJ/PNG."""
-    if len(raw) >= 2 and raw[0] == 0x1f and raw[1] == 0x8b:
+    if len(raw) >= 2 and raw[0] == 0x1F and raw[1] == 0x8B:
         import gzip as _gzip
+
         return _gzip.decompress(raw)
     return raw
 
@@ -6129,8 +6859,7 @@ def _rbx_get_json(url):
         # to login, etc.). We show the start of the body as is — this makes it immediately
         # visible that it's not our bug but a block on Roblox's side.
         snippet = raw_text[:300].replace('\n', ' ')
-        raise RuntimeError(
-            f'Roblox returned a non-JSON response (looks like an anti-bot page): {snippet}')
+        raise RuntimeError(f'Roblox returned a non-JSON response (looks like an anti-bot page): {snippet}')
 
 
 def _roblox_apikey_file():
@@ -6151,7 +6880,7 @@ def _roblox_api_key():
     ANY request, not only for private assets. The key is created in
     Creator Dashboard → Open Cloud → API Keys, with a read-only permission on
     assets.
-    
+
     Lookup order: the ROBLOX_API_KEY environment variable (for server
     deployments where the key is set at launch) — if not set, we read the
     key the user entered themselves via the UI (/api/roblox/api-key,
@@ -6232,16 +6961,15 @@ def api_roblox_api_key_validate():
 
     meta_req = _req.Request(
         f'https://apis.roblox.com/asset-delivery-api/v1/assetId/{test_id}',
-        headers={'x-api-key': api_key, 'Accept': 'application/json',
-                 'Accept-Encoding': 'identity'})
+        headers={'x-api-key': api_key, 'Accept': 'application/json', 'Accept-Encoding': 'identity'},
+    )
     try:
         with _req.urlopen(meta_req, timeout=10) as resp:
             resp.read()
         return jsonify({'ok': True, 'valid': True})
     except _urlerr.HTTPError as e:
         if e.code in (401, 403):
-            return jsonify({'ok': True, 'valid': False, 'reason': 'unauthorized',
-                            'status': e.code})
+            return jsonify({'ok': True, 'valid': False, 'reason': 'unauthorized', 'status': e.code})
         # Any OTHER error (a 404 on a specific test asset, a 5xx at
         # Roblox, etc.) does NOT mean the key is bad — the very fact that the
         # server answered (rather than rejecting by x-api-key) already means
@@ -6265,8 +6993,8 @@ def _rbx_get_bytes_opencloud(asset_id):
 
     meta_req = _req.Request(
         f'https://apis.roblox.com/asset-delivery-api/v1/assetId/{asset_id}',
-        headers={'x-api-key': api_key, 'Accept': 'application/json',
-                 'Accept-Encoding': 'identity'})
+        headers={'x-api-key': api_key, 'Accept': 'application/json', 'Accept-Encoding': 'identity'},
+    )
     with _req.urlopen(meta_req, timeout=20) as resp:
         meta = json.loads(_rbx_maybe_gunzip(resp.read()).decode('utf-8', 'replace'))
 
@@ -6299,14 +7027,24 @@ _OC_BASE = 'https://apis.roblox.com'
 _OC_TOOLBOX_CATEGORIES = ('Audio', 'Model', 'Decal', 'Plugin', 'MeshPart', 'Video', 'FontFamily')
 # Universe fields (cloud/v2) that we allow to be changed from the UI: name -> type
 _OC_UNIVERSE_FIELDS = {
-    'displayName': str, 'description': str, 'visibility': str,
-    'voiceChatEnabled': bool, 'desktopEnabled': bool, 'mobileEnabled': bool,
-    'tabletEnabled': bool, 'consoleEnabled': bool, 'vrEnabled': bool,
+    'displayName': str,
+    'description': str,
+    'visibility': str,
+    'voiceChatEnabled': bool,
+    'desktopEnabled': bool,
+    'mobileEnabled': bool,
+    'tabletEnabled': bool,
+    'consoleEnabled': bool,
+    'vrEnabled': bool,
     'privateServerPriceRobux': int,
 }
 # what the cookie path can do (develop.roblox.com v1): the other fields are skipped and returned in 'skipped'
-_OC_COOKIE_DEVICES = {'desktopEnabled': 'Computer', 'mobileEnabled': 'Phone',
-                      'tabletEnabled': 'Tablet', 'consoleEnabled': 'Console'}
+_OC_COOKIE_DEVICES = {
+    'desktopEnabled': 'Computer',
+    'mobileEnabled': 'Phone',
+    'tabletEnabled': 'Tablet',
+    'consoleEnabled': 'Console',
+}
 _OC_COOKIE_UNIVERSE_FIELDS = ('displayName', 'description', 'visibility') + tuple(_OC_COOKIE_DEVICES)
 _OC_CSRF = {'token': ''}
 
@@ -6323,14 +7061,22 @@ def _oc_call(method, path, body=None, query=None, timeout=30):
     """A request to Open Cloud with x-api-key. Returns (status, data); data is JSON or {'message': text}."""
     key = _roblox_api_key()
     if not key:
-        return 400, {'message': _alang('Нет API-ключа: сохраните его в окне «Аккаунт»', 'No API key: save it in the «Account» window')}
+        return 400, {
+            'message': _alang(
+                'Нет API-ключа: сохраните его в окне «Аккаунт»', 'No API key: save it in the «Account» window'
+            )
+        }
     url = _OC_BASE + path
     if query:
         q = {k: v for k, v in query.items() if v not in (None, '')}
         if q:
             url += '?' + _urlparse.urlencode(q)
-    headers = {'x-api-key': key, 'Accept': 'application/json', 'Accept-Encoding': 'identity',
-               'User-Agent': ROBLOX_HEADERS_BASE['User-Agent']}
+    headers = {
+        'x-api-key': key,
+        'Accept': 'application/json',
+        'Accept-Encoding': 'identity',
+        'User-Agent': ROBLOX_HEADERS_BASE['User-Agent'],
+    }
     data = None
     if body is not None:
         data = json.dumps(body).encode('utf-8')
@@ -6369,7 +7115,11 @@ def _oc_cookie_call(method, url, body=None, query=None, timeout=30, raw=None, he
     """A request with the account session. For non-GET it adds X-CSRF-TOKEN and retries once when the token changes.
     body is a JSON body, raw is ready-made bytes (a file upload). Returns (status, data)."""
     if _roblox_cookie() is None:
-        return 400, {'message': _alang('Нет входа в аккаунт Roblox (окно «Аккаунт»)', 'No Roblox account sign-in («Account» window)')}
+        return 400, {
+            'message': _alang(
+                'Нет входа в аккаунт Roblox (окно «Аккаунт»)', 'No Roblox account sign-in («Account» window)'
+            )
+        }
     if query:
         q = {k: v for k, v in query.items() if v not in (None, '')}
         if q:
@@ -6433,7 +7183,16 @@ def _oc_dual(key_fn, cookie_fn):
         raise key_exc
     if key_st is not None:
         return key_st, key_data, 'api-key'
-    return 400, {'message': _alang('Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»', 'Neither an API key nor an account sign-in: set up either in the «Account» window')}, None
+    return (
+        400,
+        {
+            'message': _alang(
+                'Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»',
+                'Neither an API key nor an account sign-in: set up either in the «Account» window',
+            )
+        },
+        None,
+    )
 
 
 def _oc_reply(status, data, via=None):
@@ -6465,23 +7224,36 @@ def api_cloud_datastore():
             if st == 200 and isinstance(info, dict):
                 place = info.get('rootPlaceId') or 0
             st, data = _oc_cookie_call(
-                'GET', 'https://gamepersistence.roblox.com/v2/persistence/%s/datastores/objects/object' % universe,
-                query={'datastore': store, 'objectKey': 'global/' + key}, timeout=10,
-                headers={'User-Agent': _RBX_AI_UA, 'Requester': 'Client',
-                         'Roblox-Place-Id': str(place), 'Roblox-Universe-Id': universe})
+                'GET',
+                'https://gamepersistence.roblox.com/v2/persistence/%s/datastores/objects/object' % universe,
+                query={'datastore': store, 'objectKey': 'global/' + key},
+                timeout=10,
+                headers={
+                    'User-Agent': _RBX_AI_UA,
+                    'Requester': 'Client',
+                    'Roblox-Place-Id': str(place),
+                    'Roblox-Universe-Id': universe,
+                },
+            )
             if st in (200, 204, 404):
                 return jsonify({'ok': True, 'found': st == 200, 'value': data if st == 200 else None, 'via': 'cookie'})
             if st not in (401, 403) or not _roblox_api_key():
                 return jsonify({'ok': False, 'error': 'cookie: HTTP %d: %s' % (st, str(data)[:300])})
         # 2) fallback: Open Cloud with an API key
-        st, data = _oc_call('GET', '/cloud/v2/universes/%s/data-stores/%s/entries/%s' % (
-            universe, _urlparse.quote(store, safe=''), _urlparse.quote(key, safe='')), timeout=10)
+        st, data = _oc_call(
+            'GET',
+            '/cloud/v2/universes/%s/data-stores/%s/entries/%s'
+            % (universe, _urlparse.quote(store, safe=''), _urlparse.quote(key, safe='')),
+            timeout=10,
+        )
     except Exception as e:
         return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'})
     if st == 404:
         return jsonify({'ok': True, 'found': False})
     if st != 200:
-        return jsonify({'ok': False, 'error': 'HTTP %d: %s' % (st, data.get('message') if isinstance(data, dict) else data)})
+        return jsonify(
+            {'ok': False, 'error': 'HTTP %d: %s' % (st, data.get('message') if isinstance(data, dict) else data)}
+        )
     return jsonify({'ok': True, 'found': True, 'value': data.get('value'), 'via': 'api-key'})
 
 
@@ -6491,13 +7263,17 @@ def api_cloud_toolbox_search():
     cat = request.args.get('category', 'Model')
     if cat not in _OC_TOOLBOX_CATEGORIES:
         return jsonify({'ok': False, 'error': _alang('Неизвестная категория', 'Unknown category')}), 400
-    q = {'searchCategoryType': cat, 'query': request.args.get('q', '').strip()[:200],
-         'pageToken': request.args.get('pageToken', '')[:500],
-         'maxPageSize': request.args.get('maxPageSize', '24')}
+    q = {
+        'searchCategoryType': cat,
+        'query': request.args.get('q', '').strip()[:200],
+        'pageToken': request.args.get('pageToken', '')[:500],
+        'maxPageSize': request.args.get('maxPageSize', '24'),
+    }
     path = '/toolbox-service/v2/assets:search'
     try:
-        st, data, via = _oc_dual(lambda: _oc_call('GET', path, query=q),
-                                 lambda: _oc_cookie_call('GET', _OC_BASE + path, query=q))
+        st, data, via = _oc_dual(
+            lambda: _oc_call('GET', path, query=q), lambda: _oc_cookie_call('GET', _OC_BASE + path, query=q)
+        )
     except Exception as e:
         return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
     return _oc_reply(st, data, via)
@@ -6510,8 +7286,7 @@ def api_cloud_toolbox_asset(asset_id):
         return jsonify({'ok': False, 'error': _alang('ID ассета должен быть числом', 'Asset ID must be a number')}), 400
     path = f'/toolbox-service/v2/assets/{asset_id}'
     try:
-        st, data, via = _oc_dual(lambda: _oc_call('GET', path),
-                                 lambda: _oc_cookie_call('GET', _OC_BASE + path))
+        st, data, via = _oc_dual(lambda: _oc_call('GET', path), lambda: _oc_cookie_call('GET', _OC_BASE + path))
     except Exception as e:
         return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
     return _oc_reply(st, data, via)
@@ -6524,6 +7299,7 @@ def api_cloud_toolbox_insert():
     then AssetDelivery with the account session) -> a binary .rbxm -> import_rbxm (like «Import .rbxm»).
     Body: {assetId, parent}."""
     import tempfile
+
     data = request.get_json(silent=True) or {}
     asset_id = str(data.get('assetId', '')).strip()
     if not asset_id.isdigit():
@@ -6548,11 +7324,40 @@ def api_cloud_toolbox_insert():
             break
     if raw is None:
         if not errors:
-            return jsonify({'ok': False, 'error': _alang('Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»', 'Neither an API key nor an account sign-in: set up either in the «Account» window')}), 400
-        hint = _alang(' (для ключа нужно право legacy-asset:manage)', ' (the key needs the legacy-asset:manage permission)') if 'key: HTTP 40' in ' '.join(errors) else ''
-        return jsonify({'ok': False, 'error': _alang('Не удалось скачать ассет — ', 'Could not download the asset — ') + '; '.join(errors) + hint}), 502
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang(
+                        'Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»',
+                        'Neither an API key nor an account sign-in: set up either in the «Account» window',
+                    ),
+                }
+            ), 400
+        hint = (
+            _alang(
+                ' (для ключа нужно право legacy-asset:manage)', ' (the key needs the legacy-asset:manage permission)'
+            )
+            if 'key: HTTP 40' in ' '.join(errors)
+            else ''
+        )
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Не удалось скачать ассет — ', 'Could not download the asset — ')
+                + '; '.join(errors)
+                + hint,
+            }
+        ), 502
     if raw[:8] != b'<roblox!':
-        return jsonify({'ok': False, 'error': _alang('Это не бинарная модель .rbxm (XML-формат импорт не поддерживает)', 'This is not a binary .rbxm model (the XML format is not supported by import)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Это не бинарная модель .rbxm (XML-формат импорт не поддерживает)',
+                    'This is not a binary .rbxm model (the XML format is not supported by import)',
+                ),
+            }
+        ), 400
     with tempfile.NamedTemporaryFile(suffix='.rbxm', delete=False) as tmp:
         tmp.write(raw)
         tmp_path = tmp.name
@@ -6574,10 +7379,13 @@ def _oc_cookie_universe_get(uid):
     devs = d.get('playableDevices') or []
     pt = str(d.get('privacyType') or '').lower()
     return 200, {
-        'displayName': d.get('name') or '', 'description': d.get('description') or '',
+        'displayName': d.get('name') or '',
+        'description': d.get('description') or '',
         'visibility': 'PUBLIC' if pt == 'public' else 'PRIVATE' if pt == 'private' else 'VISIBILITY_UNSPECIFIED',
-        'desktopEnabled': 'Computer' in devs, 'mobileEnabled': 'Phone' in devs,
-        'tabletEnabled': 'Tablet' in devs, 'consoleEnabled': 'Console' in devs,
+        'desktopEnabled': 'Computer' in devs,
+        'mobileEnabled': 'Phone' in devs,
+        'tabletEnabled': 'Tablet' in devs,
+        'consoleEnabled': 'Console' in devs,
     }
 
 
@@ -6621,7 +7429,9 @@ def api_cloud_universe(universe_id):
     (cookie; it can't do all fields — the rest go to 'skipped'). PATCH accepts only fields from _OC_UNIVERSE_FIELDS;
     updateMask is assembled from the fields sent."""
     if not universe_id.isdigit():
-        return jsonify({'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}
+        ), 400
     path = f'/cloud/v2/universes/{universe_id}'
     try:
         if request.method == 'GET':
@@ -6642,12 +7452,15 @@ def api_cloud_universe(universe_id):
                 return jsonify({'ok': False, 'error': f'{k}: wrong type'}), 400
             body[k] = v
         if body.get('visibility') not in (None, 'PUBLIC', 'PRIVATE'):
-            return jsonify({'ok': False, 'error': _alang('visibility: PUBLIC или PRIVATE', 'visibility: PUBLIC or PRIVATE')}), 400
+            return jsonify(
+                {'ok': False, 'error': _alang('visibility: PUBLIC или PRIVATE', 'visibility: PUBLIC or PRIVATE')}
+            ), 400
         if not body:
             return jsonify({'ok': False, 'error': _alang('Нечего обновлять', 'Nothing to update')}), 400
         st, data, via = _oc_dual(
             lambda: _oc_call('PATCH', path, body=body, query={'updateMask': ','.join(body)}),
-            lambda: _oc_cookie_universe_patch(universe_id, body))
+            lambda: _oc_cookie_universe_patch(universe_id, body),
+        )
         return _oc_reply(st, data, via)
     except Exception as e:
         return jsonify({'ok': False, 'error': f'No connection to Roblox: {e}'}), 502
@@ -6658,9 +7471,19 @@ def api_cloud_universe_restart(universe_id):
     """Restarting servers after publishing: POST cloud/v2/universes/{id}:restartServers (key only —
     this method has no cookie analog)."""
     if not universe_id.isdigit():
-        return jsonify({'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Universe ID должен быть числом', 'Universe ID must be a number')}
+        ), 400
     if not _roblox_api_key():
-        return jsonify({'ok': False, 'error': _alang('Перезапуск серверов работает только с API-ключом (право universe:write)', 'Restarting servers works only with an API key (universe:write permission)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Перезапуск серверов работает только с API-ключом (право universe:write)',
+                    'Restarting servers works only with an API key (universe:write permission)',
+                ),
+            }
+        ), 400
     try:
         st, data = _oc_call('POST', f'/cloud/v2/universes/{universe_id}:restartServers', body={})
     except Exception as e:
@@ -6690,8 +7513,12 @@ import zlib as _mat_zlib
 
 _MAT_API = '/material-generation/v2'
 _MAT_KINDS = ('color', 'normal', 'metalness', 'roughness')
-_MAT_MAP_PROPS = (('color', 'ColorMap'), ('normal', 'NormalMap'),
-                  ('metalness', 'MetalnessMap'), ('roughness', 'RoughnessMap'))
+_MAT_MAP_PROPS = (
+    ('color', 'ColorMap'),
+    ('normal', 'NormalMap'),
+    ('metalness', 'MetalnessMap'),
+    ('roughness', 'RoughnessMap'),
+)
 _MAT_PROMPT_MAX = 1000
 # Generation/upload start calls on Roblox's side can be slower than an ordinary JSON call:
 # give them a longer limit; polling status calls should stay short so a dead network is noticed.
@@ -6712,25 +7539,69 @@ _MAT_LOCAL_VALUE_RE = _re.compile(r'^localmat:([0-9a-f]{16}):(color|normal|metal
 
 # Enum.Material values offered by the material dialog (default 256 = Plastic).
 _MAT_BASE_VALUES = {
-    256, 272, 288, 512, 528, 784, 788, 800, 804, 816, 820, 832, 836, 848,
-    864, 880, 896, 912, 1040, 1056, 1072, 1088, 1280, 1284, 1296, 1312,
-    1328, 1344, 1360, 1376, 1392, 1536, 1552, 1568, 1584,
+    256,
+    272,
+    288,
+    512,
+    528,
+    784,
+    788,
+    800,
+    804,
+    816,
+    820,
+    832,
+    836,
+    848,
+    864,
+    880,
+    896,
+    912,
+    1040,
+    1056,
+    1072,
+    1088,
+    1280,
+    1284,
+    1296,
+    1312,
+    1328,
+    1344,
+    1360,
+    1376,
+    1392,
+    1536,
+    1552,
+    1568,
+    1584,
 }
 
 # Explicit property types for MaterialVariant. Several of them (enum, int64,
 # PhysicalProperties, SharedString, Content, Capabilities) cannot be inferred
 # from a Python value, and Transparency is in _DERIVED_PROPS so it must be known.
 _MAT_VARIANT_TYPES = {
-    'Name': 0x01, 'AttributesSerialize': 0x01, 'ColorMap': 0x01, 'NormalMap': 0x01,
-    'RoughnessMap': 0x01, 'MetalnessMap': 0x01, 'TexturePack': 0x01,
+    'Name': 0x01,
+    'AttributesSerialize': 0x01,
+    'ColorMap': 0x01,
+    'NormalMap': 0x01,
+    'RoughnessMap': 0x01,
+    'MetalnessMap': 0x01,
+    'TexturePack': 0x01,
     'EmissiveMaskContent': 0x22,
-    'BaseMaterial': 0x12, 'AlphaMode': 0x12, 'MaterialPattern': 0x12,
-    'StudsPerTile': 0x04, 'EmissiveStrength': 0x04, 'Transparency': 0x04,
-    'EmissiveTint': 0x0c,
-    'SourceAssetId': 0x1b, 'Tags': 0x1c,
+    'BaseMaterial': 0x12,
+    'AlphaMode': 0x12,
+    'MaterialPattern': 0x12,
+    'StudsPerTile': 0x04,
+    'EmissiveStrength': 0x04,
+    'Transparency': 0x04,
+    'EmissiveTint': 0x0C,
+    'SourceAssetId': 0x1B,
+    'Tags': 0x1C,
     'CustomPhysicalProperties': 0x19,
-    'Capabilities': 0x21, 'DefinesCapabilities': 0x02,
-    'HistoryId': 0x1f, 'UniqueId': 0x1f,
+    'Capabilities': 0x21,
+    'DefinesCapabilities': 0x02,
+    'HistoryId': 0x1F,
+    'UniqueId': 0x1F,
 }
 
 
@@ -6777,12 +7648,19 @@ def _mat_op_id(v):
     return s
 
 
-_MAT_STATE_PENDING = ('pending', 'queued', 'in_progress', 'inprogress', 'running',
-                      'processing', 'started', 'created', 'waiting')
-_MAT_STATE_COMPLETE = ('complete', 'completed', 'done', 'success', 'succeeded',
-                       'finished', 'ready')
-_MAT_STATE_FAILED = ('failed', 'failure', 'error', 'errored', 'cancelled',
-                     'canceled', 'rejected', 'expired')
+_MAT_STATE_PENDING = (
+    'pending',
+    'queued',
+    'in_progress',
+    'inprogress',
+    'running',
+    'processing',
+    'started',
+    'created',
+    'waiting',
+)
+_MAT_STATE_COMPLETE = ('complete', 'completed', 'done', 'success', 'succeeded', 'finished', 'ready')
+_MAT_STATE_FAILED = ('failed', 'failure', 'error', 'errored', 'cancelled', 'canceled', 'rejected', 'expired')
 # Numeric enum order if an endpoint serializes OperationStatus as 0/1/2.
 _MAT_STATE_NUM = {0: 'pending', 1: 'complete', 2: 'failed'}
 
@@ -6823,9 +7701,10 @@ def _mat_payload(data):
         nxt = None
         for key in ('data', 'result', 'response'):
             inner = cur.get(key)
-            if isinstance(inner, dict) and any(k in inner for k in (
-                    'status', 'state', 'materials', 'operationId', 'operationid',
-                    'error', 'errors', 'operation')):
+            if isinstance(inner, dict) and any(
+                k in inner
+                for k in ('status', 'state', 'materials', 'operationId', 'operationid', 'error', 'errors', 'operation')
+            ):
                 nxt = inner
                 break
         if nxt is None:
@@ -6917,94 +7796,113 @@ def _mat_error_text(data, status, via):
     hints = {
         'GenerationNotEnabled': (
             'Генерация материалов не включена для этого аккаунта/ключа. Можно использовать локальную генерацию.',
-            'Material generation is not enabled for this account/key. You can use local generation instead.'),
+            'Material generation is not enabled for this account/key. You can use local generation instead.',
+        ),
         'NotAuthenticated': (
             'Roblox не принял вход: проверьте API-ключ или войдите в аккаунт.',
-            'Roblox did not accept the credentials: check the API key or sign in to your account.'),
+            'Roblox did not accept the credentials: check the API key or sign in to your account.',
+        ),
         'BadRequestParamsOutOfRange': (
             'Промпт или число сэмплов вне допустимого диапазона.',
-            'The prompt or sample count is outside the allowed range.'),
+            'The prompt or sample count is outside the allowed range.',
+        ),
         'TextToImageService': (
             'Сервис генерации изображений Roblox вернул ошибку. Попробуйте позже или локальную генерацию.',
-            'Roblox text-to-image service failed. Try again later or use local generation.'),
+            'Roblox text-to-image service failed. Try again later or use local generation.',
+        ),
         'TextFullyFiltered': (
             'Текст промпта полностью отфильтрован модерацией Roblox — измените описание.',
-            'The prompt was completely filtered by Roblox moderation — change the description.'),
+            'The prompt was completely filtered by Roblox moderation — change the description.',
+        ),
         'ImageModeration': (
             'Сгенерированное изображение не прошло модерацию Roblox — попробуйте другой промпт.',
-            'The generated image failed Roblox moderation — try another prompt.'),
+            'The generated image failed Roblox moderation — try another prompt.',
+        ),
         'ImageFiltered': (
             'Изображение отфильтровано модерацией Roblox — попробуйте другой промпт.',
-            'The image was filtered by Roblox moderation — try another prompt.'),
+            'The image was filtered by Roblox moderation — try another prompt.',
+        ),
         'TextFilterFailed': (
             'Проверка текста модерацией не удалась — повторите позже.',
-            'Text moderation check failed — try again later.'),
+            'Text moderation check failed — try again later.',
+        ),
         'InternalConfiguration': (
             'Внутренняя ошибка конфигурации генератора Roblox.',
-            'Internal configuration error in Roblox material generation.'),
+            'Internal configuration error in Roblox material generation.',
+        ),
         'AccountingUserHasNoBudget': (
             'У аккаунта закончился лимит/бюджет генерации материалов.',
-            'The account has no remaining material-generation budget.'),
+            'The account has no remaining material-generation budget.',
+        ),
         'AccountingFailed': (
             'Не удалось списать лимит генерации у аккаунта.',
-            'Roblox could not charge the generation quota for the account.'),
-        'RefillFailed': (
-            'Не удалось пополнить лимит генерации.',
-            'Roblox could not refill the generation quota.'),
+            'Roblox could not charge the generation quota for the account.',
+        ),
+        'RefillFailed': ('Не удалось пополнить лимит генерации.', 'Roblox could not refill the generation quota.'),
         'MapGenerationFailed': (
             'Не удалось сгенерировать одну из карт материала. Попробуйте ещё раз.',
-            'Failed to generate one of the material maps. Try again.'),
-        'UploadFailed': (
-            'Не удалось загрузить материал в Roblox.',
-            'Failed to upload the material to Roblox.'),
-        'BadMimeType': (
-            'Недопустимый тип файла карты.',
-            'Unsupported map file type.'),
+            'Failed to generate one of the material maps. Try again.',
+        ),
+        'UploadFailed': ('Не удалось загрузить материал в Roblox.', 'Failed to upload the material to Roblox.'),
+        'BadMimeType': ('Недопустимый тип файла карты.', 'Unsupported map file type.'),
         'OperationDoesNotExist': (
             'Операция не найдена или устарела — запустите генерацию заново.',
-            'The operation was not found or expired — start generation again.'),
-        'BadUploadSamples': (
-            'Неверные номера выбранных сэмплов для загрузки.',
-            'Invalid sample IDs for upload.'),
+            'The operation was not found or expired — start generation again.',
+        ),
+        'BadUploadSamples': ('Неверные номера выбранных сэмплов для загрузки.', 'Invalid sample IDs for upload.'),
         'OperationNotComplete': (
             'Операция ещё не завершена — подождите и повторите.',
-            'The operation is not complete yet — wait and retry.'),
+            'The operation is not complete yet — wait and retry.',
+        ),
         'QuotaExceeded': (
             'Превышена квота генерации материалов. Попробуйте позже.',
-            'Material-generation quota exceeded. Try again later.'),
+            'Material-generation quota exceeded. Try again later.',
+        ),
         'Unknown': (
             'Roblox вернул неизвестную ошибку генерации материалов.',
-            'Roblox returned an unknown material-generation error.'),
+            'Roblox returned an unknown material-generation error.',
+        ),
     }
     hint = ''
     # Roblox's CSRF rejection is not a missing API-key scope
     if msg and 'xsrf' in msg.lower():
-        hint = _alang('Roblox не подтвердил сессию входа (CSRF). Войдите в аккаунт заново в окне «Аккаунт».',
-                      'Roblox did not accept the account session (CSRF). Sign in again in the «Account» window.')
+        hint = _alang(
+            'Roblox не подтвердил сессию входа (CSRF). Войдите в аккаунт заново в окне «Аккаунт».',
+            'Roblox did not accept the account session (CSRF). Sign in again in the «Account» window.',
+        )
     if code in hints:
         hint = _alang(*hints[code])
     elif status == 401:
-        hint = _alang('Ключ или вход не принят Roblox: проверьте API-ключ/аккаунт.',
-                      'Roblox rejected the key or login: check the API key/account.')
+        hint = _alang(
+            'Ключ или вход не принят Roblox: проверьте API-ключ/аккаунт.',
+            'Roblox rejected the key or login: check the API key/account.',
+        )
     elif status == 403 and not (msg and 'xsrf' in msg.lower()):
-        hint = _alang('Нет прав: ключу нужны права asset-generation:write и asset-generation:read.',
-                      'Permission denied: the key needs asset-generation:write and asset-generation:read.')
+        hint = _alang(
+            'Нет прав: ключу нужны права asset-generation:write и asset-generation:read.',
+            'Permission denied: the key needs asset-generation:write and asset-generation:read.',
+        )
     elif status == 408:
-        hint = _alang('Roblox не принял запрос за отведённое время. Повторите попытку.',
-                      'Roblox timed out receiving the request. Try again.')
+        hint = _alang(
+            'Roblox не принял запрос за отведённое время. Повторите попытку.',
+            'Roblox timed out receiving the request. Try again.',
+        )
     elif status == 429:
-        hint = _alang('Слишком много запросов к Roblox: подождите минуту.',
-                      'Too many requests to Roblox: wait a minute.')
+        hint = _alang(
+            'Слишком много запросов к Roblox: подождите минуту.', 'Too many requests to Roblox: wait a minute.'
+        )
     elif status >= 500:
-        hint = _alang('Ошибка на стороне Roblox — попробуйте позже.',
-                      'Roblox-side error — try again later.')
+        hint = _alang('Ошибка на стороне Roblox — попробуйте позже.', 'Roblox-side error — try again later.')
     if status == 403 and via == 'api-key' and hint and not (msg and 'xsrf' in msg.lower()):
-        hint = _alang('Проверьте права API-ключа asset-generation:write/read.',
-                      'Check the API key permissions asset-generation:write/read.')
+        hint = _alang(
+            'Проверьте права API-ключа asset-generation:write/read.',
+            'Check the API key permissions asset-generation:write/read.',
+        )
     parts = [p for p in (hint, msg if msg and msg != hint else '') if p]
     if not parts:
-        parts.append(_alang('Roblox отклонил запрос генерации материала.',
-                            'Roblox rejected the material-generation request.'))
+        parts.append(
+            _alang('Roblox отклонил запрос генерации материала.', 'Roblox rejected the material-generation request.')
+        )
     text = '; '.join(parts)
     if status and not (200 <= status < 300):
         text = f'HTTP {status}: {text}'
@@ -7024,11 +7922,23 @@ def _mat_reply(status, data, via=None, require_status=False, require_op=False):
                 has_error = True
                 break
     ok_http = 200 <= int(status or 0) < 300
-    known = ('operationId', 'operationid', 'operation_id', 'status', 'state',
-             'operationStatus', 'materials', 'error', 'errors', 'message',
-             'data', 'result', 'response', 'filteredText')
-    unexpected = ok_http and not has_error and (
-        not isinstance(data, dict) or not any(k in data for k in known))
+    known = (
+        'operationId',
+        'operationid',
+        'operation_id',
+        'status',
+        'state',
+        'operationStatus',
+        'materials',
+        'error',
+        'errors',
+        'message',
+        'data',
+        'result',
+        'response',
+        'filteredText',
+    )
+    unexpected = ok_http and not has_error and (not isinstance(data, dict) or not any(k in data for k in known))
     missing_state = ok_http and require_status and not has_error and state is None
     missing_op = ok_http and require_op and not has_error and not op
     ok = ok_http and not has_error and not unexpected and not missing_state and not missing_op
@@ -7040,13 +7950,21 @@ def _mat_reply(status, data, via=None, require_status=False, require_op=False):
     if not ok:
         diag = _mat_diag(data, src)
         if missing_state:
-            text, code = _alang(
-                'Roblox вернул ответ Material Generator без понятного статуса (' + diag + ').',
-                'Roblox returned a Material Generator response without a recognizable status (' + diag + ').'), ''
+            text, code = (
+                _alang(
+                    'Roblox вернул ответ Material Generator без понятного статуса (' + diag + ').',
+                    'Roblox returned a Material Generator response without a recognizable status (' + diag + ').',
+                ),
+                '',
+            )
         elif missing_op:
-            text, code = _alang(
-                'Roblox запустил операцию, но не вернул operationId (' + diag + ').',
-                'Roblox started the operation but returned no operationId (' + diag + ').'), ''
+            text, code = (
+                _alang(
+                    'Roblox запустил операцию, но не вернул operationId (' + diag + ').',
+                    'Roblox started the operation but returned no operationId (' + diag + ').',
+                ),
+                '',
+            )
         else:
             text, code = _mat_error_text(data, status, via)
             if unexpected:
@@ -7063,8 +7981,10 @@ def _mat_error_from_exc(exc, timeout=None):
     raw = f'{type(exc).__name__}: {exc}'.strip()
     low = raw.lower()
     if isinstance(exc, TimeoutError) or 'timed out' in low or 'timeout' in low:
-        return _alang('Roblox не ответил вовремя (сетевой таймаут). Попробуйте ещё раз или локальную генерацию.',
-                      'Roblox did not respond in time (network timeout). Try again or use local generation.')
+        return _alang(
+            'Roblox не ответил вовремя (сетевой таймаут). Попробуйте ещё раз или локальную генерацию.',
+            'Roblox did not respond in time (network timeout). Try again or use local generation.',
+        )
     return _alang('Нет соединения с Roblox: ', 'No connection to Roblox: ') + raw[:240]
 
 
@@ -7119,7 +8039,8 @@ def _mat_call(path, body):
         try:
             st, data, via = _oc_dual(
                 lambda: _oc_call('POST', full, body=body, timeout=timeout_now()),
-                lambda: _oc_cookie_call('POST', _OC_BASE + full, body=body, timeout=timeout_now()))
+                lambda: _oc_cookie_call('POST', _OC_BASE + full, body=body, timeout=timeout_now()),
+            )
         except Exception as e:
             ms = int((time.monotonic() - started) * 1000)
             print(f'[material] {path} attempt {attempts} failed: {type(e).__name__} after {ms} ms')
@@ -7130,9 +8051,13 @@ def _mat_call(path, body):
                 continue
             raise
         ms = int((time.monotonic() - started) * 1000)
-        bad = (st != 200 or not isinstance(data, dict)
-               or bool(data.get('error')) or bool(data.get('errors'))
-               or ('message' in data and len(data) == 1))
+        bad = (
+            st != 200
+            or not isinstance(data, dict)
+            or bool(data.get('error'))
+            or bool(data.get('errors'))
+            or ('message' in data and len(data) == 1)
+        )
         if not is_poll or bad:
             print(f'[material] {path} attempt {attempts}: HTTP {st} via={via} {ms} ms {_mat_log_summary(data)}')
         # 408: the server never got the whole request (flaky network or proxy), so it is safe to send again.
@@ -7149,12 +8074,20 @@ def api_material_generate():
     data = data if isinstance(data, dict) else {}
     prompt = _mat_prompt(data.get('prompt', data.get('textPrompt')))
     if prompt is None:
-        return jsonify({'ok': False, 'error': _alang('Введите промпт (до 1000 символов)',
-                                                    'Enter a prompt (up to 1000 characters)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Введите промпт (до 1000 символов)', 'Enter a prompt (up to 1000 characters)'),
+            }
+        ), 400
     samples = _mat_int(data.get('samples', 2))
     if samples is None or not (1 <= samples <= 4):
-        return jsonify({'ok': False, 'error': _alang('Число сэмплов должно быть от 1 до 4',
-                                                    'The number of samples must be 1 to 4')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Число сэмплов должно быть от 1 до 4', 'The number of samples must be 1 to 4'),
+            }
+        ), 400
     try:
         st, payload, via = _mat_call('/generate-material-async', {'textPrompt': prompt, 'samples': samples})
     except Exception as e:
@@ -7185,8 +8118,9 @@ def api_material_upload():
         return jsonify({'ok': False, 'error': _alang('Нужен operationId', 'operationId is required')}), 400
     raw_ids = data.get('sampleIds')
     if not isinstance(raw_ids, list) or not (1 <= len(raw_ids) <= 16):
-        return jsonify({'ok': False, 'error': _alang('Нужен непустой список sampleIds',
-                                                    'A non-empty sampleIds list is required')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Нужен непустой список sampleIds', 'A non-empty sampleIds list is required')}
+        ), 400
     sample_ids = []
     for x in raw_ids:
         iv = _mat_int(x)
@@ -7194,8 +8128,7 @@ def api_material_upload():
             return jsonify({'ok': False, 'error': _alang('Неверный номер сэмпла', 'Invalid sample ID')}), 400
         sample_ids.append(iv)
     try:
-        st, payload, via = _mat_call('/upload-material-async',
-                                     {'operationId': op, 'sampleIds': sample_ids})
+        st, payload, via = _mat_call('/upload-material-async', {'operationId': op, 'sampleIds': sample_ids})
     except Exception as e:
         return _mat_error_response(e, _MAT_START_BUDGET)
     return _mat_reply(st, payload, via, require_op=True)
@@ -7216,6 +8149,7 @@ def api_material_upload_status():
 
 
 # --- preview proxy for temporary generated map URLs (never log the signed URLs) ---
+
 
 def _mat_preview_allowed(url):
     try:
@@ -7253,40 +8187,52 @@ def api_material_preview():
     data = data if isinstance(data, dict) else {}
     url = data.get('url')
     if not isinstance(url, str) or not url or len(url) > 2048 or not _mat_preview_allowed(url):
-        return jsonify({'ok': False, 'error': _alang('Ссылка на карту не разрешена',
-                                                    'The map URL is not allowed')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Ссылка на карту не разрешена', 'The map URL is not allowed')}
+        ), 400
     try:
         opener = _req.build_opener(_MatSafeRedirect)
-        rq = _req.Request(url, headers={
-            'Accept': 'image/png,image/jpeg,image/webp,image/*;q=0.8',
-            'Accept-Encoding': 'identity',
-            'User-Agent': 'Mozilla/5.0',
-        })
+        rq = _req.Request(
+            url,
+            headers={
+                'Accept': 'image/png,image/jpeg,image/webp,image/*;q=0.8',
+                'Accept-Encoding': 'identity',
+                'User-Agent': 'Mozilla/5.0',
+            },
+        )
         with opener.open(rq, timeout=20) as resp:
             if not _mat_preview_allowed(resp.geturl()):
-                return jsonify({'ok': False, 'error': _alang('Ссылка на карту не разрешена',
-                                                            'The map URL is not allowed')}), 400
+                return jsonify(
+                    {'ok': False, 'error': _alang('Ссылка на карту не разрешена', 'The map URL is not allowed')}
+                ), 400
             cl = resp.headers.get('Content-Length')
             if cl and cl.isdigit() and int(cl) > _MAT_PREVIEW_MAX_BYTES:
-                return jsonify({'ok': False, 'error': _alang('Карта слишком большая',
-                                                            'The map image is too large')}), 400
+                return jsonify(
+                    {'ok': False, 'error': _alang('Карта слишком большая', 'The map image is too large')}
+                ), 400
             raw = resp.read(_MAT_PREVIEW_MAX_BYTES + 1)
     except Exception:
-        return jsonify({'ok': False, 'error': _alang('Не удалось получить превью карты у Roblox',
-                                                    'Could not fetch the map preview from Roblox')}), 502
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Не удалось получить превью карты у Roblox', 'Could not fetch the map preview from Roblox'
+                ),
+            }
+        ), 502
     if len(raw) > _MAT_PREVIEW_MAX_BYTES:
         return jsonify({'ok': False, 'error': _alang('Карта слишком большая', 'The map image is too large')}), 400
     ctype = _mat_guess_image_type(raw)
     if not ctype:
-        return jsonify({'ok': False, 'error': _alang('Ответ не является изображением',
-                                                    'The response is not an image')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Ответ не является изображением', 'The response is not an image')}
+        ), 400
     token = _mat_secrets.token_hex(16)
     with _MAT_LOCAL_LOCK:
         _MAT_PREVIEW_CACHE[token] = (raw, ctype)
         _MAT_PREVIEW_ORDER.append(token)
         _MAT_PREVIEW_BYTES[0] += len(raw)
-        while _MAT_PREVIEW_ORDER and (len(_MAT_PREVIEW_ORDER) > 32
-                                      or _MAT_PREVIEW_BYTES[0] > _MAT_PREVIEW_MAX_TOTAL):
+        while _MAT_PREVIEW_ORDER and (len(_MAT_PREVIEW_ORDER) > 32 or _MAT_PREVIEW_BYTES[0] > _MAT_PREVIEW_MAX_TOTAL):
             old = _MAT_PREVIEW_ORDER.pop(0)
             old_hit = _MAT_PREVIEW_CACHE.pop(old, None)
             if old_hit:
@@ -7310,6 +8256,7 @@ def api_material_preview_map(token):
 
 # --- local procedural fallback (pure stdlib PNG maps, tileable and deterministic) ---
 
+
 def _mat_cache_dir():
     base = Path(os.environ.get('RSW_DATA_DIR') or _mat_tempfile.gettempdir()) / 'rsw_material_cache'
     base.mkdir(parents=True, exist_ok=True)
@@ -7327,46 +8274,72 @@ def _mat_hash01(x, y, seed):
 
 
 def _mat_vnoise(u, v, period, seed):
-    x0 = int(math.floor(u)); y0 = int(math.floor(v))
-    fx = u - x0; fy = v - y0
-    sx = fx * fx * (3.0 - 2.0 * fx); sy = fy * fy * (3.0 - 2.0 * fy)
-    xa = x0 % period; xb = (x0 + 1) % period
-    ya = y0 % period; yb = (y0 + 1) % period
-    a = _mat_hash01(xa, ya, seed); b = _mat_hash01(xb, ya, seed)
-    c = _mat_hash01(xa, yb, seed); d = _mat_hash01(xb, yb, seed)
+    x0 = int(math.floor(u))
+    y0 = int(math.floor(v))
+    fx = u - x0
+    fy = v - y0
+    sx = fx * fx * (3.0 - 2.0 * fx)
+    sy = fy * fy * (3.0 - 2.0 * fy)
+    xa = x0 % period
+    xb = (x0 + 1) % period
+    ya = y0 % period
+    yb = (y0 + 1) % period
+    a = _mat_hash01(xa, ya, seed)
+    b = _mat_hash01(xb, ya, seed)
+    c = _mat_hash01(xa, yb, seed)
+    d = _mat_hash01(xb, yb, seed)
     return (a + (b - a) * sx) * (1.0 - sy) + (c + (d - c) * sx) * sy
 
 
 def _mat_fbm(u, v, period, seed):
-    val = 0.0; amp = 1.0; norm = 0.0; p = period
+    val = 0.0
+    amp = 1.0
+    norm = 0.0
+    p = period
     for o in range(3):
         val += amp * _mat_vnoise(u * p, v * p, p, seed + o * 1013)
-        norm += amp; amp *= 0.5; p *= 2
+        norm += amp
+        amp *= 0.5
+        p *= 2
     return val / norm
 
 
 def _mat_hsv(h, s, v):
     h = h % 1.0
-    i = int(h * 6.0); f = h * 6.0 - i
-    p = v * (1.0 - s); q = v * (1.0 - f * s); t = v * (1.0 - (1.0 - f) * s)
+    i = int(h * 6.0)
+    f = h * 6.0 - i
+    p = v * (1.0 - s)
+    q = v * (1.0 - f * s)
+    t = v * (1.0 - (1.0 - f) * s)
     r, g, b = [(v, t, p), (q, v, p), (p, v, t), (p, q, v), (t, p, v), (v, p, q)][i % 6]
-    return int(max(0, min(255, round(r * 255)))), int(max(0, min(255, round(g * 255)))), int(max(0, min(255, round(b * 255))))
+    return (
+        int(max(0, min(255, round(r * 255)))),
+        int(max(0, min(255, round(g * 255)))),
+        int(max(0, min(255, round(b * 255)))),
+    )
 
 
 def _mat_png(n, r, g, b):
     def chunk(tag, payload):
-        return (_mat_struct.pack('>I', len(payload)) + tag + payload +
-                _mat_struct.pack('>I', _mat_zlib.crc32(tag + payload) & 0xFFFFFFFF))
+        return (
+            _mat_struct.pack('>I', len(payload))
+            + tag
+            + payload
+            + _mat_struct.pack('>I', _mat_zlib.crc32(tag + payload) & 0xFFFFFFFF)
+        )
+
     raw = bytearray()
     for y in range(n):
         raw.append(0)
         start = y * n
         for i in range(start, start + n):
             raw.extend((max(0, min(255, int(r[i]))), max(0, min(255, int(g[i]))), max(0, min(255, int(b[i])))))
-    return (b'\x89PNG\r\n\x1a\n' +
-            chunk(b'IHDR', _mat_struct.pack('>IIBBBBB', n, n, 8, 2, 0, 0, 0)) +
-            chunk(b'IDAT', _mat_zlib.compress(bytes(raw), 6)) +
-            chunk(b'IEND', b''))
+    return (
+        b'\x89PNG\r\n\x1a\n'
+        + chunk(b'IHDR', _mat_struct.pack('>IIBBBBB', n, n, 8, 2, 0, 0, 0))
+        + chunk(b'IDAT', _mat_zlib.compress(bytes(raw), 6))
+        + chunk(b'IEND', b'')
+    )
 
 
 def _mat_local_maps(prompt, seed_text=''):
@@ -7396,10 +8369,14 @@ def _mat_local_maps(prompt, seed_text=''):
         style = 'generic'
     digest = _mat_hashlib.sha256((prompt + '\n' + str(seed_text)).encode('utf-8')).digest()
     seed = int.from_bytes(digest[:4], 'big')
-    hue = ((seed % 360) / 360.0)
+    hue = (seed % 360) / 360.0
     total = n * n
-    cr = [0] * total; cg = [0] * total; cb = [0] * total
-    height = [0.0] * total; metal = [0] * total; rough = [0] * total
+    cr = [0] * total
+    cg = [0] * total
+    cb = [0] * total
+    height = [0.0] * total
+    metal = [0] * total
+    rough = [0] * total
     tau = 2.0 * math.pi
     warm_metal = any(w in t for w in ('gold', 'brass', 'bronze', 'copper', 'золот', 'бронз', 'медн'))
     for y in range(n):
@@ -7409,7 +8386,9 @@ def _mat_local_maps(prompt, seed_text=''):
             i = y * n + x
             noise = _mat_fbm(u, v, 4, seed)
             fine = _mat_vnoise(u * 24, v * 24, 24, seed + 71)
-            h = noise; met = 0.0; rg = 0.7
+            h = noise
+            met = 0.0
+            rg = 0.7
             if style == 'wood':
                 plank = int(u * 4) % 4
                 seam = 1.0 if abs((u * 4) - round(u * 4)) < 0.035 else 0.0
@@ -7419,11 +8398,18 @@ def _mat_local_maps(prompt, seed_text=''):
                 cr[i] = int(min(255, (118 + 58 * grain) * b * (0.88 + 0.2 * noise)))
                 cg[i] = int(min(255, (75 + 38 * grain) * b * (0.86 + 0.2 * noise)))
                 cb[i] = int(min(255, (40 + 22 * grain) * b * (0.84 + 0.2 * noise)))
-                if seam: cr[i] = int(cr[i] * 0.55); cg[i] = int(cg[i] * 0.55); cb[i] = int(cb[i] * 0.55)
-                met = 0.02; rg = 0.68 + 0.2 * fine
+                if seam:
+                    cr[i] = int(cr[i] * 0.55)
+                    cg[i] = int(cg[i] * 0.55)
+                    cb[i] = int(cb[i] * 0.55)
+                met = 0.02
+                rg = 0.68 + 0.2 * fine
             elif style == 'brick':
-                rows = 8; cols = 4
-                rf = v * rows; row = int(rf) % rows; fy = rf - math.floor(rf)
+                rows = 8
+                cols = 4
+                rf = v * rows
+                row = int(rf) % rows
+                fy = rf - math.floor(rf)
                 xf = u * cols + (0.5 if row % 2 else 0.0)
                 fx = xf - math.floor(xf)
                 mortar = fx < 0.045 or fx > 0.955 or fy < 0.09 or fy > 0.91
@@ -7458,23 +8444,29 @@ def _mat_local_maps(prompt, seed_text=''):
                 cr[i] = int(36 + 42 * fine + 18 * noise)
                 cg[i] = int(92 + 76 * noise + 24 * fine)
                 cb[i] = int(28 + 38 * fine + 12 * noise)
-                met = 0.0; rg = 0.82 + 0.13 * fine
+                met = 0.0
+                rg = 0.82 + 0.13 * fine
             elif style == 'sand':
                 ripple = 0.5 + 0.5 * math.sin((u * 6.0 + v * 2.0 + noise * 0.6) * tau)
                 h = 0.35 + 0.4 * noise + 0.25 * ripple
                 cr[i] = int(188 + 42 * noise + 12 * fine)
                 cg[i] = int(158 + 42 * ripple + 12 * noise)
                 cb[i] = int(102 + 30 * noise + 10 * fine)
-                met = 0.0; rg = 0.86 + 0.1 * fine
+                met = 0.0
+                rg = 0.86 + 0.1 * fine
             elif style == 'marble':
                 vein = 0.5 + 0.5 * math.sin((u * 3.0 + v * 2.0 + noise * 1.8) * tau)
                 vein = min(1.0, abs(vein - 0.5) * 4.0)
                 h = 0.45 + 0.3 * noise + 0.25 * vein
                 base = 190 + 42 * noise
-                cr[i] = int(base + 8 * vein); cg[i] = int(base + 5 * vein); cb[i] = int(base + 10 * vein)
-                cr[i] = int(cr[i] * (0.78 + 0.22 * vein)); cg[i] = int(cg[i] * (0.78 + 0.22 * vein))
+                cr[i] = int(base + 8 * vein)
+                cg[i] = int(base + 5 * vein)
+                cb[i] = int(base + 10 * vein)
+                cr[i] = int(cr[i] * (0.78 + 0.22 * vein))
+                cg[i] = int(cg[i] * (0.78 + 0.22 * vein))
                 cb[i] = int(cb[i] * (0.78 + 0.22 * vein))
-                met = 0.03; rg = 0.22 + 0.2 * noise
+                met = 0.03
+                rg = 0.22 + 0.2 * noise
             elif style == 'lava':
                 split = abs(math.sin((u * 3.0 + v * 2.0 + noise * 1.4) * tau))
                 hot = max(0.0, 1.0 - split * 3.2) ** 2
@@ -7482,42 +8474,56 @@ def _mat_local_maps(prompt, seed_text=''):
                 cr[i] = int(34 + 24 * noise + 221 * hot)
                 cg[i] = int(26 + 18 * noise + 104 * hot)
                 cb[i] = int(22 + 14 * noise + 18 * hot)
-                met = 0.04; rg = 0.72 + 0.18 * fine - 0.15 * hot
+                met = 0.04
+                rg = 0.72 + 0.18 * fine - 0.15 * hot
             elif style == 'ice':
                 crack = min(1.0, abs(math.sin((u * 4.0 + v * 3.0 + noise * 1.5) * tau)) * 2.5)
                 h = 0.4 + 0.35 * noise + 0.25 * crack
                 cr[i] = int(150 + 60 * crack + 25 * noise)
                 cg[i] = int(190 + 45 * crack + 25 * noise)
                 cb[i] = int(215 + 32 * crack + 18 * noise)
-                met = 0.06; rg = 0.12 + 0.16 * noise
+                met = 0.06
+                rg = 0.12 + 0.16 * noise
             elif style == 'fabric':
                 weave = 0.5 + 0.5 * math.sin(u * tau * 16) * math.sin(v * tau * 16)
                 h = 0.3 + 0.45 * weave + 0.25 * noise
                 base = _mat_hsv(hue, 0.38, 0.62 + 0.16 * weave)
                 cr[i], cg[i], cb[i] = base
-                met = 0.0; rg = 0.84 + 0.12 * fine
+                met = 0.0
+                rg = 0.84 + 0.12 * fine
             elif style == 'stone':
                 crack = min(1.0, abs(math.sin((u * 2.0 + v * 3.0 + noise * 2.0) * tau)) * 3.5)
                 h = 0.25 + 0.55 * noise + 0.2 * crack
                 base = int(92 + 68 * noise + 22 * fine)
-                cr[i] = int(base + 6 * crack); cg[i] = int(base + 4 * crack); cb[i] = int(base + 2 * crack)
-                met = 0.02; rg = 0.76 + 0.16 * fine
+                cr[i] = int(base + 6 * crack)
+                cg[i] = int(base + 4 * crack)
+                cb[i] = int(base + 2 * crack)
+                met = 0.02
+                rg = 0.76 + 0.16 * fine
             else:
                 h = noise
                 base = _mat_hsv(hue + 0.08 * (noise - 0.5), 0.45, 0.42 + 0.38 * noise + 0.15 * fine)
                 cr[i], cg[i], cb[i] = base
-                met = 0.08 + 0.08 * fine; rg = 0.55 + 0.28 * noise
+                met = 0.08 + 0.08 * fine
+                rg = 0.55 + 0.28 * noise
             height[i] = max(0.0, min(1.0, h))
             metal[i] = int(max(0, min(255, round(met * 255))))
             rough[i] = int(max(0, min(255, round(rg * 255))))
-    nr = [0] * total; ng = [0] * total; nb = [0] * total
+    nr = [0] * total
+    ng = [0] * total
+    nb = [0] * total
     for y in range(n):
-        ym = ((y - 1) % n) * n; yp = ((y + 1) % n) * n; row = y * n
+        ym = ((y - 1) % n) * n
+        yp = ((y + 1) % n) * n
+        row = y * n
         for x in range(n):
-            xm = (x - 1) % n; xp = (x + 1) % n
+            xm = (x - 1) % n
+            xp = (x + 1) % n
             dx = height[row + xp] - height[row + xm]
             dy = height[yp + x] - height[ym + x]
-            nx = -dx * 5.0; ny = -dy * 5.0; nz = 1.0
+            nx = -dx * 5.0
+            ny = -dy * 5.0
+            nz = 1.0
             inv = 1.0 / math.sqrt(nx * nx + ny * ny + nz * nz)
             nr[row + x] = int(max(0, min(255, round((nx * inv * 0.5 + 0.5) * 255))))
             ng[row + x] = int(max(0, min(255, round((ny * inv * 0.5 + 0.5) * 255))))
@@ -7536,8 +8542,12 @@ def api_material_local():
     data = data if isinstance(data, dict) else {}
     prompt = _mat_prompt(data.get('prompt'))
     if prompt is None:
-        return jsonify({'ok': False, 'error': _alang('Введите промпт (до 1000 символов)',
-                                                    'Enter a prompt (up to 1000 characters)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Введите промпт (до 1000 символов)', 'Enter a prompt (up to 1000 characters)'),
+            }
+        ), 400
     raw_seed = data.get('seed')
     seed_text = '' if raw_seed is None else str(raw_seed)[:120]
     try:
@@ -7573,6 +8583,7 @@ def api_material_map_file(token, kind):
 
 # --- applying a MaterialVariant to a selected Part ---
 
+
 def _mat_parse_map_value(raw, kind):
     """Normalizes one map property. Empty -> '', numeric id -> rbxassetid://N,
     localmat:<16 hex>:<kind> stays as-is. Returns None on an invalid value."""
@@ -7607,15 +8618,20 @@ def api_material_apply():
     studs = _mat_float(data.get('studsPerTile', 10.0))
     name_raw = data.get('name', 'GeneratedMaterial')
     if isinstance(name_raw, bool) or not isinstance(name_raw, str):
-        return jsonify({'ok': False, 'error': _alang('Имя материала должно быть строкой',
-                                                    'The material name must be a string')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Имя материала должно быть строкой', 'The material name must be a string')}
+        ), 400
     name = name_raw.strip() or 'GeneratedMaterial'
     name = name[:100]
     if base_material is None or base_material not in _MAT_BASE_VALUES:
         return jsonify({'ok': False, 'error': _alang('Неизвестный BaseMaterial', 'Unknown BaseMaterial')}), 400
     if studs is None or not (0.1 <= studs <= 1000.0):
-        return jsonify({'ok': False, 'error': _alang('StudsPerTile должен быть от 0.1 до 1000',
-                                                    'StudsPerTile must be from 0.1 to 1000')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('StudsPerTile должен быть от 0.1 до 1000', 'StudsPerTile must be from 0.1 to 1000'),
+            }
+        ), 400
     maps_in = data.get('maps')
     maps_in = maps_in if isinstance(maps_in, dict) else {}
     maps = {}
@@ -7634,8 +8650,9 @@ def api_material_apply():
             raw = ''
         val = _mat_parse_map_value(raw, kind)
         if val is None:
-            return jsonify({'ok': False, 'error': _alang(f'Некорректная карта: {kind}',
-                                                        f'Invalid map value: {kind}')}), 400
+            return jsonify(
+                {'ok': False, 'error': _alang(f'Некорректная карта: {kind}', f'Invalid map value: {kind}')}
+            ), 400
         maps[kind] = val
 
     with _collab_cond:
@@ -7646,8 +8663,7 @@ def api_material_apply():
         pmap = parsed['parent_map']
         allp = parsed['props']
         if ref is None or r2c.get(ref) not in PART_CLASSES:
-            return jsonify({'ok': False, 'error': _alang('Выберите Part в сцене',
-                                                        'Select a Part in the scene')}), 400
+            return jsonify({'ok': False, 'error': _alang('Выберите Part в сцене', 'Select a Part in the scene')}), 400
 
         collab_on = bool(_collab['on'] or _cg['on'])
         part_old = _collab_snapshot_props(parsed, ref, ['MaterialVariantSerialized', 'Material']) if collab_on else None
@@ -7667,8 +8683,11 @@ def api_material_apply():
         variant_ref = None
         if not new_service:
             for r in sorted(r2c):
-                if (r2c.get(r) == 'MaterialVariant' and pmap.get(r) == service_ref
-                        and str(allp.get(r, {}).get('Name', '')) == name):
+                if (
+                    r2c.get(r) == 'MaterialVariant'
+                    and pmap.get(r) == service_ref
+                    and str(allp.get(r, {}).get('Name', '')) == name
+                ):
                     variant_ref = r
                     break
         new_variant = variant_ref is None
@@ -7766,22 +8785,27 @@ def api_material_apply():
                 if new_variant:
                     redo.append(('put', variant_ref, 'MaterialVariant', service_ref, _copy.deepcopy(mv_props)))
                 else:
-                    redo.append(('props', variant_ref,
-                                 _collab_snapshot_props(parsed, variant_ref, names_snapshot)))
-                redo.append(('props', ref,
-                             _collab_snapshot_props(parsed, ref, ['MaterialVariantSerialized', 'Material'])))
+                    redo.append(('props', variant_ref, _collab_snapshot_props(parsed, variant_ref, names_snapshot)))
+                redo.append(
+                    ('props', ref, _collab_snapshot_props(parsed, ref, ['MaterialVariantSerialized', 'Material']))
+                )
                 cls, nm = _collab_obj(parsed, ref)
-                _collab_push('set', ref, nm, cls, prop='Material', undo=undo, redo=redo,
-                             coalesce=False)
+                _collab_push('set', ref, nm, cls, prop='Material', undo=undo, redo=redo, coalesce=False)
             except Exception:
                 traceback.print_exc()
 
-    return jsonify({
-        'ok': True, 'ref': ref, 'name': name, 'baseMaterial': base_material,
-        'studsPerTile': float(studs), 'maps': maps,
-        'service': {'ref': service_ref, 'created': new_service},
-        'materialVariant': {'ref': variant_ref, 'created': new_variant},
-    })
+    return jsonify(
+        {
+            'ok': True,
+            'ref': ref,
+            'name': name,
+            'baseMaterial': base_material,
+            'studsPerTile': float(studs),
+            'maps': maps,
+            'service': {'ref': service_ref, 'created': new_service},
+            'materialVariant': {'ref': variant_ref, 'created': new_variant},
+        }
+    )
 
 
 @flask_app.route('/material.js')
@@ -7813,8 +8837,12 @@ def _plugins_dir():
 
 
 def _plugin_valid_id(pid):
-    return (isinstance(pid, str) and bool(_PLUGIN_NAME_RE.match(pid)) and not pid.startswith('.')
-            and pid.lower().endswith(PLUGIN_EXTS))
+    return (
+        isinstance(pid, str)
+        and bool(_PLUGIN_NAME_RE.match(pid))
+        and not pid.startswith('.')
+        and pid.lower().endswith(PLUGIN_EXTS)
+    )
 
 
 def _plugin_path(pid):
@@ -7843,8 +8871,13 @@ def _plugins_state_save(d):
 
 
 def _plugin_entry(p, st):
-    return {'id': p.name, 'name': p.stem, 'kind': 'rbxm' if p.suffix.lower() == '.rbxm' else 'lua',
-            'size': p.stat().st_size, 'enabled': bool(st.get(p.name, True))}
+    return {
+        'id': p.name,
+        'name': p.stem,
+        'kind': 'rbxm' if p.suffix.lower() == '.rbxm' else 'lua',
+        'size': p.stat().st_size,
+        'enabled': bool(st.get(p.name, True)),
+    }
 
 
 def _plugin_string_size(s):
@@ -7880,7 +8913,9 @@ def _plugin_json_props(pp, nested=False):
     """Preserve the limits previously measured with len(json.dumps(...))."""
     out, size = {}, 0
     for key, value in pp.items():
-        if not nested and (not isinstance(key, str) or key in ('Name', 'Source', 'AttributesSerialize', 'Tags', 'SourceAssetId')):
+        if not nested and (
+            not isinstance(key, str) or key in ('Name', 'Source', 'AttributesSerialize', 'Tags', 'SourceAssetId')
+        ):
             continue
         try:
             value, length = _plugin_value(value)
@@ -7912,7 +8947,12 @@ def _plugin_items(path):
         cls = r2c[r]
         pp = props.get(r, {})
         name = pp.get('Name', cls)
-        it = {'ref': r, 'cls': cls, 'name': name if isinstance(name, str) else str(serialize_prop(name)), 'parent': pmap.get(r, -1)}
+        it = {
+            'ref': r,
+            'cls': cls,
+            'name': name if isinstance(name, str) else str(serialize_prop(name)),
+            'parent': pmap.get(r, -1),
+        }
         if cls in _SCRIPT_CLASSES_PLUGIN:
             source = pp.get('Source', '')
             it['source'] = source if isinstance(source, str) else str(serialize_prop(source))
@@ -7931,6 +8971,7 @@ def _plugin_items(path):
                 return True
             p, g = by_ref[p]['parent'], g + 1
         return False
+
     tops = [it for it in items if it['cls'] == 'Script' and not in_script(it)]
     if not tops:
         tops = [it for it in items if it['cls'] == 'LocalScript' and not in_script(it)]
@@ -7964,8 +9005,9 @@ def _plugin_source_response(p, parsed, raw=None):
     """Keep only the most recent bounded model response, never a live plugin state."""
     global _plugin_source_cache
     items, main, mains, truncated = parsed
-    response = jsonify({'ok': True, 'id': p.name, 'name': p.stem, 'main': main,
-                        'mains': mains, 'truncated': truncated, 'items': items})
+    response = jsonify(
+        {'ok': True, 'id': p.name, 'name': p.stem, 'main': main, 'mains': mains, 'truncated': truncated, 'items': items}
+    )
     if raw is not None and response.content_length <= PLUGIN_MAX_PROPS_BYTES:
         _plugin_source_cache = (p, raw, response.get_data())
     return response
@@ -7975,9 +9017,16 @@ def _plugin_store(name, raw):
     """Validates and saves a plugin file (the same name replaces the plugin = an update). Returns a Flask response."""
     p = _plugin_path(name)
     if p is None:
-        return jsonify({'ok': False, 'error': _alang('Нужен файл .lua, .luau или .rbxm', 'A .lua, .luau or .rbxm file is required')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Нужен файл .lua, .luau или .rbxm', 'A .lua, .luau or .rbxm file is required'),
+            }
+        ), 400
     if not raw or len(raw) > PLUGIN_MAX_BYTES:
-        return jsonify({'ok': False, 'error': _alang('Файл пустой или больше 8 МБ', 'The file is empty or larger than 8 MB')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Файл пустой или больше 8 МБ', 'The file is empty or larger than 8 MB')}
+        ), 400
     folder = _plugins_dir()
     folder.mkdir(parents=True, exist_ok=True)
     tmp = None
@@ -7986,14 +9035,18 @@ def _plugin_store(name, raw):
         with _ctmp.NamedTemporaryFile(dir=folder, prefix='.upload', suffix=p.suffix, delete=False) as f:
             tmp = Path(f.name)
             f.write(raw)
-        parsed = _plugin_items(tmp)   # also validates that an .rbxm parses
+        parsed = _plugin_items(tmp)  # also validates that an .rbxm parses
         if parsed[1] is None:
-            return jsonify({'ok': False, 'error': _alang('В файле нет Script/LocalScript', 'The file has no Script/LocalScript')}), 400
+            return jsonify(
+                {'ok': False, 'error': _alang('В файле нет Script/LocalScript', 'The file has no Script/LocalScript')}
+            ), 400
         if p.suffix.lower() == '.rbxm':
             _plugin_source_response(p, parsed, raw)
         os.replace(str(tmp), str(p))
     except Exception as e:
-        return jsonify({'ok': False, 'error': _alang('Не удалось прочитать плагин: ', 'Could not read the plugin: ') + str(e)}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Не удалось прочитать плагин: ', 'Could not read the plugin: ') + str(e)}
+        ), 400
     finally:
         try:
             if tmp is not None and tmp.exists():
@@ -8039,7 +9092,7 @@ def api_plugins_import_path():
     except OSError as e:
         return jsonify({'ok': False, 'error': str(e)}), 400
     try:
-        os.unlink(path)                           # a temporary copy, not needed any more
+        os.unlink(path)  # a temporary copy, not needed any more
     except OSError:
         pass
     return _plugin_store(_plugin_name_with_ext(d.get('name'), raw), raw)
@@ -8068,10 +9121,31 @@ def api_plugins_install_asset():
             break
     if raw is None:
         if not errors:
-            return jsonify({'ok': False, 'error': _alang('Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»', 'Neither an API key nor an account sign-in: set up either in the «Account» window')}), 400
-        return jsonify({'ok': False, 'error': _alang('Не удалось скачать ассет — ', 'Could not download the asset — ') + '; '.join(errors)}), 502
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang(
+                        'Нет ни API-ключа, ни входа в аккаунт: настройте любой в окне «Аккаунт»',
+                        'Neither an API key nor an account sign-in: set up either in the «Account» window',
+                    ),
+                }
+            ), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Не удалось скачать ассет — ', 'Could not download the asset — ') + '; '.join(errors),
+            }
+        ), 502
     if raw[:8] != b'<roblox!':
-        return jsonify({'ok': False, 'error': _alang('Это не бинарная модель .rbxm (XML-формат не поддерживается)', 'This is not a binary .rbxm model (the XML format is not supported)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Это не бинарная модель .rbxm (XML-формат не поддерживается)',
+                    'This is not a binary .rbxm model (the XML format is not supported)',
+                ),
+            }
+        ), 400
     title = _re.sub(r'[\\/:*?"<>|\x00-\x1f]', '', str(d.get('name') or '')).strip().lstrip('.')[:80] or 'Plugin'
     return _plugin_store(f'{title} ({asset_id}).rbxm', raw)
 
@@ -8149,8 +9223,20 @@ def api_plugin_animation(asset_id):
             items, _, _, truncated = _plugin_items(path)
     except Exception:
         return jsonify(ok=False, error=_alang('Ошибка чтения анимации', 'Could not read animation')), 400
-    allowed = {'KeyframeSequence', 'Keyframe', 'KeyframeMarker', 'Pose', 'NumberPose',
-               'Animation', 'Folder', 'Model', 'StringValue', 'BoolValue', 'IntValue', 'NumberValue'}
+    allowed = {
+        'KeyframeSequence',
+        'Keyframe',
+        'KeyframeMarker',
+        'Pose',
+        'NumberPose',
+        'Animation',
+        'Folder',
+        'Model',
+        'StringValue',
+        'BoolValue',
+        'IntValue',
+        'NumberValue',
+    }
     classes = {item['cls'] for item in items}
     if truncated or not classes <= allowed or not classes.intersection({'KeyframeSequence', 'Animation'}):
         return jsonify(ok=False, error=_alang('Ожидалась анимация', 'Expected an animation')), 400
@@ -8159,12 +9245,21 @@ def api_plugin_animation(asset_id):
 
 # Type inference alone would save these as integers and break links on export.
 def _plugin_prop_type(parsed, cls, key):
-    if key in ('PrimaryPart', 'Part0', 'Part1', 'Attachment0', 'Attachment1', 'CameraSubject', 'Adornee') or (cls == 'ObjectValue' and key == 'Value'):
+    if key in ('PrimaryPart', 'Part0', 'Part1', 'Attachment0', 'Attachment1', 'CameraSubject', 'Adornee') or (
+        cls == 'ObjectValue' and key == 'Value'
+    ):
         tid = 0x13
-    elif key in ('RigType', 'DisplayDistanceType', 'EasingStyle', 'EasingDirection', 'Material', 'Shape') or (cls == 'KeyframeSequence' and key == 'Priority'):
+    elif key in ('RigType', 'DisplayDistanceType', 'EasingStyle', 'EasingDirection', 'Material', 'Shape') or (
+        cls == 'KeyframeSequence' and key == 'Priority'
+    ):
         tid = 0x12
-    elif (cls, key) in (('Keyframe', 'Time'), ('Pose', 'Weight'), ('NumberPose', 'Weight'),
-                       ('NumberPose', 'Value'), ('Humanoid', 'HipHeight')):
+    elif (cls, key) in (
+        ('Keyframe', 'Time'),
+        ('Pose', 'Weight'),
+        ('NumberPose', 'Weight'),
+        ('NumberPose', 'Value'),
+        ('Humanoid', 'HipHeight'),
+    ):
         tid = 0x04
     elif cls == 'NumberValue' and key == 'Value':
         tid = 0x05
@@ -8183,8 +9278,12 @@ def api_plugin_insert():
         return jsonify(ok=False), 400
     items, parent = data.get('items'), data.get('parent')
     classes = parsed['referent_to_class']
-    if (type(parent) is not int or (parent != -1 and parent not in classes)
-            or not isinstance(items, list) or not 1 <= len(items) <= PLUGIN_MAX_ITEMS):
+    if (
+        type(parent) is not int
+        or (parent != -1 and parent not in classes)
+        or not isinstance(items, list)
+        or not 1 <= len(items) <= PLUGIN_MAX_ITEMS
+    ):
         return jsonify(ok=False), 400
     first = max(classes, default=0) + 1
     refs, new_classes, parents, props = {}, {}, {}, {}
@@ -8192,9 +9291,16 @@ def api_plugin_insert():
         if not isinstance(item, dict):
             return jsonify(ok=False), 400
         old, cls, pp = item.get('ref'), item.get('cls'), item.get('props')
-        if (type(old) is not int or old >= -1 or old in refs or not isinstance(cls, str)
-                or not cls or not isinstance(pp, dict) or not isinstance(pp.get('Name'), str)
-                or (i and (type(item.get('parent')) is not int or item['parent'] not in refs))):
+        if (
+            type(old) is not int
+            or old >= -1
+            or old in refs
+            or not isinstance(cls, str)
+            or not cls
+            or not isinstance(pp, dict)
+            or not isinstance(pp.get('Name'), str)
+            or (i and (type(item.get('parent')) is not int or item['parent'] not in refs))
+        ):
             return jsonify(ok=False), 400
         ref = first + i
         parents[ref] = refs[item['parent']] if i else parent
@@ -8232,8 +9338,10 @@ def api_plugins_scene():
     if not parsed:
         return jsonify({'ok': False, 'error': _alang('Карта не открыта', 'No place is open')}), 400
     pm, pr = parsed['parent_map'], parsed['props']
-    items = [[ref, cls, str(serialize_prop(pr.get(ref, {}).get('Name', cls))), pm.get(ref, -1)]
-             for ref, cls in parsed['referent_to_class'].items()]
+    items = [
+        [ref, cls, str(serialize_prop(pr.get(ref, {}).get('Name', cls))), pm.get(ref, -1)]
+        for ref, cls in parsed['referent_to_class'].items()
+    ]
     return jsonify({'ok': True, 'v': [id(parsed), _scene_version['v']], 'items': items})
 
 
@@ -8275,6 +9383,7 @@ _ASSET_PROXY_CACHE_MAX = 64
 # Old uncompressed files are compressed by a background task (cache_compact), once per file.
 import gzip as _cgzip
 import threading as _cthreading
+
 try:
     import zstandard as _czstd
 except Exception:  # no package (for example, a trimmed build) — we work through gzip
@@ -8284,9 +9393,11 @@ _CACHE_ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'
 _CACHE_GZIP_MAGIC = b'\x1f\x8b'
 _CACHE_CODEC_SUFFIXES = ('.zst', '.gz')
 _CACHE_SKIP_COMPRESS_CT = {'image/jpeg', 'audio/mpeg', 'audio/ogg', 'image/webp', 'video/mp4'}
-_CACHE_MIN_SIZE = 256        # smaller — no point
-_CACHE_MIN_GAIN = 0.90       # the compressed copy must be ≤ 90% of the original
-_CACHE_SKIP_INDEX = 'compact_skip.json'   # names that we have already tried and failed to compress (we don't retry on every launch)
+_CACHE_MIN_SIZE = 256  # smaller — no point
+_CACHE_MIN_GAIN = 0.90  # the compressed copy must be ≤ 90% of the original
+_CACHE_SKIP_INDEX = (
+    'compact_skip.json'  # names that we have already tried and failed to compress (we don't retry on every launch)
+)
 _cache_compact_started = False
 _cache_compact_lock = _cthreading.Lock()
 
@@ -8302,7 +9413,12 @@ def _cache_decode(data):
     """Decompresses a zstd/gzip stream by signature. An exception if it can't be decompressed."""
     if data[:4] == _CACHE_ZSTD_MAGIC:
         if _czstd is None:
-            raise RuntimeError(_alang('запись сжата zstd, а пакет zstandard не установлен', 'the entry is zstd-compressed, but the zstandard package is not installed'))
+            raise RuntimeError(
+                _alang(
+                    'запись сжата zstd, а пакет zstandard не установлен',
+                    'the entry is zstd-compressed, but the zstandard package is not installed',
+                )
+            )
         return _czstd.ZstdDecompressor().decompressobj().decompress(data)
     if data[:2] == _CACHE_GZIP_MAGIC:
         return _cgzip.decompress(data)
@@ -8363,7 +9479,7 @@ def _cache_name_ct(name):
     """'123__image_png.bin(.zst)' -> 'image/png'; for other files — application/octet-stream."""
     for sfx in _CACHE_CODEC_SUFFIXES:
         if name.endswith(sfx):
-            name = name[:-len(sfx)]
+            name = name[: -len(sfx)]
     if name.endswith('.json'):
         return 'application/json'
     if '__' in name and name.endswith('.bin'):
@@ -8375,8 +9491,14 @@ def cache_stats():
     """Cache sizes: how many files/bytes raw and compressed (and how much they would take without compression — for compressed ones
     taking the decompressed content size from the zstd/gzip header is not cheap, so we show the actual one)."""
     d = _asset_cache_dir()
-    st = {'codec': 'zstd' if _czstd is not None else 'gzip', 'raw_files': 0, 'raw_bytes': 0,
-          'compressed_files': 0, 'compressed_bytes': 0, 'total_bytes': 0}
+    st = {
+        'codec': 'zstd' if _czstd is not None else 'gzip',
+        'raw_files': 0,
+        'raw_bytes': 0,
+        'compressed_files': 0,
+        'compressed_bytes': 0,
+        'total_bytes': 0,
+    }
     for f in d.iterdir():
         if not f.is_file() or f.name.endswith('.tmp') or f.name == _CACHE_SKIP_INDEX:
             continue
@@ -8396,6 +9518,7 @@ def cache_compact():
     (atomically), then the raw original is deleted; the modification date is preserved (the avatar TTL is computed from it).
     -> {'compressed': N, 'saved_bytes': B, 'skipped': M}."""
     import json as _json
+
     d = _asset_cache_dir()
     idx_path = d / _CACHE_SKIP_INDEX
     try:
@@ -8405,8 +9528,13 @@ def cache_compact():
     done, saved, skipped, skip_changed = 0, 0, 0, False
     for f in list(d.iterdir()):
         name = f.name
-        if (not f.is_file() or name == _CACHE_SKIP_INDEX or name.endswith('.tmp')
-                or name.endswith(_CACHE_CODEC_SUFFIXES) or not (name.endswith('.bin') or name.endswith('.json'))):
+        if (
+            not f.is_file()
+            or name == _CACHE_SKIP_INDEX
+            or name.endswith('.tmp')
+            or name.endswith(_CACHE_CODEC_SUFFIXES)
+            or not (name.endswith('.bin') or name.endswith('.json'))
+        ):
             continue
         try:
             stt = f.stat()
@@ -8421,11 +9549,13 @@ def cache_compact():
                 done += 1
                 continue
             if len(raw) < _CACHE_MIN_SIZE:
-                skip[name] = stt.st_size; skip_changed = True
+                skip[name] = stt.st_size
+                skip_changed = True
                 continue
             sfx, comp = _cache_compress(raw)
             if len(comp) > len(raw) * _CACHE_MIN_GAIN:
-                skip[name] = stt.st_size; skip_changed = True   # doesn't shrink — we don't try again
+                skip[name] = stt.st_size
+                skip_changed = True  # doesn't shrink — we don't try again
                 skipped += 1
                 continue
             target = f.with_name(name + sfx)
@@ -8456,11 +9586,13 @@ def _start_cache_compaction_once():
 
     def _run():
         import time as _t
-        _t.sleep(10)   # we don't interfere with the app start and the first requests
+
+        _t.sleep(10)  # we don't interfere with the app start and the first requests
         try:
             cache_compact()
         except Exception:
             pass
+
     _cthreading.Thread(target=_run, daemon=True, name='asset-cache-compact').start()
 
 
@@ -8539,7 +9671,7 @@ def api_union_mesh():
                     pos, nrm = hit['position'], hit['normal']
                     hit = dict(hit)
                     hit['position'] = [pos[i] * k[i % 3] for i in range(len(pos))]
-                    nn = []   # the normal under non-uniform scaling: divide by k and normalize
+                    nn = []  # the normal under non-uniform scaling: divide by k and normalize
                     for i in range(0, len(nrm), 3):
                         x, y, z = nrm[i] / k[0], nrm[i + 1] / k[1], nrm[i + 2] / k[2]
                         ln = (x * x + y * y + z * z) ** 0.5 or 1.0
@@ -8575,13 +9707,14 @@ def api_asset_export():
     body = request.get_json(silent=True) or {}
     data_dir = Path(os.environ.get('RSW_DATA_DIR') or str(Path(__file__).parent)).resolve()
     ids = []
-    for x in (body.get('ids') or []):
+    for x in body.get('ids') or []:
         mm = _re.search(r'\d+', str(x))
         if mm and mm.group() not in ids:
             ids.append(mm.group())
     if len(ids) > 1:
         # Several assets — one ZIP (convenient to deliver as a single file). Unavailable ones are skipped and listed.
         import io as _io, zipfile as _zipfile, base64 as _b64
+
         buf = _io.BytesIO()
         got, missing = [], []
         with _zipfile.ZipFile(buf, 'w', _zipfile.ZIP_DEFLATED) as zf:
@@ -8593,12 +9726,26 @@ def api_asset_export():
                 if not raw:
                     missing.append(aid)
                     continue
-                ext = ('.mesh' if raw.startswith(b'version ') else '.png' if raw[:4] == b'\x89PNG' else
-                       '.ogg' if raw[:4] == b'OggS' else '.jpg' if raw[:2] == b'\xff\xd8' else '.bin')
+                ext = (
+                    '.mesh'
+                    if raw.startswith(b'version ')
+                    else '.png'
+                    if raw[:4] == b'\x89PNG'
+                    else '.ogg'
+                    if raw[:4] == b'OggS'
+                    else '.jpg'
+                    if raw[:2] == b'\xff\xd8'
+                    else '.bin'
+                )
                 zf.writestr('asset_%s%s' % (aid, ext), raw)
                 got.append(aid)
         if not got:
-            return jsonify({'ok': False, 'error': _alang('ни один ассет не получен: ', 'no asset was received: ') + ', '.join(missing)}), 502
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang('ни один ассет не получен: ', 'no asset was received: ') + ', '.join(missing),
+                }
+            ), 502
         zname = 'assets_%d.zip' % len(got)
         zbytes = buf.getvalue()
         res = {'ok': True, 'name': zname, 'size': len(zbytes), 'got': got, 'missing': missing}
@@ -8649,6 +9796,7 @@ def decode_csgmdl(blob):
     32 bytes of id/hash, u32 vertex count, u32 vertex stride (84), vertices (position = 3 floats at the start of a record),
     u32 index count, u32 indices (triangles)."""
     import struct as _st
+
     blob = bytes(blob)
     if len(blob) < 60:
         return None
@@ -8692,7 +9840,10 @@ def decode_csgmdl(blob):
             a, b, c = pos[idx[t]], pos[idx[t + 1]], pos[idx[t + 2]]
             u = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
             v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
-            areas.append(((u[1] * v[2] - u[2] * v[1]) ** 2 + (u[2] * v[0] - u[0] * v[2]) ** 2 + (u[0] * v[1] - u[1] * v[0]) ** 2) ** 0.5)
+            areas.append(
+                ((u[1] * v[2] - u[2] * v[1]) ** 2 + (u[2] * v[0] - u[0] * v[2]) ** 2 + (u[0] * v[1] - u[1] * v[0]) ** 2)
+                ** 0.5
+            )
         for t in range(cnt // 3):
             for k in range(3):
                 p = pos[idx[t * 3 + k]]
@@ -8705,16 +9856,28 @@ def decode_csgmdl(blob):
                 sx = sy = sz = 0.0
                 for f in by_pos[(round(p[0], 4), round(p[1], 4), round(p[2], 4))]:
                     nf = normals[f]
-                    if nf[0] * n0[0] + nf[1] * n0[1] + nf[2] * n0[2] > 0.766:   # cos(40 deg)
-                        sx += nf[0] * areas[f]; sy += nf[1] * areas[f]; sz += nf[2] * areas[f]
+                    if nf[0] * n0[0] + nf[1] * n0[1] + nf[2] * n0[2] > 0.766:  # cos(40 deg)
+                        sx += nf[0] * areas[f]
+                        sy += nf[1] * areas[f]
+                        sz += nf[2] * areas[f]
                 ln = (sx * sx + sy * sy + sz * sz) ** 0.5
                 smooth.append((sx / ln, sy / ln, sz / ln) if ln > 1e-12 else n0)
-        return {'positions': pos, 'normals': smooth, 'index': idx,
-                'normal_index': list(range(cnt)), 'triangles': cnt // 3}
+        return {
+            'positions': pos,
+            'normals': smooth,
+            'index': idx,
+            'normal_index': list(range(cnt)),
+            'triangles': cnt // 3,
+        }
     except Exception:
         pass
-    return {'positions': pos, 'normals': normals, 'index': idx,
-            'normal_index': [t // 3 for t in range(cnt)], 'triangles': cnt // 3}
+    return {
+        'positions': pos,
+        'normals': normals,
+        'index': idx,
+        'normal_index': [t // 3 for t in range(cnt)],
+        'triangles': cnt // 3,
+    }
 
 
 def rbxm_mesh_from_bytes(raw):
@@ -8723,6 +9886,7 @@ def rbxm_mesh_from_bytes(raw):
     MeshId, or None. info: a short text describing the container (classes, union data sizes) for the log when there is no result."""
     import os as _os, tempfile as _tmp, collections as _col
     from rbxl_parser import parse_rbxl as _parse, decode_solid_mesh
+
     fd, path = _tmp.mkstemp(suffix='.rbxm')
     try:
         with _os.fdopen(fd, 'wb') as f:
@@ -8739,6 +9903,7 @@ def rbxm_mesh_from_bytes(raw):
         if isinstance(v, int) and 0 <= v < len(ss):
             return len(ss[v][1])
         return len(v) if isinstance(v, (bytes, bytearray, str)) else 0
+
     classes = _col.Counter(sub['referent_to_class'].values())
     best, mesh_id, notes = None, None, []
 
@@ -8752,16 +9917,17 @@ def rbxm_mesh_from_bytes(raw):
         cands = [b]
         k = b.find(b'SolidMesh')
         if k >= 14:
-            cands.append(b[k - 14:])
+            cands.append(b[k - 14 :])
         z = b.find(b'\x28\xb5\x2f\xfd')
         if z >= 0:
             try:
                 import zstandard as _zs
+
                 d = _zs.ZstdDecompressor().decompressobj().decompress(b[z:])
                 cands.append(d)
                 k = d.find(b'SolidMesh')
                 if k >= 14:
-                    cands.append(d[k - 14:])
+                    cands.append(d[k - 14 :])
             except Exception:
                 pass
         for c in cands:
@@ -8770,17 +9936,18 @@ def rbxm_mesh_from_bytes(raw):
             except Exception:
                 continue
         return None
+
     for ref, cls in sub['referent_to_class'].items():
         pr = sub['props'].get(ref, {})
         if cls == 'PartOperationAsset':
             m = None
             if blob_of(pr.get('MeshData')):
                 try:
-                    m = decode_csgmdl(blob_of(pr.get('MeshData')))   # the real render mesh
+                    m = decode_csgmdl(blob_of(pr.get('MeshData')))  # the real render mesh
                 except Exception:
                     m = None
             if not m:
-                m = union_mesh_from_parsed(sub, ref)   # SolidMeshHolder / ChildData (boxes) as in a UnionOperation
+                m = union_mesh_from_parsed(sub, ref)  # SolidMeshHolder / ChildData (boxes) as in a UnionOperation
             if not m:
                 for k, v in pr.items():
                     b = blob_of(v)
@@ -8789,20 +9956,40 @@ def rbxm_mesh_from_bytes(raw):
             if m and (best is None or m['triangles'] > best['triangles']):
                 best = m
             elif not m and len(notes) < 2:
-                notes.append('PartOperationAsset: ' + ', '.join('%s=%dB[%s]' % (k, len(b), b[:8].hex()) for k, v in pr.items()
-                             if len(b := blob_of(v)) > 0))
+                notes.append(
+                    'PartOperationAsset: '
+                    + ', '.join(
+                        '%s=%dB[%s]' % (k, len(b), b[:8].hex()) for k, v in pr.items() if len(b := blob_of(v)) > 0
+                    )
+                )
         elif cls == 'UnionOperation':
             m = union_mesh_from_parsed(sub, ref)
             if m and (best is None or m['triangles'] > best['triangles']):
                 best = m
             elif not m and len(notes) < 3:
-                notes.append('Union: ' + ', '.join('%s=%dB' % (k, blen(pr.get(k))) for k in
-                             ('SolidMeshHolder', 'ChildData', 'ChildData2', 'MeshData', 'MeshData2', 'PhysicalConfigData')))
+                notes.append(
+                    'Union: '
+                    + ', '.join(
+                        '%s=%dB' % (k, blen(pr.get(k)))
+                        for k in (
+                            'SolidMeshHolder',
+                            'ChildData',
+                            'ChildData2',
+                            'MeshData',
+                            'MeshData2',
+                            'PhysicalConfigData',
+                        )
+                    )
+                )
         elif cls == 'MeshPart' and mesh_id is None:
             mm = _re.search(r'\d+', str(pr.get('MeshId') or ''))
             if mm:
                 mesh_id = mm.group()
-    info = 'classes: ' + ', '.join('%s x%d' % kv for kv in classes.most_common(8)) + ('; ' + '; '.join(notes) if notes else '')
+    info = (
+        'classes: '
+        + ', '.join('%s x%d' % kv for kv in classes.most_common(8))
+        + ('; ' + '; '.join(notes) if notes else '')
+    )
     if best:
         return union_mesh_render_json(best), info
     if mesh_id:
@@ -8811,7 +9998,7 @@ def rbxm_mesh_from_bytes(raw):
 
 
 _RBXM_MESH_MEM = {}
-_RBXM_MESH_VER = 'v2'   # change it when decode_csgmdl / the normals change: the old disk entries are then ignored
+_RBXM_MESH_VER = 'v2'  # change it when decode_csgmdl / the normals change: the old disk entries are then ignored
 
 
 def _rbxm_mesh_cache_get(asset_id):
@@ -8834,8 +10021,11 @@ def _rbxm_mesh_cache_get(asset_id):
 def _rbxm_mesh_cache_put(asset_id, res):
     _RBXM_MESH_MEM[asset_id + _RBXM_MESH_VER] = res
     try:
-        _asset_cache_disk_put('rbxmesh' + _RBXM_MESH_VER + asset_id, 'application/json',
-                              json.dumps(res, separators=(',', ':')).encode('utf-8'))
+        _asset_cache_disk_put(
+            'rbxmesh' + _RBXM_MESH_VER + asset_id,
+            'application/json',
+            json.dumps(res, separators=(',', ':')).encode('utf-8'),
+        )
     except Exception:
         pass
 
@@ -8876,7 +10066,7 @@ def api_asset_proxy():
     direct fetch from the client to assetdelivery.roblox.com/apis.roblox.com,
     because of CORS — those domains don't send headers that allow the browser to
     read the response from an arbitrary origin.
-    
+
     Order of attempts (both branches are really tried, not "either/or"):
     1) Open Cloud (x-api-key, see _rbx_get_bytes_opencloud) — the official
     path, if ROBLOX_API_KEY is configured.
@@ -8918,8 +10108,7 @@ def api_asset_proxy():
     cookie_error = None
     if raw_bytes is None:
         try:
-            raw_bytes = _rbx_get_bytes(
-                f'https://assetdelivery.roblox.com/v1/asset/?id={asset_id}')
+            raw_bytes = _rbx_get_bytes(f'https://assetdelivery.roblox.com/v1/asset/?id={asset_id}')
         except Exception as e:
             cookie_error = str(e)
 
@@ -8930,8 +10119,11 @@ def api_asset_proxy():
         thumb = _ASSET_THUMB_CACHE.get(asset_id)
         if thumb is None:
             try:
-                d = _rbx_get_json('https://thumbnails.roblox.com/v1/assets?assetIds=' + asset_id +
-                                  '&returnPolicy=PlaceHolder&size=420x420&format=Png&isCircular=false')
+                d = _rbx_get_json(
+                    'https://thumbnails.roblox.com/v1/assets?assetIds='
+                    + asset_id
+                    + '&returnPolicy=PlaceHolder&size=420x420&format=Png&isCircular=false'
+                )
                 row = (d.get('data') or [{}])[0] if isinstance(d, dict) else {}
                 if row.get('state') == 'Completed' and row.get('imageUrl'):
                     thumb = _rbx_get_bytes(row['imageUrl'])
@@ -8949,8 +10141,7 @@ def api_asset_proxy():
             parts.append(f'Open Cloud: {opencloud_error}')
         if cookie_error:
             has_cookie = _roblox_cookie() is not None
-            parts.append(
-                f'{"cookie" if has_cookie else "anonymous (no cookie)"}: {cookie_error}')
+            parts.append(f'{"cookie" if has_cookie else "anonymous (no cookie)"}: {cookie_error}')
         return Response('asset fetch failed — ' + '; '.join(parts), status=502)
 
     # An asset may turn out to be not an image but an XML wrapper (Decal, Shirt, Pants,
@@ -8963,7 +10154,8 @@ def api_asset_proxy():
             break
         m_in = _re.search(
             rb'<Content name="(?:ShirtTemplate|PantsTemplate|Texture|Graphic|Image|ColorMap)">\s*<url>[^<]*?(\d+)</url>',
-            raw_bytes)
+            raw_bytes,
+        )
         if not m_in or m_in.group(1).decode() == asset_id:
             break
         inner_id = m_in.group(1).decode()
@@ -8972,8 +10164,7 @@ def api_asset_proxy():
             inner_bytes = _rbx_get_bytes_opencloud(inner_id)
         except Exception:
             try:
-                inner_bytes = _rbx_get_bytes(
-                    f'https://assetdelivery.roblox.com/v1/asset/?id={inner_id}')
+                inner_bytes = _rbx_get_bytes(f'https://assetdelivery.roblox.com/v1/asset/?id={inner_id}')
             except Exception:
                 inner_bytes = None
         if not inner_bytes:
@@ -8989,7 +10180,7 @@ def api_asset_proxy():
         content_type = 'image/jpeg'
     elif raw_bytes[:4] == b'OggS':
         content_type = 'audio/ogg'
-    elif raw_bytes[:3] == b'ID3' or (raw_bytes[:1] == b'\xff' and len(raw_bytes) > 1 and (raw_bytes[1] & 0xe0) == 0xe0):
+    elif raw_bytes[:3] == b'ID3' or (raw_bytes[:1] == b'\xff' and len(raw_bytes) > 1 and (raw_bytes[1] & 0xE0) == 0xE0):
         # An MP3 without an ID3 tag starts right with a frame: the 11-bit sync word
         # 0xFFE (the first byte FF, the second byte's top 3 bits are
         # ones too) — the low bits of the second byte encode the MPEG version/layer
@@ -9046,11 +10237,15 @@ def api_roblox_avatar3d_status():
     if not user_id.isdigit():
         return jsonify({'ok': False, 'error': _alang('userId должен быть числом', 'userId must be a number')}), 400
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': 'not_logged_in',
-                        'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.')}), 401
+        return jsonify(
+            {
+                'ok': False,
+                'error': 'not_logged_in',
+                'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.'),
+            }
+        ), 401
     try:
-        resp = _rbx_get_json(
-            f'https://thumbnails.roblox.com/v1/users/avatar-3d?userId={user_id}')
+        resp = _rbx_get_json(f'https://thumbnails.roblox.com/v1/users/avatar-3d?userId={user_id}')
 
         if isinstance(resp, dict) and 'data' in resp and resp['data']:
             item = resp['data'][0]
@@ -9060,28 +10255,34 @@ def api_roblox_avatar3d_status():
             item = resp
         elif isinstance(resp, dict) and resp.get('errors'):
             reason = resp['errors'][0].get('message', _alang('нет описания', 'no description'))
-            return jsonify({
-                'ok': False,
-                'error': reason,
-                'message': f'Roblox rejected the request: {reason}. Try signing out and signing in again.',
-            }), 502
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': reason,
+                    'message': f'Roblox rejected the request: {reason}. Try signing out and signing in again.',
+                }
+            ), 502
         else:
             # An unfamiliar format — we show the whole raw response so that
             # it is possible to understand what Roblox really sent (for example,
             # an anti-bot check HTML page instead of JSON).
             raw = json.dumps(resp, ensure_ascii=False)[:400]
-            return jsonify({
-                'ok': False,
-                'error': 'unexpected_response_shape',
-                'message': f"Roblox returned a response format the script does not understand. Raw response: {raw}",
-            }), 502
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': 'unexpected_response_shape',
+                    'message': f"Roblox returned a response format the script does not understand. Raw response: {raw}",
+                }
+            ), 502
         state_ = item.get('state')
-        return jsonify({
-            'ok': True,
-            'state': state_,
-            'ready': state_ == 'Completed',
-            'bundleUrl': item.get('imageUrl') if state_ == 'Completed' else None,
-        })
+        return jsonify(
+            {
+                'ok': True,
+                'state': state_,
+                'ready': state_ == 'Completed',
+                'bundleUrl': item.get('imageUrl') if state_ == 'Completed' else None,
+            }
+        )
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 502
 
@@ -9092,13 +10293,13 @@ def api_roblox_avatar3d_fetch():
     ready=true — immediately downloads obj/mtl/textures from the already ready
     bundleUrl (without waiting again) and packs them into ONE .zip
     written to disk (not base64 in JSON — see below).
-    
+
     userId is needed for the file name, savePath is the folder to put the zip in
     (on Android the client passes window.AndroidBridge.getDataDir(),
     because the server can't write directly to a place chosen by the user —
     it has no access to the SAF Uri; see androidSaveConfirm() in
     index.html, the same pattern already used for .rbxl).
-    
+
     Previously the files were returned as base64 inside JSON, and on the client
     an <a download> with a blob: URL was created — inside Android WebView this is
     NOT a real download, the link was just "clicked into nowhere" and
@@ -9110,12 +10311,19 @@ def api_roblox_avatar3d_fetch():
     user_id = request.args.get('userId', '').strip() or 'unknown'
     save_dir = request.args.get('savePath', '').strip()
     if not bundle_url.startswith('https://'):
-        return jsonify({'ok': False, 'error': _alang('bundleUrl отсутствует или некорректен', 'bundleUrl is missing or invalid')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('bundleUrl отсутствует или некорректен', 'bundleUrl is missing or invalid')}
+        ), 400
     if not save_dir:
         return jsonify({'ok': False, 'error': _alang('savePath отсутствует', 'savePath is missing')}), 400
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': 'not_logged_in',
-                        'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.')}), 401
+        return jsonify(
+            {
+                'ok': False,
+                'error': 'not_logged_in',
+                'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.'),
+            }
+        ), 401
     try:
         bundle = _rbx_get_json(bundle_url)
 
@@ -9128,17 +10336,18 @@ def api_roblox_avatar3d_fetch():
         with _cf.ThreadPoolExecutor(max_workers=max(2, len(tex_hashes) + 2)) as pool:
             obj_future = pool.submit(_rbx_download_cdn, bundle['obj'])
             mtl_future = pool.submit(_rbx_download_cdn, bundle['mtl'])
-            tex_futures = [pool.submit(_rbx_download_cdn, h)
-                           for h in tex_hashes]
+            tex_futures = [pool.submit(_rbx_download_cdn, h) for h in tex_hashes]
 
             obj_bytes = obj_future.result()
             mtl_bytes = mtl_future.result()
             tex_files = []
             for tex_hash, fut in zip(tex_hashes, tex_futures):
-                tex_files.append((
-                    _re.sub(r'[^a-zA-Z0-9._-]+', '_', tex_hash) + '.png',
-                    fut.result(),
-                ))
+                tex_files.append(
+                    (
+                        _re.sub(r'[^a-zA-Z0-9._-]+', '_', tex_hash) + '.png',
+                        fut.result(),
+                    )
+                )
 
         # BUG FIX: Roblox serves .mtl with texture references WITHOUT
         # an extension (for example "map_Kd 30DAY-abc123"), while we save the files
@@ -9161,10 +10370,8 @@ def api_roblox_avatar3d_fetch():
             zf.writestr('avatar.mtl', mtl_bytes)
             for name, data in tex_files:
                 zf.writestr(name, data)
-            meta = {'userId': user_id, 'camera': bundle.get(
-                'camera'), 'aabb': bundle.get('aabb')}
-            zf.writestr('meta.json', json.dumps(
-                meta, ensure_ascii=False, indent=2))
+            meta = {'userId': user_id, 'camera': bundle.get('camera'), 'aabb': bundle.get('aabb')}
+            zf.writestr('meta.json', json.dumps(meta, ensure_ascii=False, indent=2))
 
         response = {
             'ok': True,
@@ -9180,8 +10387,7 @@ def api_roblox_avatar3d_fetch():
             response['obj_text'] = obj_bytes.decode('utf-8', 'replace')
             response['mtl_text'] = mtl_text
             response['textures'] = [
-                {'name': name, 'data_url': 'data:image/png;base64,' +
-                    _b64.b64encode(data).decode('ascii')}
+                {'name': name, 'data_url': 'data:image/png;base64,' + _b64.b64encode(data).decode('ascii')}
                 for name, data in tex_files
             ]
         return jsonify(response)
@@ -9259,8 +10465,12 @@ def api_lighting():
     for r, c in r2c.items():
         if c == 'Atmosphere' and pmap.get(r) == lref:
             ap = props.get(r, {})
-            atmosphere = {'color': _rgb01(ap.get('Color')), 'density': num(ap.get('Density'), 0.0),
-                          'haze': num(ap.get('Haze'), 0.0), 'offset': num(ap.get('Offset'), 0.0)}
+            atmosphere = {
+                'color': _rgb01(ap.get('Color')),
+                'density': num(ap.get('Density'), 0.0),
+                'haze': num(ap.get('Haze'), 0.0),
+                'offset': num(ap.get('Offset'), 0.0),
+            }
             break
 
     lights = []
@@ -9271,7 +10481,7 @@ def api_lighting():
         if lpr.get('Enabled') is False:
             continue
         if not _ref_in_world(r, pmap, r2c):
-            continue    # lamps of room templates from ServerStorage took MAX_MAP_LIGHTS slots and lit up empty space
+            continue  # lamps of room templates from ServerStorage took MAX_MAP_LIGHTS slots and lit up empty space
         # the position — from the nearest ancestor with a CFrame (a Part, or an Attachment inside a Part)
         anc, pos = pmap.get(r), None
         for _ in range(4):
@@ -9288,9 +10498,11 @@ def api_lighting():
                         px, py, pz = get_pos(pcf)
                         m = get_rot_matrix(pcf)
                         lx, ly, lz = pos
-                        pos = (px + m[0]*lx + m[1]*ly + m[2]*lz,
-                               py + m[3]*lx + m[4]*ly + m[5]*lz,
-                               pz + m[6]*lx + m[7]*ly + m[8]*lz)
+                        pos = (
+                            px + m[0] * lx + m[1] * ly + m[2] * lz,
+                            py + m[3] * lx + m[4] * ly + m[5] * lz,
+                            pz + m[6] * lx + m[7] * ly + m[8] * lz,
+                        )
                 break
             anc = pmap.get(anc)
         if pos is None:
@@ -9314,13 +10526,26 @@ def api_lighting():
             direction = list(v)
         angle = num(lpr.get('Angle'), 90.0)
         flat = props.get(anc, {}).get('Size') or props.get(anc, {}).get('size')
-        if c == 'PointLight' and isinstance(flat, dict) and num(flat.get('y'), 9.0) <= 0.6 \
-                and min(num(flat.get('x'), 0.0), num(flat.get('z'), 0.0)) >= 1:
-            direction, angle = [0, -1, 0], 60.0    # a flat lamp panel: a soft ray downwards
-        lights.append({'ref': r, 'x': pos[0], 'y': pos[1], 'z': pos[2], 'b': b,
-                       'dir': direction, 'angle': angle,
-                       'range': num(lpr.get('Range'), 8.0),
-                       'color': _rgb01(lpr.get('Color')) or [1.0, 1.0, 1.0]})
+        if (
+            c == 'PointLight'
+            and isinstance(flat, dict)
+            and num(flat.get('y'), 9.0) <= 0.6
+            and min(num(flat.get('x'), 0.0), num(flat.get('z'), 0.0)) >= 1
+        ):
+            direction, angle = [0, -1, 0], 60.0  # a flat lamp panel: a soft ray downwards
+        lights.append(
+            {
+                'ref': r,
+                'x': pos[0],
+                'y': pos[1],
+                'z': pos[2],
+                'b': b,
+                'dir': direction,
+                'angle': angle,
+                'range': num(lpr.get('Range'), 8.0),
+                'color': _rgb01(lpr.get('Color')) or [1.0, 1.0, 1.0],
+            }
+        )
         if len(lights) >= MAX_MAP_LIGHTS:
             break
     # The skybox (six faces) and color correction — only what can be applied without post-processing
@@ -9335,11 +10560,23 @@ def api_lighting():
         elif c == 'ColorCorrectionEffect' and pmap.get(r) == lref and cc is None:
             cp = props.get(r, {})
             if cp.get('Enabled', True):
-                cc = {'brightness': num(cp.get('Brightness'), 0.0), 'contrast': num(cp.get('Contrast'), 0.0),
-                      'saturation': num(cp.get('Saturation'), 0.0),
-                      'tint': _rgb01(cp.get('TintColor')) or [1.0, 1.0, 1.0]}
-    return jsonify({'ok': True, 'found': True, 'lighting': lighting, 'atmosphere': atmosphere,
-                    'lights': lights, 'sky': sky, 'colorCorrection': cc})
+                cc = {
+                    'brightness': num(cp.get('Brightness'), 0.0),
+                    'contrast': num(cp.get('Contrast'), 0.0),
+                    'saturation': num(cp.get('Saturation'), 0.0),
+                    'tint': _rgb01(cp.get('TintColor')) or [1.0, 1.0, 1.0],
+                }
+    return jsonify(
+        {
+            'ok': True,
+            'found': True,
+            'lighting': lighting,
+            'atmosphere': atmosphere,
+            'lights': lights,
+            'sky': sky,
+            'colorCorrection': cc,
+        }
+    )
 
 
 _children_cache = {'pid': None, 'map': None}
@@ -9373,8 +10610,14 @@ def api_outfit_item(ref):
     p = props.get(ref, {})
     kids = _children_of(parsed)
     if cls == 'BodyColors':
-        keys = {'Head': 'HeadColor3', 'Torso': 'TorsoColor3', 'LeftArm': 'LeftArmColor3',
-                'RightArm': 'RightArmColor3', 'LeftLeg': 'LeftLegColor3', 'RightLeg': 'RightLegColor3'}
+        keys = {
+            'Head': 'HeadColor3',
+            'Torso': 'TorsoColor3',
+            'LeftArm': 'LeftArmColor3',
+            'RightArm': 'RightArmColor3',
+            'LeftLeg': 'LeftLegColor3',
+            'RightLeg': 'RightLegColor3',
+        }
         cols = {}
         for limb, pk in keys.items():
             c = _rgb01(p.get(pk))
@@ -9396,8 +10639,11 @@ def api_outfit_item(ref):
     if r2c[handle] == 'MeshPart':
         mid = _rbxassetid_num(hp.get('MeshId'))
         if mid:
-            mesh = {'kind': 'meshpart', 'meshId': mid,
-                    'textureId': _rbxassetid_num(hp.get('TextureID') or hp.get('TextureId'))}
+            mesh = {
+                'kind': 'meshpart',
+                'meshId': mid,
+                'textureId': _rbxassetid_num(hp.get('TextureID') or hp.get('TextureId')),
+            }
     else:
         for k in hkids:
             if r2c.get(k) == 'SpecialMesh':
@@ -9405,10 +10651,21 @@ def api_outfit_item(ref):
                 mid = _rbxassetid_num(sp.get('MeshId'))
                 if mid:
                     sc, of = sp.get('Scale') or {}, sp.get('Offset') or {}
-                    mesh = {'kind': 'special', 'meshId': mid,
-                            'textureId': _rbxassetid_num(sp.get('TextureId')),
-                            'scale': [safe_float(sc.get('x', 1), 1), safe_float(sc.get('y', 1), 1), safe_float(sc.get('z', 1), 1)],
-                            'offset': [safe_float(of.get('x', 0), 0), safe_float(of.get('y', 0), 0), safe_float(of.get('z', 0), 0)]}
+                    mesh = {
+                        'kind': 'special',
+                        'meshId': mid,
+                        'textureId': _rbxassetid_num(sp.get('TextureId')),
+                        'scale': [
+                            safe_float(sc.get('x', 1), 1),
+                            safe_float(sc.get('y', 1), 1),
+                            safe_float(sc.get('z', 1), 1),
+                        ],
+                        'offset': [
+                            safe_float(of.get('x', 0), 0),
+                            safe_float(of.get('y', 0), 0),
+                            safe_float(of.get('z', 0), 0),
+                        ],
+                    }
                 break
 
     weld = None
@@ -9416,8 +10673,11 @@ def api_outfit_item(ref):
         if r2c.get(k) in ('Weld', 'ManualWeld'):
             wp = props[k]
             p0 = wp.get('Part0')
-            weld = {'part0': props.get(p0, {}).get('Name') if p0 in props else None,
-                    'c0': _cf12(wp.get('C0')), 'c1': _cf12(wp.get('C1'))}
+            weld = {
+                'part0': props.get(p0, {}).get('Name') if p0 in props else None,
+                'c0': _cf12(wp.get('C0')),
+                'c1': _cf12(wp.get('C1')),
+            }
             break
     att = None
     for k in hkids:
@@ -9425,8 +10685,18 @@ def api_outfit_item(ref):
             ap = props[k]
             att = {'name': ap.get('Name'), 'cf': _cf12(ap.get('CFrame'))}
             break
-    return jsonify({'ok': True, 'cls': 'Accessory', 'name': p.get('Name'), 'mesh': mesh, 'size': size,
-                    'color': get_part_color(hp), 'weld': weld, 'attachment': att})
+    return jsonify(
+        {
+            'ok': True,
+            'cls': 'Accessory',
+            'name': p.get('Name'),
+            'mesh': mesh,
+            'size': size,
+            'color': get_part_color(hp),
+            'weld': weld,
+            'attachment': att,
+        }
+    )
 
 
 @flask_app.route('/api/tool_item/<int:ref>')
@@ -9447,8 +10717,10 @@ def api_tool_item(ref):
         stack = list(kids.get(k, [])) + stack
         if r2c.get(k) in BASE and isinstance(props.get(k, {}).get('CFrame'), dict):
             parts.append(k)
-    handle = next((k for k in kids.get(ref, []) if r2c.get(k) in BASE and props[k].get('Name') == 'Handle'),
-                  parts[0] if parts else None)
+    handle = next(
+        (k for k in kids.get(ref, []) if r2c.get(k) in BASE and props[k].get('Name') == 'Handle'),
+        parts[0] if parts else None,
+    )
     if handle is None:
         return jsonify({'ok': False, 'error': _alang('у Tool нет Handle', 'the Tool has no Handle')})
     hcf = props[handle]['CFrame']
@@ -9473,8 +10745,11 @@ def api_tool_item(ref):
         if r2c[k] == 'MeshPart':
             mid = _rbxassetid_num(pr.get('MeshId'))
             if mid:
-                mesh = {'kind': 'meshpart', 'meshId': mid,
-                        'textureId': _rbxassetid_num(pr.get('TextureID') or pr.get('TextureId'))}
+                mesh = {
+                    'kind': 'meshpart',
+                    'meshId': mid,
+                    'textureId': _rbxassetid_num(pr.get('TextureID') or pr.get('TextureId')),
+                }
         else:
             for c in kids.get(k, []):
                 if r2c.get(c) == 'SpecialMesh':
@@ -9482,15 +10757,35 @@ def api_tool_item(ref):
                     mid = _rbxassetid_num(sp.get('MeshId'))
                     if mid:
                         sc, of = sp.get('Scale') or {}, sp.get('Offset') or {}
-                        mesh = {'kind': 'special', 'meshId': mid,
-                                'textureId': _rbxassetid_num(sp.get('TextureId')),
-                                'scale': [safe_float(sc.get('x', 1), 1), safe_float(sc.get('y', 1), 1), safe_float(sc.get('z', 1), 1)],
-                                'offset': [safe_float(of.get('x', 0), 0), safe_float(of.get('y', 0), 0), safe_float(of.get('z', 0), 0)]}
+                        mesh = {
+                            'kind': 'special',
+                            'meshId': mid,
+                            'textureId': _rbxassetid_num(sp.get('TextureId')),
+                            'scale': [
+                                safe_float(sc.get('x', 1), 1),
+                                safe_float(sc.get('y', 1), 1),
+                                safe_float(sc.get('z', 1), 1),
+                            ],
+                            'offset': [
+                                safe_float(of.get('x', 0), 0),
+                                safe_float(of.get('y', 0), 0),
+                                safe_float(of.get('z', 0), 0),
+                            ],
+                        }
                     break
         shape = pr.get('shape', pr.get('Shape'))
-        out.append({'ref': k, 'name': pr.get('Name'), 'size': size, 'color': get_part_color(pr), 'transparency': tr,
-                    'shape': {0: 'sphere', 2: 'cylinder'}.get(shape, 'box') if r2c[k] == 'Part' else 'box',
-                    'mesh': mesh, 'cf': rel_cf(pr['CFrame'])})
+        out.append(
+            {
+                'ref': k,
+                'name': pr.get('Name'),
+                'size': size,
+                'color': get_part_color(pr),
+                'transparency': tr,
+                'shape': {0: 'sphere', 2: 'cylinder'}.get(shape, 'box') if r2c[k] == 'Part' else 'box',
+                'mesh': mesh,
+                'cf': rel_cf(pr['CFrame']),
+            }
+        )
     if not out:
         return jsonify({'ok': False, 'error': _alang('у Tool нет видимых деталей', 'the Tool has no visible parts')})
     # joints (Motor6D/Weld): the client moves Part1 relative to the Handle when a script changes joint.C0 (a key press etc.)
@@ -9504,8 +10799,16 @@ def api_tool_item(ref):
             except (TypeError, ValueError):
                 pass
     grip = props[ref].get('Grip')
-    return jsonify({'ok': True, 'cls': 'Tool', 'name': props[ref].get('Name'), 'parts': out, 'joints': joints,
-                    'grip': _cf12(grip) if isinstance(grip, dict) else None})
+    return jsonify(
+        {
+            'ok': True,
+            'cls': 'Tool',
+            'name': props[ref].get('Name'),
+            'parts': out,
+            'joints': joints,
+            'grip': _cf12(grip) if isinstance(grip, dict) else None,
+        }
+    )
 
 
 @flask_app.route('/api/roblox/me')
@@ -9520,15 +10823,23 @@ def api_roblox_me():
         uid = d.get('id') if isinstance(d, dict) else None
         if not uid:
             raise RuntimeError(_alang('в ответе нет id', 'no id in the response'))
-        return jsonify({'ok': True, 'loggedIn': True, 'userId': uid,
-                        'name': d.get('name') or '',
-                        'displayName': d.get('displayName') or d.get('name') or ''})
+        return jsonify(
+            {
+                'ok': True,
+                'loggedIn': True,
+                'userId': uid,
+                'name': d.get('name') or '',
+                'displayName': d.get('displayName') or d.get('name') or '',
+            }
+        )
     except Exception as e:
         # HTTP 401 etc. — the cookie is invalid: we consider that there is no sign-in
         return jsonify({'ok': True, 'loggedIn': False, 'error': str(e)})
 
 
-PLAY_AVATAR_TTL = 7 * 24 * 3600  # a week: an avatar changes rarely, while Roblox's generation is slow (up to a minute of waiting). A stale copy is returned later too (allowStale=1) if the refresh failed
+PLAY_AVATAR_TTL = (
+    7 * 24 * 3600
+)  # a week: an avatar changes rarely, while Roblox's generation is slow (up to a minute of waiting). A stale copy is returned later too (allowStale=1) if the refresh failed
 
 
 def _play_avatar_cache_path(user_id):
@@ -9543,13 +10854,16 @@ def api_roblox_play_avatar():
     comes here again with a bundleUrl);
     2) userId + bundleUrl — downloads, puts it into the cache and returns it."""
     import time as _time
+
     user_id = request.args.get('userId', '').strip()
     if not user_id.isdigit():
         return jsonify({'ok': False, 'error': _alang('userId должен быть числом', 'userId must be a number')}), 400
     cp = _play_avatar_cache_path(user_id)
     try:
         cf = _cache_find(cp)
-        allow_stale = request.args.get('allowStale', '') == '1'   # the client asks for a copy of any age (the refresh failed)
+        allow_stale = (
+            request.args.get('allowStale', '') == '1'
+        )  # the client asks for a copy of any age (the refresh failed)
         if cf is not None and (allow_stale or _time.time() - cf.stat().st_mtime < PLAY_AVATAR_TTL):
             cached_json = _cache_read_file(cf)
             if cached_json is not None:
@@ -9562,10 +10876,16 @@ def api_roblox_play_avatar():
     if not bundle_url.startswith('https://'):
         return jsonify({'ok': False, 'error': _alang('bundleUrl некорректен', 'bundleUrl is invalid')}), 400
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': 'not_logged_in',
-                        'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.')}), 401
+        return jsonify(
+            {
+                'ok': False,
+                'error': 'not_logged_in',
+                'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.'),
+            }
+        ), 401
     try:
         import concurrent.futures as _cf
+
         bundle = _rbx_get_json(bundle_url)
         tex_hashes = bundle.get('textures', [])
         with _cf.ThreadPoolExecutor(max_workers=max(2, len(tex_hashes) + 2)) as pool:
@@ -9573,21 +10893,23 @@ def api_roblox_play_avatar():
             mtl_f = pool.submit(_rbx_download_cdn, bundle['mtl'])
             tex_f = [pool.submit(_rbx_download_cdn, h) for h in tex_hashes]
             obj_bytes, mtl_bytes = obj_f.result(), mtl_f.result()
-            tex_files = [(_re.sub(r'[^a-zA-Z0-9._-]+', '_', h) + '.png', f.result())
-                         for h, f in zip(tex_hashes, tex_f)]
+            tex_files = [(_re.sub(r'[^a-zA-Z0-9._-]+', '_', h) + '.png', f.result()) for h, f in zip(tex_hashes, tex_f)]
         # as in /avatar3d/fetch: Roblox writes textures in .mtl without an extension
         mtl_text = mtl_bytes.decode('utf-8', 'replace')
         for h in tex_hashes:
             mtl_text = _re.sub(r'(?<![\w.])' + _re.escape(h) + r'(?!\.\w)', h + '.png', mtl_text)
         payload = {
-            'ok': True, 'cached': True,
+            'ok': True,
+            'cached': True,
             'obj_text': obj_bytes.decode('utf-8', 'replace'),
             'mtl_text': mtl_text,
-            'textures': [{'name': n, 'data_url': 'data:image/png;base64,' +
-                          _b64.b64encode(d).decode('ascii')} for n, d in tex_files],
+            'textures': [
+                {'name': n, 'data_url': 'data:image/png;base64,' + _b64.b64encode(d).decode('ascii')}
+                for n, d in tex_files
+            ],
         }
         try:
-            for sfx in ('',) + _CACHE_CODEC_SUFFIXES:   # we replace the old entry (in any form) with a new one
+            for sfx in ('',) + _CACHE_CODEC_SUFFIXES:  # we replace the old entry (in any form) with a new one
                 try:
                     cp.with_name(cp.name + sfx).unlink()
                 except OSError:
@@ -9600,19 +10922,21 @@ def api_roblox_play_avatar():
         return jsonify({'ok': False, 'error': str(e)}), 502
 
 
-SERVER_BUILD = '2026-11-10 · tween-easing'   # must match BUILD_LABEL in script.js and --css-build in style.css
+SERVER_BUILD = '2026-11-10 · tween-easing'  # must match BUILD_LABEL in script.js and --css-build in style.css
 
 
 @flask_app.route('/api/status')
 def api_status():
     parsed = state['parsed']
-    return jsonify({
-        'ok': True,
-        'build': SERVER_BUILD,
-        'loaded': parsed is not None,
-        'file': state['file_path'],
-        'count': len(parsed['referent_to_class']) if parsed else 0,
-    })
+    return jsonify(
+        {
+            'ok': True,
+            'build': SERVER_BUILD,
+            'loaded': parsed is not None,
+            'file': state['file_path'],
+            'count': len(parsed['referent_to_class']) if parsed else 0,
+        }
+    )
 
 
 # Lua Output log files — each Play run writes to its own file under logs/, and
@@ -9702,6 +11026,7 @@ def _no_cache(resp):
 
 def _asset_version():
     import hashlib
+
     h = hashlib.md5()
     for name in ('script.js', 'style.css'):
         try:
@@ -9717,8 +11042,9 @@ def index():
     # ?v=<hash> in the links to script.js/style.css — a WebView can't serve
     # an old copy from its cache after the files are replaced.
     v = _asset_version()
-    html = HTML_TEMPLATE.replace('src="script.js"', 'src="script.js?v=%s"' % v) \
-                        .replace('href="style.css"', 'href="style.css?v=%s"' % v)
+    html = HTML_TEMPLATE.replace('src="script.js"', 'src="script.js?v=%s"' % v).replace(
+        'href="style.css"', 'href="style.css?v=%s"' % v
+    )
     return _no_cache(Response(html, mimetype='text/html'))
 
 
@@ -9777,7 +11103,7 @@ def script_js():
 try:
     with open("assistant.js", "r", encoding="utf-8") as file:
         ASSISTANT_JS = file.read()
-except OSError:   # no file (an old build) — the editor works without the assistant
+except OSError:  # no file (an old build) — the editor works without the assistant
     ASSISTANT_JS = '/* assistant.js not found */'
 
 
@@ -9787,9 +11113,9 @@ except OSError:   # no file (an old build) — the editor works without the assi
 import uuid
 
 _RBX_AI_URL = 'roblox://studio-assistant'
-_RBX_AI_API = 'https://apis.roblox.com//studio-assistant/v1/conversation'   # double slash: as captured
+_RBX_AI_API = 'https://apis.roblox.com//studio-assistant/v1/conversation'  # double slash: as captured
 _RBX_AI_HUB = 'realtime-signalr.roblox.com'
-_RBX_AI_HUB_SNI = 'apis.roblox.com'   # fallback TLS name; Host stays the hub
+_RBX_AI_HUB_SNI = 'apis.roblox.com'  # fallback TLS name; Host stays the hub
 _RBX_AI_UA = 'RobloxStudio/WinInet RobloxApp/0.751.0.7511598 (GlobalDist; RobloxDirectDownload)'
 
 
@@ -9803,6 +11129,7 @@ class _RbxWS:
     @classmethod
     def connect(cls, host, path, cookie, timeout=20):
         import socket, ssl, hashlib
+
         errors, sock = [], None
         for server_name, tls12 in ((host, False), (host, True), (_RBX_AI_HUB_SNI, False)):
             raw = socket.create_connection((host, 443), timeout=timeout)
@@ -9820,8 +11147,7 @@ class _RbxWS:
                 # Some networks reset the TLS handshake when the SNI contains
                 # "signalr". The same edge routes by the HTTP Host header, and
                 # *.roblox.com covers both names, so retry with a neutral SNI.
-                errors.append('%s%s: %s' % (
-                    server_name, ' TLS1.2' if tls12 else '', exc))
+                errors.append('%s%s: %s' % (server_name, ' TLS1.2' if tls12 else '', exc))
                 try:
                     raw.close()
                 except OSError:
@@ -9834,8 +11160,7 @@ class _RbxWS:
         request = (
             'GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
             'Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: %s\r\n'
-            'Cache-Control: no-cache\r\nPragma: no-cache\r\nCookie: %s\r\n\r\n'
-            % (path, host, key, _RBX_AI_UA, cookie)
+            'Cache-Control: no-cache\r\nPragma: no-cache\r\nCookie: %s\r\n\r\n' % (path, host, key, _RBX_AI_UA, cookie)
         )
         try:
             sock.sendall(request.encode('ascii'))
@@ -9992,12 +11317,21 @@ def _rbx_ai_body(system, msgs, image=None, thread_id=None):
         thread_id = str(uuid.UUID(str(thread_id)))
     except (ValueError, TypeError, AttributeError):
         thread_id = uid()
-    return {'isDebugMode': True, 'threadId': thread_id, 'useAgenticMode': False,
-            'messageId': uid(), 'requestId': uid(), 'newQuotaChecking': True,
-            'firstMessage': True,
-            'conversation': {'system': '', 'tools': [], 'messages': out,
-                             'llm_config': {'parallel_tool_calls': True, 'model': 'auto',
-                                            'max_tokens': 16000, 'thinking_mode': 'auto'}}}
+    return {
+        'isDebugMode': True,
+        'threadId': thread_id,
+        'useAgenticMode': False,
+        'messageId': uid(),
+        'requestId': uid(),
+        'newQuotaChecking': True,
+        'firstMessage': True,
+        'conversation': {
+            'system': '',
+            'tools': [],
+            'messages': out,
+            'llm_config': {'parallel_tool_calls': True, 'model': 'auto', 'max_tokens': 16000, 'thinking_mode': 'auto'},
+        },
+    }
 
 
 def _rbx_ai_events(ws, request_id):
@@ -10037,8 +11371,7 @@ def _rbx_ai_events(ws, request_id):
             raise OSError('SignalR: %s' % m.get('error', 'server closed the connection'))
 
         args = m.get('arguments') or []
-        if m.get('type') != 1 or m.get('target') != 'notification' \
-                or len(args) < 2 or args[0] != 'AssistantPlugin':
+        if m.get('type') != 1 or m.get('target') != 'notification' or len(args) < 2 or args[0] != 'AssistantPlugin':
             continue
         try:
             env = json.loads(args[1])
@@ -10056,8 +11389,7 @@ def _rbx_ai_events(ws, request_id):
             ev = pending.pop(want)
             want += 1
             yield ev
-            if ev.get('type') in ('message_stop', 'error', 'stream_error',
-                                  'input_token_limit_error', 'client_error'):
+            if ev.get('type') in ('message_stop', 'error', 'stream_error', 'input_token_limit_error', 'client_error'):
                 return
     raise OSError('SignalR: timed out waiting for AssistantPlugin notifications')
 
@@ -10067,15 +11399,29 @@ def _rbx_ai_chat(system, msgs, image=None, thread_id=None):
         return jsonify({'ok': False, 'error': text}), code
 
     if _roblox_cookie() is None:
-        return fail(_alang('Войди в аккаунт Roblox (окно «Аккаунт») или выбери другого провайдера в ⚙',
-                           'Sign in to Roblox («Account» window) or pick another provider in ⚙'), 400)
+        return fail(
+            _alang(
+                'Войди в аккаунт Roblox (окно «Аккаунт») или выбери другого провайдера в ⚙',
+                'Sign in to Roblox («Account» window) or pick another provider in ⚙',
+            ),
+            400,
+        )
     body = _rbx_ai_body(system, msgs, image, thread_id)
     ws = None
     try:
-        ws = _rbx_ai_connect()      # before the POST, otherwise the first events are lost
-        st, data = _oc_cookie_call('POST', _RBX_AI_API, body=body, headers={
-            'User-Agent': _RBX_AI_UA, 'Requester': 'Client', 'PlayerCount': '0',
-            'Roblox-Place-Id': '0', 'Roblox-Universe-Id': '0'})
+        ws = _rbx_ai_connect()  # before the POST, otherwise the first events are lost
+        st, data = _oc_cookie_call(
+            'POST',
+            _RBX_AI_API,
+            body=body,
+            headers={
+                'User-Agent': _RBX_AI_UA,
+                'Requester': 'Client',
+                'PlayerCount': '0',
+                'Roblox-Place-Id': '0',
+                'Roblox-Universe-Id': '0',
+            },
+        )
         if not 200 <= st < 300:
             raise OSError('HTTP %d: %s' % (st, str(data)[:500]))
     except Exception as e:
@@ -10100,8 +11446,9 @@ def _rbx_ai_chat(system, msgs, image=None, thread_id=None):
         finally:
             ws.close()
 
-    return Response(gen(), mimetype='text/plain; charset=utf-8',
-                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+    return Response(
+        gen(), mimetype='text/plain; charset=utf-8', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'}
+    )
 
 
 # ---------- Agentic mode: Studio tool catalog, agent prompt, turns ----------
@@ -10110,8 +11457,11 @@ import atexit as _mcp_atexit
 import hashlib as _mcp_hashlib
 import queue as _mcp_queue
 
-_DM_PROP = {'type': 'string', 'enum': ['Edit', 'Client', 'Server'],
-            'description': 'Target DataModel: Edit (the open place), Client or Server (during a playtest).'}
+_DM_PROP = {
+    'type': 'string',
+    'enum': ['Edit', 'Client', 'Server'],
+    'description': 'Target DataModel: Edit (the open place), Client or Server (during a playtest).',
+}
 _DM_REQUIRED = ['datamodel_type']
 
 
@@ -10147,148 +11497,340 @@ _STR_ARR = _arr({'type': 'string'})
 
 # Mirrors the 42-tool catalog captured from Roblox Studio (docs/studio-reference/assistant-api.md).
 _RBX_STUDIO_TOOLS = [
-    _rbx_tool('studio_upload_image',
-              'Upload images from local HTTP/img URLs to Roblox Asset Server and map each imagePath to an assetId.',
-              {'imagePaths': _arr(_STR)}, ['imagePaths']),
-    _rbx_tool('studio_search_game_tree',
-              'Explore the game hierarchy with flat JSON filters. path is a slash-separated instance path; '
-              'keywords filter by name; instance_type filters by ClassName; head_limit caps the result count.',
-              {'datamodel_type': _dm_prop(), 'path': _STR, 'head_limit': _INT,
-               'instance_type': _STR, 'keywords': _arr(_STR), 'max_depth': _INT},
-              ['datamodel_type']),
-    _rbx_tool('studio_script_search',
-              'Fuzzy search scripts by name and return matching script paths.',
-              {'keywords': _STR, 'datamodel_type': _dm_prop()}, ['keywords', 'datamodel_type']),
-    _rbx_tool('studio_skill',
-              'Retrieve detailed skill/reference knowledge by skill_name.',
-              {'skill_name': _STR}, ['skill_name']),
-    _rbx_tool('studio_multi_edit',
-              'Apply multiple edits to one script file at file_path (a script path); can also create a new script when className is given. '
-              'Each edit has old_string/new_string or search/replace (optionally replace_all).',
-              {'file_path': _STR, 'edits': _arr(_obj({'old_string': _STR, 'new_string': _STR,
-                                                      'search': _STR, 'replace': _STR,
-                                                      'start_line': _INT, 'end_line': _INT,
-                                                      'insert_after_line': _INT, 'replace_all': _BOOL})),
-               'datamodel_type': _dm_prop(), 'className': _STR},
-              ['file_path', 'edits', 'datamodel_type']),
-    _rbx_tool('studio_get_console_output',
-              'Read the Studio output/console log (prints, warnings and errors).',
-              {}),
-    _rbx_tool('studio_user_mouse_input',
-              'Send mouse actions (move/click/scroll/wait) to the playtest client or a plugin GUI.',
-              {'actions': _arr(_obj()), 'datamodel_type': _dm_prop(), 'plugin_gui_id': _STR},
-              ['actions', 'datamodel_type']),
-    _rbx_tool('studio_auto_setup_avatar',
-              'Rig a static Model as an R15 avatar.',
-              {'enable_additional_head_processing': _BOOL, 'reduce_triangles': _BOOL,
-               'non_humanoid_rigging': _BOOL, 'r15_plus': _BOOL, 'decal_to_dynamic_head': _BOOL,
-               'setup_type': _STR, 'instance_path': _STR, 'align_front_angle': _NUM,
-               'classifications': _arr(), 'async': _BOOL}),
-    _rbx_tool('studio_from_history', 'Recall content from compacted conversation history.',
-              {'key': _STR, 'type': _STR}, ['key', 'type']),
-    _rbx_tool('studio_complete_todo_items', 'Mark persistent plan todo items completed (1-based indices).',
-              {'indices': _arr(_INT)}, ['indices']),
-    _rbx_tool('studio_ask_questions',
-              'Ask the user structured questions and collect answers. questions is an array of objects with a question text and options.',
-              {'questions': _arr(_obj({'question': _STR, 'options': _arr(_STR), 'header': _STR})),
-               'skipReview': _BOOL}, ['questions']),
-    _rbx_tool('studio_execute_luau',
-              'Execute Luau code in the Edit/Client/Server DataModel and return its result (use return ... to return a value). '
-              'The code runs with access to workspace, game, script and the Roblox API.',
-              {'code': _STR, 'datamodel_type': _dm_prop(), 'timeout': _NUM},
-              ['code', 'datamodel_type']),
-    _rbx_tool('studio_inspect_instance',
-              'Inspect an instance: its class, properties, attributes and children. path is a slash-separated instance path.',
-              {'path': _STR, 'datamodel_type': _dm_prop()}, ['path', 'datamodel_type']),
-    _rbx_tool('studio_store_image', 'Load a local image and return an IMAGEID_<id> URI.',
-              {'filePath': _STR}, ['filePath']),
-    _rbx_tool('studio_http_get', 'HTTP GET content from a URL, optionally searching it for a keyword.',
-              {'url': _STR, 'return_full': _BOOL, 'context_lines': _INT, 'query': _STR}, ['url']),
-    _rbx_tool('studio_character_navigation',
-              'Navigate the playtest character to a position (x,y,z) or to an instance_path.',
-              {'datamodel_type': _dm_prop(), 'x': _NUM, 'y': _NUM, 'z': _NUM,
-               'speed_multiplier': _NUM, 'instance_path': _STR}, ['datamodel_type']),
-    _rbx_tool('studio_list_plugin_actions',
-              'List Studio toggle actions (plugins/settings/tools) with ids and state.', {}),
+    _rbx_tool(
+        'studio_upload_image',
+        'Upload images from local HTTP/img URLs to Roblox Asset Server and map each imagePath to an assetId.',
+        {'imagePaths': _arr(_STR)},
+        ['imagePaths'],
+    ),
+    _rbx_tool(
+        'studio_search_game_tree',
+        'Explore the game hierarchy with flat JSON filters. path is a slash-separated instance path; '
+        'keywords filter by name; instance_type filters by ClassName; head_limit caps the result count.',
+        {
+            'datamodel_type': _dm_prop(),
+            'path': _STR,
+            'head_limit': _INT,
+            'instance_type': _STR,
+            'keywords': _arr(_STR),
+            'max_depth': _INT,
+        },
+        ['datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_script_search',
+        'Fuzzy search scripts by name and return matching script paths.',
+        {'keywords': _STR, 'datamodel_type': _dm_prop()},
+        ['keywords', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_skill',
+        'Retrieve detailed skill/reference knowledge by skill_name.',
+        {'skill_name': _STR},
+        ['skill_name'],
+    ),
+    _rbx_tool(
+        'studio_multi_edit',
+        'Apply multiple edits to one script file at file_path (a script path); can also create a new script when className is given. '
+        'Each edit has old_string/new_string or search/replace (optionally replace_all).',
+        {
+            'file_path': _STR,
+            'edits': _arr(
+                _obj(
+                    {
+                        'old_string': _STR,
+                        'new_string': _STR,
+                        'search': _STR,
+                        'replace': _STR,
+                        'start_line': _INT,
+                        'end_line': _INT,
+                        'insert_after_line': _INT,
+                        'replace_all': _BOOL,
+                    }
+                )
+            ),
+            'datamodel_type': _dm_prop(),
+            'className': _STR,
+        },
+        ['file_path', 'edits', 'datamodel_type'],
+    ),
+    _rbx_tool('studio_get_console_output', 'Read the Studio output/console log (prints, warnings and errors).', {}),
+    _rbx_tool(
+        'studio_user_mouse_input',
+        'Send mouse actions (move/click/scroll/wait) to the playtest client or a plugin GUI.',
+        {'actions': _arr(_obj()), 'datamodel_type': _dm_prop(), 'plugin_gui_id': _STR},
+        ['actions', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_auto_setup_avatar',
+        'Rig a static Model as an R15 avatar.',
+        {
+            'enable_additional_head_processing': _BOOL,
+            'reduce_triangles': _BOOL,
+            'non_humanoid_rigging': _BOOL,
+            'r15_plus': _BOOL,
+            'decal_to_dynamic_head': _BOOL,
+            'setup_type': _STR,
+            'instance_path': _STR,
+            'align_front_angle': _NUM,
+            'classifications': _arr(),
+            'async': _BOOL,
+        },
+    ),
+    _rbx_tool(
+        'studio_from_history',
+        'Recall content from compacted conversation history.',
+        {'key': _STR, 'type': _STR},
+        ['key', 'type'],
+    ),
+    _rbx_tool(
+        'studio_complete_todo_items',
+        'Mark persistent plan todo items completed (1-based indices).',
+        {'indices': _arr(_INT)},
+        ['indices'],
+    ),
+    _rbx_tool(
+        'studio_ask_questions',
+        'Ask the user structured questions and collect answers. questions is an array of objects with a question text and options.',
+        {'questions': _arr(_obj({'question': _STR, 'options': _arr(_STR), 'header': _STR})), 'skipReview': _BOOL},
+        ['questions'],
+    ),
+    _rbx_tool(
+        'studio_execute_luau',
+        'Execute Luau code in the Edit/Client/Server DataModel and return its result (use return ... to return a value). '
+        'The code runs with access to workspace, game, script and the Roblox API.',
+        {'code': _STR, 'datamodel_type': _dm_prop(), 'timeout': _NUM},
+        ['code', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_inspect_instance',
+        'Inspect an instance: its class, properties, attributes and children. path is a slash-separated instance path.',
+        {'path': _STR, 'datamodel_type': _dm_prop()},
+        ['path', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_store_image', 'Load a local image and return an IMAGEID_<id> URI.', {'filePath': _STR}, ['filePath']
+    ),
+    _rbx_tool(
+        'studio_http_get',
+        'HTTP GET content from a URL, optionally searching it for a keyword.',
+        {'url': _STR, 'return_full': _BOOL, 'context_lines': _INT, 'query': _STR},
+        ['url'],
+    ),
+    _rbx_tool(
+        'studio_character_navigation',
+        'Navigate the playtest character to a position (x,y,z) or to an instance_path.',
+        {
+            'datamodel_type': _dm_prop(),
+            'x': _NUM,
+            'y': _NUM,
+            'z': _NUM,
+            'speed_multiplier': _NUM,
+            'instance_path': _STR,
+        },
+        ['datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_list_plugin_actions', 'List Studio toggle actions (plugins/settings/tools) with ids and state.', {}
+    ),
     _rbx_tool('studio_list_plugin_guis', 'List visible plugin GUIs/widgets.', {}),
-    _rbx_tool('studio_save_place',
-              'Save the place open in Roblox Studio, the same way the user pressing Ctrl+S would. Never publishes.',
-              {'notes': _STR}),
-    _rbx_tool('studio_script_read', 'Read a script with line numbers.',
-              {'target_file': _STR, 'datamodel_type': _dm_prop(),
-               'start_line_one_indexed': _INT, 'end_line_one_indexed_inclusive': _INT,
-               'should_read_entire_file': _BOOL}, ['target_file', 'datamodel_type']),
-    _rbx_tool('studio_generate_animation_from_video',
-              'Convert a local .mp4/.mov video into a KeyframeSequence.',
-              {'video_path': _STR, 'datamodel_type': _dm_prop(), 'instance_path': _STR},
-              ['video_path', 'datamodel_type']),
-    _rbx_tool('studio_start_stop_play', 'Start or stop a playtest.',
-              {'is_start': _BOOL}, ['is_start']),
-    _rbx_tool('studio_create_skill', 'Create and publish a custom skill.',
-              {'skill_name': _STR, 'skill_description': _STR, 'skill_body': _STR},
-              ['skill_name', 'skill_description', 'skill_body']),
-    _rbx_tool('studio_subagent', 'Launch a specialized subagent.',
-              {'task': _STR, 'description': _STR, 'subagent_type': _STR},
-              ['task', 'description', 'subagent_type']),
-    _rbx_tool('studio_get_studio_state',
-              'Get the play state (whether a playtest is running) and the available DataModel types.', {}),
-    _rbx_tool('studio_generate_texture', 'AI re-texture a MeshPart/Model.',
-              {'model': _STR, 'keepExistingUv': _BOOL, 'textPrompt': _STR, 'async': _BOOL,
-               'instance_path': _STR, 'hintImage': _STR}),
-    _rbx_tool('studio_generate_scene', 'AI-generate a scene from text/images.',
-              {'textPrompt': _STR, 'images': _arr(), 'boundingBoxSize': _arr(_NUM),
-               'boundingBoxPosition': _arr(_NUM), 'useMeshGen': _BOOL, 'async': _BOOL}),
-    _rbx_tool('studio_open_plugin', 'Toggle a Studio plugin action/window.',
-              {'plugin_id': _STR, 'item_id': _STR, 'plugin_type': _STR, 'data_model': _STR, 'open': _BOOL},
-              ['plugin_id', 'item_id']),
-    _rbx_tool('studio_script_grep', 'Search all script contents for query (capped at 50 matches).',
-              {'query': _STR, 'datamodel_type': _dm_prop()}, ['query', 'datamodel_type']),
-    _rbx_tool('studio_wait_job_finished', 'Wait for a background job to reach a terminal state.',
-              {'jobId': _STR, 'timeout': _NUM}, ['jobId']),
-    _rbx_tool('studio_generate_procedural_model',
-              'Create a ProceduralModel from a prompt/image.',
-              {'prompt': _STR, 'attachedImageUri': _STR, 'partNames': _arr(_STR),
-               'async': _BOOL, 'segmentation': _BOOL}, ['prompt']),
-    _rbx_tool('studio_generate_animation',
-              'Generate an R15+ animation or upscale an R6 animation.',
-              {'textPrompt': _STR, 'datamodel_type': _dm_prop(), 'duration': _NUM,
-               'instance_path': _STR, 'inputAssetId': _STR}),
-    _rbx_tool('studio_segment_mesh', 'Split a mesh into up to 5 named sub-parts.',
-              {'parts': _arr(), 'instance_path': _STR}, ['parts']),
-    _rbx_tool('studio_update_plan', 'Update an existing persistent plan.',
-              {'planId': _STR, 'completeDescription': _STR, 'todo': _arr(), 'summary': _STR, 'title': _STR},
-              ['planId']),
-    _rbx_tool('studio_generate_material',
-              'Generate a material variant and return its BaseMaterial/Name.',
-              {'materialPattern': _STR, 'materialId': _STR, 'baseMaterial': _STR,
-               'materialDescription': _STR, 'async': _BOOL},
-              ['materialPattern', 'materialId', 'baseMaterial', 'materialDescription']),
-    _rbx_tool('studio_generate_avatar', 'Generate and insert a rigged R15 avatar.',
-              {'textPrompt': _STR, 'attachedImageUri': _STR, 'async': _BOOL, 'r15Plus': _BOOL,
-               'avatarName': _STR, 'dynamicHead': _BOOL, 'pipelineName': _STR}, ['textPrompt']),
-    _rbx_tool('studio_user_keyboard_input',
-              'Send keyboard/text input during a playtest or to a plugin window.',
-              {'actions': _arr(_obj()), 'datamodel_type': _dm_prop(), 'plugin_gui_id': _STR},
-              ['actions', 'datamodel_type']),
-    _rbx_tool('studio_video_capture', 'Start or stop recording playtest video.',
-              {'is_start': _BOOL, 'datamodel_type': _dm_prop()}, ['is_start', 'datamodel_type']),
-    _rbx_tool('studio_generate_mesh', 'Generate a textured 3D mesh from text/image.',
-              {'maxTriangles': _INT, 'partNames': _arr(_STR), 'size': _arr(_NUM),
-               'textPrompt': _STR, 'segmentation': _BOOL, 'async': _BOOL, 'hintImage': _STR}),
-    _rbx_tool('studio_search_asset',
-              'Search Creator Store and Creator Inventory assets.',
-              {'tags': _arr(_STR), 'verifiedCreatorsOnly': _BOOL, 'excludeSources': _arr(_STR),
-               'maxPriceCents': _INT, 'maxResults': _INT, 'facets': _arr(_STR), 'groupId': _STR,
-               'includeSources': _arr(_STR), 'scope': _STR, 'groupName': _STR,
-               'audioMinDuration': _NUM, 'audioMaxDuration': _NUM, 'priceFilter': _STR,
-               'query': _STR, 'minPriceCents': _INT, 'assetType': _STR}),
-    _rbx_tool('studio_edit_skill', 'Edit a user-created skill.',
-              {'skill_name': _STR, 'new_name': _STR, 'new_description': _STR, 'new_skill_body': _STR},
-              ['skill_name']),
-    _rbx_tool('studio_insert_asset',
-              'Insert an asset by numeric Roblox asset ID into the scene (parentPath defaults to Workspace).',
-              {'assetId': _STR, 'datamodel_type': _dm_prop(), 'parentPath': _STR,
-               'assetName': _STR, 'assetType': _STR}, ['assetId', 'datamodel_type']),
+    _rbx_tool(
+        'studio_save_place',
+        'Save the place open in Roblox Studio, the same way the user pressing Ctrl+S would. Never publishes.',
+        {'notes': _STR},
+    ),
+    _rbx_tool(
+        'studio_script_read',
+        'Read a script with line numbers.',
+        {
+            'target_file': _STR,
+            'datamodel_type': _dm_prop(),
+            'start_line_one_indexed': _INT,
+            'end_line_one_indexed_inclusive': _INT,
+            'should_read_entire_file': _BOOL,
+        },
+        ['target_file', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_generate_animation_from_video',
+        'Convert a local .mp4/.mov video into a KeyframeSequence.',
+        {'video_path': _STR, 'datamodel_type': _dm_prop(), 'instance_path': _STR},
+        ['video_path', 'datamodel_type'],
+    ),
+    _rbx_tool('studio_start_stop_play', 'Start or stop a playtest.', {'is_start': _BOOL}, ['is_start']),
+    _rbx_tool(
+        'studio_create_skill',
+        'Create and publish a custom skill.',
+        {'skill_name': _STR, 'skill_description': _STR, 'skill_body': _STR},
+        ['skill_name', 'skill_description', 'skill_body'],
+    ),
+    _rbx_tool(
+        'studio_subagent',
+        'Launch a specialized subagent.',
+        {'task': _STR, 'description': _STR, 'subagent_type': _STR},
+        ['task', 'description', 'subagent_type'],
+    ),
+    _rbx_tool(
+        'studio_get_studio_state',
+        'Get the play state (whether a playtest is running) and the available DataModel types.',
+        {},
+    ),
+    _rbx_tool(
+        'studio_generate_texture',
+        'AI re-texture a MeshPart/Model.',
+        {
+            'model': _STR,
+            'keepExistingUv': _BOOL,
+            'textPrompt': _STR,
+            'async': _BOOL,
+            'instance_path': _STR,
+            'hintImage': _STR,
+        },
+    ),
+    _rbx_tool(
+        'studio_generate_scene',
+        'AI-generate a scene from text/images.',
+        {
+            'textPrompt': _STR,
+            'images': _arr(),
+            'boundingBoxSize': _arr(_NUM),
+            'boundingBoxPosition': _arr(_NUM),
+            'useMeshGen': _BOOL,
+            'async': _BOOL,
+        },
+    ),
+    _rbx_tool(
+        'studio_open_plugin',
+        'Toggle a Studio plugin action/window.',
+        {'plugin_id': _STR, 'item_id': _STR, 'plugin_type': _STR, 'data_model': _STR, 'open': _BOOL},
+        ['plugin_id', 'item_id'],
+    ),
+    _rbx_tool(
+        'studio_script_grep',
+        'Search all script contents for query (capped at 50 matches).',
+        {'query': _STR, 'datamodel_type': _dm_prop()},
+        ['query', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_wait_job_finished',
+        'Wait for a background job to reach a terminal state.',
+        {'jobId': _STR, 'timeout': _NUM},
+        ['jobId'],
+    ),
+    _rbx_tool(
+        'studio_generate_procedural_model',
+        'Create a ProceduralModel from a prompt/image.',
+        {'prompt': _STR, 'attachedImageUri': _STR, 'partNames': _arr(_STR), 'async': _BOOL, 'segmentation': _BOOL},
+        ['prompt'],
+    ),
+    _rbx_tool(
+        'studio_generate_animation',
+        'Generate an R15+ animation or upscale an R6 animation.',
+        {
+            'textPrompt': _STR,
+            'datamodel_type': _dm_prop(),
+            'duration': _NUM,
+            'instance_path': _STR,
+            'inputAssetId': _STR,
+        },
+    ),
+    _rbx_tool(
+        'studio_segment_mesh',
+        'Split a mesh into up to 5 named sub-parts.',
+        {'parts': _arr(), 'instance_path': _STR},
+        ['parts'],
+    ),
+    _rbx_tool(
+        'studio_update_plan',
+        'Update an existing persistent plan.',
+        {'planId': _STR, 'completeDescription': _STR, 'todo': _arr(), 'summary': _STR, 'title': _STR},
+        ['planId'],
+    ),
+    _rbx_tool(
+        'studio_generate_material',
+        'Generate a material variant and return its BaseMaterial/Name.',
+        {
+            'materialPattern': _STR,
+            'materialId': _STR,
+            'baseMaterial': _STR,
+            'materialDescription': _STR,
+            'async': _BOOL,
+        },
+        ['materialPattern', 'materialId', 'baseMaterial', 'materialDescription'],
+    ),
+    _rbx_tool(
+        'studio_generate_avatar',
+        'Generate and insert a rigged R15 avatar.',
+        {
+            'textPrompt': _STR,
+            'attachedImageUri': _STR,
+            'async': _BOOL,
+            'r15Plus': _BOOL,
+            'avatarName': _STR,
+            'dynamicHead': _BOOL,
+            'pipelineName': _STR,
+        },
+        ['textPrompt'],
+    ),
+    _rbx_tool(
+        'studio_user_keyboard_input',
+        'Send keyboard/text input during a playtest or to a plugin window.',
+        {'actions': _arr(_obj()), 'datamodel_type': _dm_prop(), 'plugin_gui_id': _STR},
+        ['actions', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_video_capture',
+        'Start or stop recording playtest video.',
+        {'is_start': _BOOL, 'datamodel_type': _dm_prop()},
+        ['is_start', 'datamodel_type'],
+    ),
+    _rbx_tool(
+        'studio_generate_mesh',
+        'Generate a textured 3D mesh from text/image.',
+        {
+            'maxTriangles': _INT,
+            'partNames': _arr(_STR),
+            'size': _arr(_NUM),
+            'textPrompt': _STR,
+            'segmentation': _BOOL,
+            'async': _BOOL,
+            'hintImage': _STR,
+        },
+    ),
+    _rbx_tool(
+        'studio_search_asset',
+        'Search Creator Store and Creator Inventory assets.',
+        {
+            'tags': _arr(_STR),
+            'verifiedCreatorsOnly': _BOOL,
+            'excludeSources': _arr(_STR),
+            'maxPriceCents': _INT,
+            'maxResults': _INT,
+            'facets': _arr(_STR),
+            'groupId': _STR,
+            'includeSources': _arr(_STR),
+            'scope': _STR,
+            'groupName': _STR,
+            'audioMinDuration': _NUM,
+            'audioMaxDuration': _NUM,
+            'priceFilter': _STR,
+            'query': _STR,
+            'minPriceCents': _INT,
+            'assetType': _STR,
+        },
+    ),
+    _rbx_tool(
+        'studio_edit_skill',
+        'Edit a user-created skill.',
+        {'skill_name': _STR, 'new_name': _STR, 'new_description': _STR, 'new_skill_body': _STR},
+        ['skill_name'],
+    ),
+    _rbx_tool(
+        'studio_insert_asset',
+        'Insert an asset by numeric Roblox asset ID into the scene (parentPath defaults to Workspace).',
+        {'assetId': _STR, 'datamodel_type': _dm_prop(), 'parentPath': _STR, 'assetName': _STR, 'assetType': _STR},
+        ['assetId', 'datamodel_type'],
+    ),
 ]
 
 _RBX_AGENT_SYSTEM = {
@@ -10367,7 +11909,7 @@ def _assistant_save(cfg):
         with open(path, 'r', encoding='utf-8') as f:
             old = json.load(f)
         if isinstance(old, dict):
-            data = old        # keep unknown fields written by future versions
+            data = old  # keep unknown fields written by future versions
     except (OSError, ValueError):
         pass
     for k in ('base_url', 'api_key', 'model'):
@@ -10401,7 +11943,14 @@ def _assistant_guard():
         return None
     if request.remote_addr in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
         return None
-    return jsonify({'ok': False, 'error': _alang('Ассистент доступен только с этого устройства', 'The assistant is only available from this device')}), 403
+    return jsonify(
+        {
+            'ok': False,
+            'error': _alang(
+                'Ассистент доступен только с этого устройства', 'The assistant is only available from this device'
+            ),
+        }
+    ), 403
 
 
 def _assistant_http(url, key, payload=None, timeout=120):
@@ -10682,6 +12231,7 @@ class _McpStdio:
 
     def _start(self):
         import subprocess
+
         if self.proc is not None and self.proc.poll() is None:
             return
         env = dict(os.environ)
@@ -10689,8 +12239,12 @@ class _McpStdio:
             env[str(k)] = str(v)
         self.proc = subprocess.Popen(
             [self.spec['command']] + list(self.spec.get('args') or []),
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            env=env, bufsize=0)
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            bufsize=0,
+        )
         self.q = _mcp_queue.Queue()
 
         def reader(proc=self.proc, q=self.q):
@@ -10739,8 +12293,13 @@ class _McpStdio:
                     if msg.get('method') == 'ping':
                         self._send({'jsonrpc': '2.0', 'id': msg['id'], 'result': {}})
                     else:
-                        self._send({'jsonrpc': '2.0', 'id': msg['id'],
-                                    'error': {'code': -32601, 'message': 'Method not found'}})
+                        self._send(
+                            {
+                                'jsonrpc': '2.0',
+                                'id': msg['id'],
+                                'error': {'code': -32601, 'message': 'Method not found'},
+                            }
+                        )
                 except Exception:
                     pass
                 continue
@@ -10769,11 +12328,14 @@ class _McpStdio:
             if self.proc is None or self.proc.poll() is not None:
                 self._start()
             if not self.ready:
-                self.request('initialize', {
-                    'protocolVersion': _MCP_PROTOCOL,
-                    'capabilities': {},
-                    'clientInfo': {'name': 'roblox-studio-web', 'version': '1.0'},
-                })
+                self.request(
+                    'initialize',
+                    {
+                        'protocolVersion': _MCP_PROTOCOL,
+                        'capabilities': {},
+                        'clientInfo': {'name': 'roblox-studio-web', 'version': '1.0'},
+                    },
+                )
                 try:
                     self.notify('notifications/initialized', {})
                 except Exception:
@@ -10787,7 +12349,7 @@ class _McpStdio:
             cursor = None
             for _ in range(20):
                 res = self.request('tools/list', {'cursor': cursor} if cursor else {})
-                for t in (res.get('tools') or []):
+                for t in res.get('tools') or []:
                     if isinstance(t, dict):
                         tools.append(t)
                 cursor = res.get('nextCursor')
@@ -10965,11 +12527,15 @@ def _mcp_http_rpc(spec, method, params=None, session=None, notify=False, rid=1, 
 
 
 def _mcp_http_open(spec, fn):
-    res, sess = _mcp_http_rpc(spec, 'initialize', {
-        'protocolVersion': _MCP_PROTOCOL,
-        'capabilities': {},
-        'clientInfo': {'name': 'roblox-studio-web', 'version': '1.0'},
-    })
+    res, sess = _mcp_http_rpc(
+        spec,
+        'initialize',
+        {
+            'protocolVersion': _MCP_PROTOCOL,
+            'capabilities': {},
+            'clientInfo': {'name': 'roblox-studio-web', 'version': '1.0'},
+        },
+    )
     proto = _MCP_PROTOCOL
     if isinstance(res, dict) and isinstance(res.get('protocolVersion'), str) and res['protocolVersion']:
         proto = res['protocolVersion']
@@ -10986,25 +12552,37 @@ def _mcp_http_list_tools(spec):
         cursor = None
         rid = 2
         for _ in range(20):
-            res, _sess = _mcp_http_rpc(spec, 'tools/list', {'cursor': cursor} if cursor else {},
-                                       sess, False, rid, proto)
+            res, _sess = _mcp_http_rpc(
+                spec, 'tools/list', {'cursor': cursor} if cursor else {}, sess, False, rid, proto
+            )
             rid += 1
-            for t in (res.get('tools') or []):
+            for t in res.get('tools') or []:
                 if isinstance(t, dict):
                     tools.append(t)
             cursor = res.get('nextCursor')
             if not cursor:
                 break
         return tools
+
     return _mcp_http_open(spec, run)
 
 
 def _mcp_http_call_tool(spec, name, args):
     def run(sess, proto):
-        res, _sess = _mcp_http_rpc(spec, 'tools/call', {
-            'name': name, 'arguments': args if isinstance(args, dict) else {},
-        }, sess, False, 2, proto)
+        res, _sess = _mcp_http_rpc(
+            spec,
+            'tools/call',
+            {
+                'name': name,
+                'arguments': args if isinstance(args, dict) else {},
+            },
+            sess,
+            False,
+            2,
+            proto,
+        )
         return res
+
     return _mcp_http_open(spec, run)
 
 
@@ -11021,7 +12599,9 @@ def _mcp_list_server_tools(sname, spec):
 
 def _mcp_config_key(mcp):
     try:
-        return _mcp_hashlib.sha256(json.dumps(mcp or {}, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
+        return _mcp_hashlib.sha256(
+            json.dumps(mcp or {}, sort_keys=True, ensure_ascii=False).encode('utf-8')
+        ).hexdigest()
     except Exception:
         return repr(mcp)
 
@@ -11041,8 +12621,13 @@ def _mcp_catalog(cfg=None, refresh=False):
                 return {'servers': list(c['servers']), 'tools': list(c['tools']), 'map': dict(c['map'])}
     servers, tools, tmap = [], [], {}
     for sname, spec in mcp.items():
-        entry = {'name': sname, 'transport': 'http' if 'url' in spec else 'stdio',
-                 'status': 'ok', 'tools': 0, 'error': ''}
+        entry = {
+            'name': sname,
+            'transport': 'http' if 'url' in spec else 'stdio',
+            'status': 'ok',
+            'tools': 0,
+            'error': '',
+        }
         try:
             raw_tools = _mcp_list_server_tools(sname, spec)
             count = 0
@@ -11061,8 +12646,9 @@ def _mcp_catalog(cfg=None, refresh=False):
                 elif schema.get('type') != 'object':
                     schema = {'type': 'object', 'properties': schema.get('properties') or {}}
                 desc = t.get('description') if isinstance(t.get('description'), str) else ''
-                tools.append({'name': full, 'server': sname, 'tool': tname,
-                              'description': desc[:2000], 'input_schema': schema})
+                tools.append(
+                    {'name': full, 'server': sname, 'tool': tname, 'description': desc[:2000], 'input_schema': schema}
+                )
                 tmap[full] = (sname, tname)
                 count += 1
             entry['tools'] = count
@@ -11071,8 +12657,7 @@ def _mcp_catalog(cfg=None, refresh=False):
             entry['error'] = _mcp_sanitize(e, spec)
         servers.append(entry)
     with _MCP_LOCK:
-        _MCP_CACHE.update({'key': key, 'ts': time.time(), 'servers': servers,
-                           'tools': tools, 'map': tmap})
+        _MCP_CACHE.update({'key': key, 'ts': time.time(), 'servers': servers, 'tools': tools, 'map': tmap})
     return {'servers': servers, 'tools': tools, 'map': tmap}
 
 
@@ -11117,7 +12702,9 @@ import re as _re_ai
 _AI_ACT_BLOCK = _re_ai.compile(r"```[a-zA-Z0-9_+-]*[ \t]*\n\s*\[\s*\{\s*\"op\"[\s\S]*?```")
 _AI_TEXT_ONLY = _re_ai.compile(
     r"только\s+текст|без\s+(действий|изменений|правок)|не\s+(создавай|меняй|удаляй|трогай)|"
-    r"\b(почему|зачем|объясни|расскажи|как\s+работает|что\s+значит|why|explain|text\s+only|only\s+text)\b|\?\s*$", _re_ai.I)
+    r"\b(почему|зачем|объясни|расскажи|как\s+работает|что\s+значит|why|explain|text\s+only|only\s+text)\b|\?\s*$",
+    _re_ai.I,
+)
 
 
 _AI_SAFETY_LINE = _re_ai.compile(r"(?im)^[ \t]*(User Safety|Response Safety|Safety Categories)\s*:.*$\n?")
@@ -11240,11 +12827,16 @@ _ASSISTANT_SYSTEM = {
 
 
 # ---------- Editor context: budget, token estimate, model window ----------
-_AI_CTX_MAX = {'selection': 2000, 'scene': 4000, 'output': 3000, 'script': 12000}   # characters
-_AI_CTX_ORDER = ('selection', 'scene', 'output', 'script')    # the scene with refs — before the script: the script is cut first
-_AI_DEFAULT_WINDOW = 32768       # if the provider doesn't report the window size
-_AI_REPLY_RESERVE = 3000         # a minimum reserve for the reply (if the window is unknown — see _ai_reply_tokens)
-_AI_REPLY_MAX = 12000            # the max_tokens ceiling: code in rbx-actions + reasoning tokens didn't fit into 3000
+_AI_CTX_MAX = {'selection': 2000, 'scene': 4000, 'output': 3000, 'script': 12000}  # characters
+_AI_CTX_ORDER = (
+    'selection',
+    'scene',
+    'output',
+    'script',
+)  # the scene with refs — before the script: the script is cut first
+_AI_DEFAULT_WINDOW = 32768  # if the provider doesn't report the window size
+_AI_REPLY_RESERVE = 3000  # a minimum reserve for the reply (if the window is unknown — see _ai_reply_tokens)
+_AI_REPLY_MAX = 12000  # the max_tokens ceiling: code in rbx-actions + reasoning tokens didn't fit into 3000
 
 
 def _ai_reply_tokens(window):
@@ -11252,8 +12844,10 @@ def _ai_reply_tokens(window):
     if window:
         return max(_AI_REPLY_RESERVE, min(_AI_REPLY_MAX, window // 4))
     return 6000
-_AI_WIN_CACHE = {}               # (base_url, model) -> (window | None, request time)
-_AI_CALIB = {}                   # model -> an estimate correction from the provider's real usage
+
+
+_AI_WIN_CACHE = {}  # (base_url, model) -> (window | None, request time)
+_AI_CALIB = {}  # model -> an estimate correction from the provider's real usage
 _AI_WIN_KEYS = ('context_length', 'context_window', 'max_model_len', 'max_context_length', 'n_ctx')
 
 
@@ -11310,7 +12904,7 @@ def _ai_window(cfg):
     base = cfg['base_url'].rstrip('/')
     key = (base, cfg['model'])
     hit = _AI_WIN_CACHE.get(key)
-    if hit and (hit[0] or time.time() - hit[1] < 300):     # we don't retry a failure for 5 minutes
+    if hit and (hit[0] or time.time() - hit[1] < 300):  # we don't retry a failure for 5 minutes
         return hit[0]
     try:
         with _assistant_http(base + '/models', cfg['api_key'], timeout=8) as resp:
@@ -11328,7 +12922,7 @@ def _ai_cut(text, limit, tail=0.0, note=''):
     if len(text) <= limit:
         return text, False
     t = int(limit * tail)
-    cut = text[:limit - t] + '\n[…]\n' + (text[len(text) - t:] if t else '')
+    cut = text[: limit - t] + '\n[…]\n' + (text[len(text) - t :] if t else '')
     return cut + (('\n' + note) if note else ''), True
 
 
@@ -11342,7 +12936,7 @@ def _ai_context(d, window):
         total = min(total, max(3000, int(window * 3 * 0.4)))
     ctx = d.get('ctx')
     if not isinstance(ctx, dict):
-        legacy = d.get('context')           # an old client sent a single string
+        legacy = d.get('context')  # an old client sent a single string
         ctx = {'selection': legacy[:total]} if isinstance(legacy, str) else {}
     out, truncated, used = [], False, 0
     for k in _AI_CTX_ORDER:
@@ -11368,9 +12962,8 @@ def _ai_prepare(d, cfg, agentic=False):
     """Shared preparation for the chat and the indicator: history, context, mode tag, fitting to the window."""
     window = _ai_window(cfg)
     msgs = []
-    for m in (d.get('messages') or [])[-12:]:                # 6 user/assistant pairs
-        if not (isinstance(m, dict) and m.get('role') in ('user', 'assistant')
-                and isinstance(m.get('content'), str)):
+    for m in (d.get('messages') or [])[-12:]:  # 6 user/assistant pairs
+        if not (isinstance(m, dict) and m.get('role') in ('user', 'assistant') and isinstance(m.get('content'), str)):
             continue
         msgs.append({'role': m['role'], 'content': m['content']})
     # old assistant messages are cut to head+tail (the rbx-actions block has already been executed)
@@ -11398,13 +12991,15 @@ def _ai_prepare(d, cfg, agentic=False):
         if _ai_text_only(msgs[-1]['content']):
             msgs[-1]['content'] += _alang(
                 "\n\n[Вопрос/обсуждение: ответь только текстом, 2-5 предложений, без rbx-actions.]",
-                "\n\n[Question/discussion: answer in text only, 2-5 sentences, no rbx-actions.]")
+                "\n\n[Question/discussion: answer in text only, 2-5 sentences, no rbx-actions.]",
+            )
         else:
             msgs[-1]['content'] += _alang(
                 "\n\n[Если нужно изменить сцену: 1-2 фразы плана и сразу блок ```rbx-actions. "
                 "Без длинных рассуждений. Если это вопрос — только текст.]",
                 "\n\n[If the scene must change: 1-2 sentence plan, then the ```rbx-actions block right away. "
-                "No long reasoning. If it is a question - text only.]")
+                "No long reasoning. If it is a question - text only.]",
+            )
     # if the known window overflows — we throw out the oldest messages
     dropped = 0
     if window:
@@ -11416,8 +13011,15 @@ def _ai_prepare(d, cfg, agentic=False):
         while len(msgs) > 1 and msgs[0]['role'] == 'assistant':
             msgs.pop(0)
             dropped += 1
-    return {'system': system, 'base_system': base_system, 'msgs': msgs, 'window': window,
-            'ctx_text': ctx_text, 'truncated': truncated, 'dropped': dropped}
+    return {
+        'system': system,
+        'base_system': base_system,
+        'msgs': msgs,
+        'window': window,
+        'ctx_text': ctx_text,
+        'truncated': truncated,
+        'dropped': dropped,
+    }
 
 
 # ---------- Agentic Roblox Assistant: NDJSON stream + tool-result follow-ups ----------
@@ -11426,15 +13028,17 @@ def _ai_nd(obj):
 
 
 def _ai_ndjson_response(gen):
-    return Response(gen, mimetype='application/x-ndjson; charset=utf-8',
-                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+    return Response(
+        gen,
+        mimetype='application/x-ndjson; charset=utf-8',
+        headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'},
+    )
 
 
 def _ai_turns_gc():
     now = time.time()
     with _AI_TURNS_LOCK:
-        for k in [k for k, v in _AI_TURNS.items()
-                  if not v.get('busy') and now - v.get('last', 0.0) > _AI_TURN_TTL]:
+        for k in [k for k, v in _AI_TURNS.items() if not v.get('busy') and now - v.get('last', 0.0) > _AI_TURN_TTL]:
             _AI_TURNS.pop(k, None)
         if len(_AI_TURNS) > _AI_TURN_MAX:
             for k, v in sorted(list(_AI_TURNS.items()), key=lambda kv: kv[1].get('last', 0.0)):
@@ -11478,13 +13082,30 @@ def _rbx_ai_agent_body(thread_id, message_id, msgs, tools, first, use_agentic, r
 
 
 def _rbx_ai_post(body):
-    return _oc_cookie_call('POST', _RBX_AI_API, body=body, headers={
-        'User-Agent': _RBX_AI_UA, 'Requester': 'Client', 'PlayerCount': '0',
-        'Roblox-Place-Id': '0', 'Roblox-Universe-Id': '0'})
+    return _oc_cookie_call(
+        'POST',
+        _RBX_AI_API,
+        body=body,
+        headers={
+            'User-Agent': _RBX_AI_UA,
+            'Requester': 'Client',
+            'PlayerCount': '0',
+            'Roblox-Place-Id': '0',
+            'Roblox-Universe-Id': '0',
+        },
+    )
 
 
-_AI_TERMINAL_STOPS = ('message_end', 'end_turn', 'max_tokens', 'token_limit', 'stop_sequence',
-                      'refusal', 'safety_filter', 'pause_turn')
+_AI_TERMINAL_STOPS = (
+    'message_end',
+    'end_turn',
+    'max_tokens',
+    'token_limit',
+    'stop_sequence',
+    'refusal',
+    'safety_filter',
+    'pause_turn',
+)
 
 
 def _agent_final_block(rec):
@@ -11492,8 +13113,7 @@ def _agent_final_block(rec):
     if t == 'text':
         return {'type': 'text', 'text': rec.get('text') or ''}
     if t == 'thinking':
-        return {'type': 'thinking', 'thinking': rec.get('thinking') or '',
-                'signature': rec.get('signature') or ''}
+        return {'type': 'thinking', 'thinking': rec.get('thinking') or '', 'signature': rec.get('signature') or ''}
     if t == 'tool_use':
         inp = rec.get('input') if isinstance(rec.get('input'), dict) else {}
         raw = rec.get('json') or ''
@@ -11504,10 +13124,12 @@ def _agent_final_block(rec):
                     inp = parsed
             except ValueError:
                 inp = {'_raw': raw[:8000]}
-        return {'type': 'tool_use',
-                'id': rec.get('id') or ('call_' + uuid.uuid4().hex[:24]),
-                'name': rec.get('name') or '',
-                'input': inp}
+        return {
+            'type': 'tool_use',
+            'id': rec.get('id') or ('call_' + uuid.uuid4().hex[:24]),
+            'name': rec.get('name') or '',
+            'input': inp,
+        }
     raw_block = rec.get('raw_block')
     if isinstance(raw_block, dict) and raw_block.get('type'):
         return raw_block
@@ -11542,9 +13164,9 @@ def _rbx_ai_agent_stream(ws, st, body):
             if kind == 'message_start':
                 md = ev.get('metadata') if isinstance(ev.get('metadata'), dict) else {}
                 st['agentic_mode'] = bool(md.get('agenticMode', True))
-                yield _ai_nd({'type': 'message_start',
-                              'agentic_mode': st['agentic_mode'],
-                              'model': md.get('modelName') or ''})
+                yield _ai_nd(
+                    {'type': 'message_start', 'agentic_mode': st['agentic_mode'], 'model': md.get('modelName') or ''}
+                )
             elif kind == 'content_start':
                 try:
                     cid = int(ev.get('contentId') or 0)
@@ -11572,9 +13194,20 @@ def _rbx_ai_agent_stream(ws, st, body):
                     cid = 0
                 delta = ev.get('delta') if isinstance(ev.get('delta'), dict) else {}
                 dt = delta.get('type') or ''
-                rec = blocks.setdefault(cid, {
-                    'type': '', 'text': '', 'thinking': '', 'signature': '',
-                    'json': '', 'id': '', 'name': '', 'input': {}, 'raw_block': {}})
+                rec = blocks.setdefault(
+                    cid,
+                    {
+                        'type': '',
+                        'text': '',
+                        'thinking': '',
+                        'signature': '',
+                        'json': '',
+                        'id': '',
+                        'name': '',
+                        'input': {},
+                        'raw_block': {},
+                    },
+                )
                 if dt == 'text_delta':
                     t = delta.get('text') if isinstance(delta.get('text'), str) else ''
                     rec['text'] += t
@@ -11586,8 +13219,7 @@ def _rbx_ai_agent_stream(ws, st, body):
                     rec['thinking'] += t
                     rec['signature'] += sg
                     if t or sg:
-                        yield _ai_nd({'type': 'thinking_delta', 'content_id': cid,
-                                      'thinking': t, 'signature': sg})
+                        yield _ai_nd({'type': 'thinking_delta', 'content_id': cid, 'thinking': t, 'signature': sg})
                 elif dt == 'signature_delta':
                     rec['signature'] += delta.get('signature') if isinstance(delta.get('signature'), str) else ''
                 elif dt in ('json_delta', 'input_json_delta'):
@@ -11617,10 +13249,12 @@ def _rbx_ai_agent_stream(ws, st, body):
                 sent_stop = True
                 yield _ai_nd({'type': 'message_stop'})
                 break
-            elif kind and ('error' in kind or kind in (
-                    'stream_error', 'input_token_limit_error', 'user_cancelled', 'client_error')):
-                detail = ev.get('detail') or ev.get('error') or ev.get('message') or \
-                    json.dumps(ev, ensure_ascii=False)[:400]
+            elif kind and (
+                'error' in kind or kind in ('stream_error', 'input_token_limit_error', 'user_cancelled', 'client_error')
+            ):
+                detail = (
+                    ev.get('detail') or ev.get('error') or ev.get('message') or json.dumps(ev, ensure_ascii=False)[:400]
+                )
                 if isinstance(detail, dict):
                     detail = detail.get('message') or detail.get('detail') or json.dumps(detail, ensure_ascii=False)
                 errored = str(detail)[:1000]
@@ -11657,9 +13291,15 @@ def _rbx_ai_agent_stream(ws, st, body):
 
 def _rbx_ai_agent_start(system, msgs, image, thread_id):
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': _alang(
-            'Войди в аккаунт Roblox (окно «Аккаунт») или выбери другого провайдера в ⚙',
-            'Sign in to Roblox («Account» window) or pick another provider in ⚙')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Войди в аккаунт Roblox (окно «Аккаунт») или выбери другого провайдера в ⚙',
+                    'Sign in to Roblox («Account» window) or pick another provider in ⚙',
+                ),
+            }
+        ), 400
     if not msgs:
         return jsonify({'ok': False, 'error': _alang('Пустой запрос', 'Empty request')}), 400
     conv = []
@@ -11669,9 +13309,12 @@ def _rbx_ai_agent_start(system, msgs, image, thread_id):
     content = [
         {'type': 'text', 'text': last['content']},
         {'type': 'text', 'text': '<system_reminder>' + system + '</system_reminder>'},
-        {'type': 'text', 'text': '<system_reminder>- Current Studio Mode: Edit\n'
-                                '- Available DataModels: Edit\n'
-                                '- Focused DataModel in the viewport: Edit</system_reminder>'},
+        {
+            'type': 'text',
+            'text': '<system_reminder>- Current Studio Mode: Edit\n'
+            '- Available DataModels: Edit\n'
+            '- Focused DataModel in the viewport: Edit</system_reminder>',
+        },
     ]
     if image:
         media, _, b64 = image[5:].partition(';base64,')
@@ -11706,8 +13349,7 @@ def _rbx_ai_agent_start(system, msgs, image, thread_id):
                 if not v.get('busy'):
                     _AI_TURNS.pop(k, None)
         _AI_TURNS[st['id']] = st
-    body = _rbx_ai_agent_body(st['thread_id'], st['message_id'], st['msgs'], tools,
-                             first=True, use_agentic=False)
+    body = _rbx_ai_agent_body(st['thread_id'], st['message_id'], st['msgs'], tools, first=True, use_agentic=False)
     ws = None
     try:
         ws = _rbx_ai_connect()
@@ -11747,7 +13389,7 @@ def _agent_tool_result(tr, now_ms):
         else:
             continue
         if total + len(txt) > _AI_TOOL_RESULT_MAX:
-            txt = txt[:_AI_TOOL_RESULT_MAX - total]
+            txt = txt[: _AI_TOOL_RESULT_MAX - total]
         if txt:
             norm.append({'type': 'text', 'text': txt})
             total += len(txt)
@@ -11780,25 +13422,46 @@ def _rbx_ai_agent_followup(d):
     if not isinstance(tid, str) or not tid or not isinstance(trs, list):
         return jsonify({'ok': False, 'error': _alang('Некорректный follow-up', 'Invalid follow-up')}), 400
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': _alang(
-            'Войди в аккаунт Roblox (окно «Аккаунт»)', 'Sign in to Roblox («Account» window)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang('Войди в аккаунт Roblox (окно «Аккаунт»)', 'Sign in to Roblox («Account» window)'),
+            }
+        ), 400
     _ai_turns_gc()
     with _AI_TURNS_LOCK:
         st = _AI_TURNS.get(tid)
         if not st:
-            return jsonify({'ok': False, 'error': _alang(
-                'Ход ассистента истёк или не найден — отправь сообщение заново',
-                'The assistant turn expired or was not found — send the message again')}), 404
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang(
+                        'Ход ассистента истёк или не найден — отправь сообщение заново',
+                        'The assistant turn expired or was not found — send the message again',
+                    ),
+                }
+            ), 404
         if st.get('busy'):
-            return jsonify({'ok': False, 'error': _alang(
-                'Ход ассистента ещё выполняется', 'The assistant turn is still running')}), 409
+            return jsonify(
+                {'ok': False, 'error': _alang('Ход ассистента ещё выполняется', 'The assistant turn is still running')}
+            ), 409
         if not st.get('awaiting_tools'):
-            return jsonify({'ok': False, 'error': _alang(
-                'Ход не ожидает результатов инструментов', 'The turn is not waiting for tool results')}), 409
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang(
+                        'Ход не ожидает результатов инструментов', 'The turn is not waiting for tool results'
+                    ),
+                }
+            ), 409
         if st.get('rounds', 0) >= _AI_TURN_MAX_ROUNDS:
             _AI_TURNS.pop(tid, None)
-            return jsonify({'ok': False, 'error': _alang(
-                'Превышен лимит раундов вызова инструментов', 'Tool call round limit reached')}), 400
+            return jsonify(
+                {
+                    'ok': False,
+                    'error': _alang('Превышен лимит раундов вызова инструментов', 'Tool call round limit reached'),
+                }
+            ), 400
         st['busy'] = True
         st['awaiting_tools'] = False
         st['last'] = time.time()
@@ -11812,11 +13475,18 @@ def _rbx_ai_agent_followup(d):
         with _AI_TURNS_LOCK:
             st['busy'] = False
             st['awaiting_tools'] = True
-        return jsonify({'ok': False, 'error': _alang('Пустой список результатов инструментов',
-                                                     'Empty tool results list')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Пустой список результатов инструментов', 'Empty tool results list')}
+        ), 400
     st['msgs'].append({'role': 'user', 'content': blocks})
-    body = _rbx_ai_agent_body(st['thread_id'], st['message_id'], st['msgs'], st.get('tools') or list(_RBX_STUDIO_TOOLS),
-                             first=False, use_agentic=st.get('agentic_mode', True))
+    body = _rbx_ai_agent_body(
+        st['thread_id'],
+        st['message_id'],
+        st['msgs'],
+        st.get('tools') or list(_RBX_STUDIO_TOOLS),
+        first=False,
+        use_agentic=st.get('agentic_mode', True),
+    )
     ws = None
     try:
         ws = _rbx_ai_connect()
@@ -11841,6 +13511,7 @@ _ASSIST_HTTP_TIMEOUT = 15
 def _assist_http_ip_public(addr):
     """True only for globally routable unicast addresses."""
     import ipaddress
+
     try:
         ip = ipaddress.ip_address(str(addr).split('%', 1)[0])
     except ValueError:
@@ -11856,13 +13527,15 @@ def _assist_http_ip_public(addr):
             return False
     if not ip.is_global:
         return False
-    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
-                or ip.is_reserved or ip.is_unspecified)
+    return not (
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+    )
 
 
 def _assist_http_validate_url(url):
     """Validate scheme, credentials and every resolved address; returns (url, host, port)."""
     import socket
+
     if not isinstance(url, str):
         raise ValueError(_alang('URL должен быть строкой', 'URL must be a string'))
     url = url.strip()
@@ -11896,37 +13569,79 @@ def _assist_http_validate_url(url):
     # A literal IP bypasses getaddrinfo; validate it as well.
     try:
         import ipaddress
+
         literal = ipaddress.ip_address(host_l)
     except ValueError:
         literal = None
     if literal is not None:
         if not _assist_http_ip_public(literal):
-            raise ValueError(_alang('Доступ к локальным и служебным адресам запрещён',
-                                    'Access to local and special-purpose addresses is denied'))
+            raise ValueError(
+                _alang(
+                    'Доступ к локальным и служебным адресам запрещён',
+                    'Access to local and special-purpose addresses is denied',
+                )
+            )
         return url, host, port
     try:
         infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
     except Exception as e:
-        raise ValueError(_alang('Не удалось разрешить хост %s: %s', 'Could not resolve host %s: %s')
-                         % (host, str(e)[:160]))
+        raise ValueError(
+            _alang('Не удалось разрешить хост %s: %s', 'Could not resolve host %s: %s') % (host, str(e)[:160])
+        )
     if not infos:
         raise ValueError(_alang('Хост не найден: %s', 'Host not found: %s') % host)
     for info in infos:
         sockaddr = info[4]
         addr = sockaddr[0] if isinstance(sockaddr, tuple) and sockaddr else ''
         if not _assist_http_ip_public(addr):
-            raise ValueError(_alang('Доступ к локальным и служебным адресам запрещён',
-                                    'Access to local and special-purpose addresses is denied'))
+            raise ValueError(
+                _alang(
+                    'Доступ к локальным и служебным адресам запрещён',
+                    'Access to local and special-purpose addresses is denied',
+                )
+            )
     return url, host, port
 
 
 def _assist_html_to_text(raw):
     """Extract readable text from HTML without third-party dependencies."""
     from html.parser import HTMLParser
-    BLOCK = {'p', 'div', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav',
-             'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'table', 'tr',
-             'blockquote', 'pre', 'form', 'fieldset', 'figure', 'figcaption', 'dl', 'dt', 'dd',
-             'address', 'details', 'summary', 'hr'}
+
+    BLOCK = {
+        'p',
+        'div',
+        'section',
+        'article',
+        'header',
+        'footer',
+        'main',
+        'aside',
+        'nav',
+        'h1',
+        'h2',
+        'h3',
+        'h4',
+        'h5',
+        'h6',
+        'ul',
+        'ol',
+        'li',
+        'table',
+        'tr',
+        'blockquote',
+        'pre',
+        'form',
+        'fieldset',
+        'figure',
+        'figcaption',
+        'dl',
+        'dt',
+        'dd',
+        'address',
+        'details',
+        'summary',
+        'hr',
+    }
     SKIP = {'script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'object', 'embed'}
 
     class _Extract(HTMLParser):
@@ -12025,8 +13740,10 @@ def _assist_http_extract_query(text, query, context_lines, max_matches=40):
         sections.append('\n'.join(block))
     out = ('\n\n---\n\n').join(sections)
     if len(hits) > max_matches:
-        out += _alang('\n\n[Показаны первые %d совпадений из %d]',
-                      '\n\n[Showing the first %d of %d matches]') % (max_matches, len(hits))
+        out += _alang('\n\n[Показаны первые %d совпадений из %d]', '\n\n[Showing the first %d of %d matches]') % (
+            max_matches,
+            len(hits),
+        )
     return out, len(hits)
 
 
@@ -12036,6 +13753,7 @@ def assistant_http_get():
     if deny:
         return deny
     import socket
+
     d = request.get_json(silent=True) or {}
     url = d.get('url')
     query = d.get('query')
@@ -12083,8 +13801,9 @@ def assistant_http_get():
             detail = e.read(500).decode('utf-8', 'replace').strip().replace('\n', ' ')
         except Exception:
             detail = ''
-        return jsonify({'ok': False, 'error': _alang('HTTP %d: %s', 'HTTP %d: %s')
-                        % (e.code, (detail or e.reason or '')[:300])}), 502
+        return jsonify(
+            {'ok': False, 'error': _alang('HTTP %d: %s', 'HTTP %d: %s') % (e.code, (detail or e.reason or '')[:300])}
+        ), 502
     except ValueError as e:
         return jsonify({'ok': False, 'error': str(e)[:300]}), 400
     except Exception as e:
@@ -12103,8 +13822,12 @@ def assistant_http_get():
     except LookupError:
         raw_text = raw.decode('utf-8', 'replace')
     lower_ct = ctype.lower()
-    is_html = ('html' in lower_ct or 'xml' in lower_ct and 'xhtml' in lower_ct
-               or (not lower_ct and _re.match(r'\s*<(!doctype|html)', raw_text[:200], _re.I)))
+    is_html = (
+        'html' in lower_ct
+        or 'xml' in lower_ct
+        and 'xhtml' in lower_ct
+        or (not lower_ct and _re.match(r'\s*<(!doctype|html)', raw_text[:200], _re.I))
+    )
     if is_html and not ('json' in lower_ct):
         text = _assist_html_to_text(raw_text)
     else:
@@ -12122,17 +13845,19 @@ def assistant_http_get():
     if len(text) > 50000:
         text = text[:50000]
         truncated = True
-    return jsonify({
-        'ok': True,
-        'url': url,
-        'final_url': final_url,
-        'status': status,
-        'content_type': ctype.split(';', 1)[0].strip(),
-        'charset': charset or '',
-        'truncated': truncated,
-        'matches': matches,
-        'text': text,
-    })
+    return jsonify(
+        {
+            'ok': True,
+            'url': url,
+            'final_url': final_url,
+            'status': status,
+            'content_type': ctype.split(';', 1)[0].strip(),
+            'charset': charset or '',
+            'truncated': truncated,
+            'matches': matches,
+            'text': text,
+        }
+    )
 
 
 @flask_app.route('/assistant.js')
@@ -12164,8 +13889,12 @@ def assistant_config():
                 for name, spec in new_mcp.items():
                     new_mcp[name] = _mcp_norm_spec(name, spec)
             except ValueError as e:
-                return jsonify({'ok': False, 'error': _alang(
-                    'Некорректный MCP-конфиг: %s', 'Invalid MCP config: %s') % str(e)[:300]}), 400
+                return jsonify(
+                    {
+                        'ok': False,
+                        'error': _alang('Некорректный MCP-конфиг: %s', 'Invalid MCP config: %s') % str(e)[:300],
+                    }
+                ), 400
             changed = [n for n in set(old_mcp) | set(new_mcp) if old_mcp.get(n) != new_mcp.get(n)]
             cfg['mcp'] = new_mcp
             _mcp_cache_clear()
@@ -12173,9 +13902,18 @@ def assistant_config():
         try:
             _assistant_save(cfg)
         except OSError as e:
-            return jsonify({'ok': False, 'error': _alang('Не удалось сохранить настройки: %s', 'Could not save settings: %s') % e}), 500
-    return jsonify({'ok': True, 'base_url': cfg['base_url'], 'model': cfg['model'],
-                    'has_key': bool(cfg['api_key']), 'mcp': _mcp_masked_config(cfg.get('mcp') or {})})
+            return jsonify(
+                {'ok': False, 'error': _alang('Не удалось сохранить настройки: %s', 'Could not save settings: %s') % e}
+            ), 500
+    return jsonify(
+        {
+            'ok': True,
+            'base_url': cfg['base_url'],
+            'model': cfg['model'],
+            'has_key': bool(cfg['api_key']),
+            'mcp': _mcp_masked_config(cfg.get('mcp') or {}),
+        }
+    )
 
 
 @flask_app.route('/api/assistant/mcp', methods=['GET'])
@@ -12185,12 +13923,16 @@ def assistant_mcp():
         return deny
     refresh = request.args.get('refresh') == '1'
     cat = _mcp_catalog(_assistant_load(), refresh=refresh)
-    return jsonify({
-        'ok': True,
-        'servers': cat.get('servers') or [],
-        'tools': [{'name': t['name'], 'server': t['server'], 'tool': t['tool'],
-                   'description': t.get('description', '')} for t in (cat.get('tools') or [])],
-    })
+    return jsonify(
+        {
+            'ok': True,
+            'servers': cat.get('servers') or [],
+            'tools': [
+                {'name': t['name'], 'server': t['server'], 'tool': t['tool'], 'description': t.get('description', '')}
+                for t in (cat.get('tools') or [])
+            ],
+        }
+    )
 
 
 @flask_app.route('/api/assistant/mcp/call', methods=['POST'])
@@ -12206,7 +13948,9 @@ def assistant_mcp_call():
     if args is None:
         args = {}
     if not isinstance(args, dict):
-        return jsonify({'ok': False, 'error': _alang('Аргументы должны быть объектом', 'Arguments must be an object')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('Аргументы должны быть объектом', 'Arguments must be an object')}
+        ), 400
     try:
         res, spec, _cfg = _mcp_call_tool_by_name(name, args)
     except Exception as e:
@@ -12218,12 +13962,15 @@ def assistant_mcp_call():
             if hit:
                 return _mcp_sanitize(e, (cfg.get('mcp') or {}).get(hit[0]))
             return _mcp_sanitize(e)
+
         # drop the stdio process of the failing server, if any
         for sname in list(_MCP_STDIO):
             _mcp_stdio_drop(sname)
         return jsonify({'ok': False, 'error': 'MCP: ' + _err_for(name)}), 502
     if res is None:
-        return jsonify({'ok': False, 'error': _alang('MCP-инструмент не найден: %s', 'MCP tool not found: %s') % name[:200]}), 404
+        return jsonify(
+            {'ok': False, 'error': _alang('MCP-инструмент не найден: %s', 'MCP tool not found: %s') % name[:200]}
+        ), 404
     if not isinstance(res, dict):
         res = {'content': [{'type': 'text', 'text': str(res)}]}
     return jsonify({'ok': True, 'result': res})
@@ -12249,7 +13996,9 @@ def assistant_models():
         if isinstance(mid, str):
             ids.append(mid)
     ids = ids[:500]
-    contexts = _ai_remember_windows(cfg['base_url'].rstrip('/'), j)    # {id: window in tokens}, if the provider reports it
+    contexts = _ai_remember_windows(
+        cfg['base_url'].rstrip('/'), j
+    )  # {id: window in tokens}, if the provider reports it
     known = set(ids)
     return jsonify({'ok': True, 'models': ids, 'contexts': {k: v for k, v in contexts.items() if k in known}})
 
@@ -12273,16 +14022,28 @@ def assistant_usage():
     k = _AI_CALIB.get(cfg.get('model'), 1.0)
     inp = _ai_est_tokens(msgs[-1]['content']) + 4 if (has_draft and msgs and msgs[-1]['role'] == 'user') else 0
     hist = sum(_ai_est_tokens(m['content']) + 4 for m in (msgs[:-1] if inp else msgs))
-    parts = {'system': int((_ai_est_tokens(p['base_system']) + 8) * k),
-             'editor': int(_ai_est_tokens(p['ctx_text']) * k),
-             'history': int(hist * k), 'input': int(inp * k)}
+    parts = {
+        'system': int((_ai_est_tokens(p['base_system']) + 8) * k),
+        'editor': int(_ai_est_tokens(p['ctx_text']) * k),
+        'history': int(hist * k),
+        'input': int(inp * k),
+    }
     if d.get('has_image'):
-        parts['image'] = 1100     # a screenshot ≤1024 px — on the order of 1k tokens for most vision models
+        parts['image'] = 1100  # a screenshot ≤1024 px — on the order of 1k tokens for most vision models
     used = sum(parts.values())
     window = p['window'] or _AI_DEFAULT_WINDOW
-    return jsonify({'ok': True, 'used': used, 'window': window, 'assumed': not p['window'],
-                    'percent': round(100.0 * used / window, 1), 'parts': parts,
-                    'truncated': p['truncated'], 'dropped': p['dropped']})
+    return jsonify(
+        {
+            'ok': True,
+            'used': used,
+            'window': window,
+            'assumed': not p['window'],
+            'percent': round(100.0 * used / window, 1),
+            'parts': parts,
+            'truncated': p['truncated'],
+            'dropped': p['dropped'],
+        }
+    )
 
 
 @flask_app.route('/api/assistant/chat', methods=['POST'])
@@ -12295,7 +14056,14 @@ def assistant_chat():
     if isinstance(d.get('turn_id'), str) and isinstance(d.get('tool_results'), list):
         return _rbx_ai_agent_followup(d)
     if not cfg['model'] and cfg['base_url'] != _RBX_AI_URL:
-        return jsonify({'ok': False, 'error': _alang('Не выбрана модель (⚙ в панели ассистента)', 'No model selected (⚙ in the assistant panel)')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Не выбрана модель (⚙ в панели ассистента)', 'No model selected (⚙ in the assistant panel)'
+                ),
+            }
+        ), 400
     agentic = bool(d.get('agentic')) and cfg['base_url'] == _RBX_AI_URL
     p = _ai_prepare(d, cfg, agentic=agentic)
     system, msgs = p['system'], p['msgs']
@@ -12308,8 +14076,11 @@ def assistant_chat():
     is_or = 'openrouter.ai' in base
     # a scene screenshot (only into the last user message; it doesn't go into the history)
     img = d.get('image')
-    if not (isinstance(img, str) and len(img) < 6000000 and img.startswith(
-            ('data:image/jpeg;base64,', 'data:image/png;base64,', 'data:image/webp;base64,'))):
+    if not (
+        isinstance(img, str)
+        and len(img) < 6000000
+        and img.startswith(('data:image/jpeg;base64,', 'data:image/png;base64,', 'data:image/webp;base64,'))
+    ):
         img = None
     if base == _RBX_AI_URL:
         if agentic:
@@ -12318,18 +14089,34 @@ def assistant_chat():
     plain_msgs = [{'role': 'system', 'content': system}] + msgs
     img_msgs = None
     if img and msgs[-1]['role'] == 'user':
-        note = _alang("\n\n[К сообщению приложен скриншот сцены (вид из редактора/игры).]",
-                      "\n\n[A screenshot of the scene (editor/game view) is attached.]")
-        img_msgs = plain_msgs[:-1] + [{'role': 'user', 'content': [
-            {'type': 'text', 'text': msgs[-1]['content'] + note},
-            {'type': 'image_url', 'image_url': {'url': img}}]}]
+        note = _alang(
+            "\n\n[К сообщению приложен скриншот сцены (вид из редактора/игры).]",
+            "\n\n[A screenshot of the scene (editor/game view) is attached.]",
+        )
+        img_msgs = plain_msgs[:-1] + [
+            {
+                'role': 'user',
+                'content': [
+                    {'type': 'text', 'text': msgs[-1]['content'] + note},
+                    {'type': 'image_url', 'image_url': {'url': img}},
+                ],
+            }
+        ]
 
     reply_mt = _ai_reply_tokens(p['window'])
 
     def make(messages, reasoning, mt=None):
-        pl = {'model': cfg['model'], 'stream': True, 'temperature': 0.3, 'max_tokens': mt or reply_mt, 'messages': messages}
+        pl = {
+            'model': cfg['model'],
+            'stream': True,
+            'temperature': 0.3,
+            'max_tokens': mt or reply_mt,
+            'messages': messages,
+        }
         if reasoning:
-            pl['reasoning'] = {'effort': 'low'}   # free reasoning models otherwise think for minutes before the first token
+            pl['reasoning'] = {
+                'effort': 'low'
+            }  # free reasoning models otherwise think for minutes before the first token
         return pl
 
     # request variants in order: with an image (+reasoning), with an image without reasoning,
@@ -12342,7 +14129,7 @@ def assistant_chat():
     variants.append((make(plain_msgs, is_or), False))
     if is_or:
         variants.append((make(plain_msgs, False), False))
-    if reply_mt > 3000:     # the provider didn't accept a large max_tokens — a last attempt with the old limit
+    if reply_mt > 3000:  # the provider didn't accept a large max_tokens — a last attempt with the old limit
         variants.append((make(plain_msgs, False, 3000), False))
     resp, last_err, sent_image = None, None, False
     for pl, with_img in variants:
@@ -12359,8 +14146,10 @@ def assistant_chat():
     if resp is None:
         return jsonify({'ok': False, 'error': _assistant_error(last_err)}), 502
     img_dropped = bool(img_msgs) and not sent_image
-    msg_noimg = _alang('📷 [Модель не принимает изображения — запрос отправлен без скриншота. Выбери модель с поддержкой картинок.]\n\n',
-                       '📷 [This model does not accept images — sent without the screenshot. Pick a vision model.]\n\n')
+    msg_noimg = _alang(
+        '📷 [Модель не принимает изображения — запрос отправлен без скриншота. Выбери модель с поддержкой картинок.]\n\n',
+        '📷 [This model does not accept images — sent without the screenshot. Pick a vision model.]\n\n',
+    )
 
     # we prepare messages in advance: the request context is no longer inside the generator
     msg_prov = _alang('\n\n[Ошибка провайдера: %s]', '\n\n[Provider error: %s]')
@@ -12403,8 +14192,9 @@ def assistant_chat():
         except Exception as e:
             yield msg_stream % e
 
-    return Response(gen(), mimetype='text/plain; charset=utf-8',
-                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+    return Response(
+        gen(), mimetype='text/plain; charset=utf-8', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'}
+    )
 
 
 if __name__ == '__main__':
@@ -12419,8 +14209,7 @@ if __name__ == '__main__':
                 parsed = parse_rbxl(p)
                 state['parsed'] = parsed
                 state['file_path'] = p
-                print(
-                    f'[RbxStudio] Loaded: {p} ({len(parsed["referent_to_class"])} objects)')
+                print(f'[RbxStudio] Loaded: {p} ({len(parsed["referent_to_class"])} objects)')
             except Exception as e:
                 print(f'[RbxStudio] Load error: {e}')
 
@@ -12441,15 +14230,13 @@ if __name__ == '__main__':
 
     run_port = PORT
     if not _port_free(run_port):
-        print(f'[RbxStudio] Port {PORT} is already in use '
-              f'(another RbxStudio instance still running?)')
+        print(f'[RbxStudio] Port {PORT} is already in use (another RbxStudio instance still running?)')
         for cand in range(PORT + 1, PORT + 21):
             if _port_free(cand):
                 run_port = cand
                 break
         else:
-            print(f'[RbxStudio] No free port in {PORT}..{PORT + 20}. '
-                  f'Close the old instance and try again.')
+            print(f'[RbxStudio] No free port in {PORT}..{PORT + 20}. Close the old instance and try again.')
             _crash_report(f'No free port in {PORT}..{PORT + 20}')
             sys.exit(1)
         print(f'[RbxStudio] Using port {run_port} instead')
@@ -12492,8 +14279,7 @@ if __name__ == '__main__':
     # this the app looked "frozen" as a whole, not only the
     # avatar download dialog.
     try:
-        flask_app.run(host='0.0.0.0', port=run_port, debug=False,
-                      use_reloader=False, threaded=True)
+        flask_app.run(host='0.0.0.0', port=run_port, debug=False, use_reloader=False, threaded=True)
     except SystemExit as e:
         # werkzeug calls sys.exit(1) after printing the reason (e.g. the port
         # is in use). Record what the port looks like right now as well.
@@ -12505,8 +14291,11 @@ if __name__ == '__main__':
             port_state = f'busy: {pe}'
         finally:
             probe.close()
-        _crash_report(f'flask_app.run() exited with SystemExit({e.code!r})',
-                      *sys.exc_info(), extra=[f'port {run_port}: {port_state}'])
+        _crash_report(
+            f'flask_app.run() exited with SystemExit({e.code!r})',
+            *sys.exc_info(),
+            extra=[f'port {run_port}: {port_state}'],
+        )
         raise
 
 
@@ -12557,7 +14346,7 @@ def api_roblox_assistant_diagnostics():
                     'version': tls_sock.version(),
                     'cipher': tls_sock.cipher()[0] if tls_sock.cipher() else None,
                     'alpn': tls_sock.selected_alpn_protocol(),
-                    'ms': round((time.monotonic() - started) * 1000)
+                    'ms': round((time.monotonic() - started) * 1000),
                 }
         except Exception as exc:
             if raw_sock:
@@ -12568,15 +14357,13 @@ def api_roblox_assistant_diagnostics():
             return {
                 'ok': False,
                 'error': '%s: %s' % (type(exc).__name__, str(exc)[:240]),
-                'ms': round((time.monotonic() - started) * 1000)
+                'ms': round((time.monotonic() - started) * 1000),
             }
 
     for host in hosts:
         started = time.monotonic()
         try:
-            resolved = socket.getaddrinfo(
-                host, 443, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP
-            )
+            resolved = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
             unique = []
             seen = set()
             for entry in resolved:
@@ -12591,14 +14378,14 @@ def api_roblox_assistant_diagnostics():
                 'tested_count': len(addresses),
                 'total_count': len(unique),
                 'truncated': len(unique) > len(addresses),
-                'ms': round((time.monotonic() - started) * 1000)
+                'ms': round((time.monotonic() - started) * 1000),
             }
         except Exception as exc:
             addresses = []
             dns = {
                 'ok': False,
                 'error': '%s: %s' % (type(exc).__name__, str(exc)[:240]),
-                'ms': round((time.monotonic() - started) * 1000)
+                'ms': round((time.monotonic() - started) * 1000),
             }
 
         ip_results = []
@@ -12607,53 +14394,36 @@ def api_roblox_assistant_diagnostics():
             tcp_started = time.monotonic()
             try:
                 with connect_address(address):
-                    tcp = {
-                        'ok': True,
-                        'ms': round((time.monotonic() - tcp_started) * 1000)
-                    }
+                    tcp = {'ok': True, 'ms': round((time.monotonic() - tcp_started) * 1000)}
             except Exception as exc:
                 tcp = {
                     'ok': False,
                     'error': '%s: %s' % (type(exc).__name__, str(exc)[:240]),
-                    'ms': round((time.monotonic() - tcp_started) * 1000)
+                    'ms': round((time.monotonic() - tcp_started) * 1000),
                 }
 
             tls = {
                 'default': tls_probe(address, host),
-                'tls_12': tls_probe(
-                    address, host,
-                    ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_2
-                ),
-                'tls_13': tls_probe(
-                    address, host,
-                    ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_3
-                ),
-                'default_alpn_http11': tls_probe(
-                    address, host, alpn=['http/1.1']
-                )
+                'tls_12': tls_probe(address, host, ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_2),
+                'tls_13': tls_probe(address, host, ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_3),
+                'default_alpn_http11': tls_probe(address, host, alpn=['http/1.1']),
             }
-            ip_results.append({
-                'ip': ip,
-                'family': 'IPv6' if address[0] == socket.AF_INET6 else 'IPv4',
-                'tcp': tcp,
-                'tls': tls
-            })
+            ip_results.append(
+                {'ip': ip, 'family': 'IPv6' if address[0] == socket.AF_INET6 else 'IPv4', 'tcp': tcp, 'tls': tls}
+            )
 
-        results.append({
-            'host': host,
-            'dns': dns,
-            'ips': ip_results
-        })
+        results.append({'host': host, 'dns': dns, 'ips': ip_results})
 
-    proxy_names = ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy',
-                   'ALL_PROXY', 'all_proxy')
-    return jsonify({
-        'ok': True,
-        'runtime': {
-            'python': sys.version.split()[0],
-            'openssl': ssl.OPENSSL_VERSION,
-            'platform': platform.platform()
-        },
-        'proxy': {name.lower(): bool(os.environ.get(name)) for name in proxy_names},
-        'hosts': results
-    })
+    proxy_names = ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy')
+    return jsonify(
+        {
+            'ok': True,
+            'runtime': {
+                'python': sys.version.split()[0],
+                'openssl': ssl.OPENSSL_VERSION,
+                'platform': platform.platform(),
+            },
+            'proxy': {name.lower(): bool(os.environ.get(name)) for name in proxy_names},
+            'hosts': results,
+        }
+    )

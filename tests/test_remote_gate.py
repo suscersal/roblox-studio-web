@@ -1,6 +1,9 @@
 import os, sys
-os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); sys.path.insert(0, '.')
+
+os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+sys.path.insert(0, '.')
 import app
+
 c = app.flask_app.test_client()
 lan = {'REMOTE_ADDR': '192.168.1.50'}
 for url in ('/api/publish', '/api/save', '/api/plugins/upload'):

@@ -1,783 +1,2598 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Roblox Studio Web — an .rbxl editor in the browser and on Android</title>
-<meta name="description" content="Roblox Studio Web: open, view in 3D and edit .rbxl files right in the browser or in the Android app.">
-<style>
-:root{--bg:#161617;--bg2:#232325;--panel:#232325;--btn:#3d3d41;--line:#3d3d41;--text:#f5f5f7;--muted:#98989d;--accent:#0a84ff;--accent-h:#0a84ff;--green:#16a34a;--purple:#7c3aed}
-*{box-sizing:border-box;margin:0;padding:0}
-html{scroll-behavior:smooth}
-body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.55}
-a{color:var(--accent);text-decoration:none}
-a:hover{text-decoration:underline}
-.wrap{max-width:1120px;margin:0 auto;padding:0 18px}
-nav{position:sticky;top:0;z-index:50;background:rgba(22,22,23,.85);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
-nav .wrap{display:flex;align-items:center;gap:18px;height:54px}
-nav .logo{font-weight:700;color:var(--text)}
-nav .sp{flex:1}
-nav a.l{color:var(--muted);font-size:14px}
-nav a.l:hover{color:var(--text);text-decoration:none}
-@media(max-width:560px){nav .wrap{gap:12px}nav a.l[href^="#"]:not(#lang){display:none}}
-.btn{display:inline-block;padding:10px 18px;border-radius:8px;background:var(--btn);color:var(--text);font-weight:600;font-size:15px;border:0;cursor:pointer}
-.btn:hover{text-decoration:none;filter:brightness(1.15)}
-.btn.p{background:var(--accent)}.btn.g{background:var(--green)}
-.sm{padding:6px 12px;font-size:13px}
-.hero{padding:70px 0 40px;text-align:center;background:radial-gradient(900px 400px at 50% -10%,#0d2f55 0%,transparent 70%)}
-.hero h1{font-size:clamp(32px,6vw,56px);line-height:1.1;margin-bottom:14px}
-.hero h1 span{color:var(--accent)}
-.hero p{max-width:640px;margin:0 auto 26px;color:#c7c7cc;font-size:18px}
-.hero .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-section{padding:46px 0}
-h2{font-size:28px;margin-bottom:8px}
-.sub{color:var(--muted);margin-bottom:22px;max-width:760px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
-.card{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:18px}
-.card h3{font-size:17px;margin-bottom:6px}
-.card p{color:var(--muted);font-size:14px}
-.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
-.shots a{display:block;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#000}
-.shots img{display:block;width:100%;height:auto;transition:transform .2s}
-.shots a:hover img{transform:scale(1.03)}
-pre,code{font-family:ui-monospace,Menlo,Consolas,monospace}
-pre.cmd{background:#1b1b1d;border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto;font-size:13.5px;color:#30d158;margin:8px 0 4px}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
-.note{background:#232325;border:1px solid #3d3d41;border-radius:10px;padding:12px 14px;font-size:14px;color:#c7c7cc;margin-top:16px}
-footer{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-size:14px;text-align:center}
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>Roblox Studio Web — an .rbxl editor in the browser and on Android</title>
+        <meta
+            name="description"
+            content="Roblox Studio Web: open, view in 3D and edit .rbxl files right in the browser or in the Android app."
+        />
+        <style>
+            :root {
+                --bg: #161617;
+                --bg2: #232325;
+                --panel: #232325;
+                --btn: #3d3d41;
+                --line: #3d3d41;
+                --text: #f5f5f7;
+                --muted: #98989d;
+                --accent: #0a84ff;
+                --accent-h: #0a84ff;
+                --green: #16a34a;
+                --purple: #7c3aed;
+            }
+            * {
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0;
+            }
+            html {
+                scroll-behavior: smooth;
+            }
+            body {
+                background: var(--bg);
+                color: var(--text);
+                font-family:
+                    system-ui,
+                    -apple-system,
+                    'Segoe UI',
+                    Roboto,
+                    sans-serif;
+                line-height: 1.55;
+            }
+            a {
+                color: var(--accent);
+                text-decoration: none;
+            }
+            a:hover {
+                text-decoration: underline;
+            }
+            .wrap {
+                max-width: 1120px;
+                margin: 0 auto;
+                padding: 0 18px;
+            }
+            nav {
+                position: sticky;
+                top: 0;
+                z-index: 50;
+                background: rgba(22, 22, 23, 0.85);
+                backdrop-filter: blur(8px);
+                border-bottom: 1px solid var(--line);
+            }
+            nav .wrap {
+                display: flex;
+                align-items: center;
+                gap: 18px;
+                height: 54px;
+            }
+            nav .logo {
+                font-weight: 700;
+                color: var(--text);
+            }
+            nav .sp {
+                flex: 1;
+            }
+            nav a.l {
+                color: var(--muted);
+                font-size: 14px;
+            }
+            nav a.l:hover {
+                color: var(--text);
+                text-decoration: none;
+            }
+            @media (max-width: 560px) {
+                nav .wrap {
+                    gap: 12px;
+                }
+                nav a.l[href^='#']:not(#lang) {
+                    display: none;
+                }
+            }
+            .btn {
+                display: inline-block;
+                padding: 10px 18px;
+                border-radius: 8px;
+                background: var(--btn);
+                color: var(--text);
+                font-weight: 600;
+                font-size: 15px;
+                border: 0;
+                cursor: pointer;
+            }
+            .btn:hover {
+                text-decoration: none;
+                filter: brightness(1.15);
+            }
+            .btn.p {
+                background: var(--accent);
+            }
+            .btn.g {
+                background: var(--green);
+            }
+            .sm {
+                padding: 6px 12px;
+                font-size: 13px;
+            }
+            .hero {
+                padding: 70px 0 40px;
+                text-align: center;
+                background: radial-gradient(900px 400px at 50% -10%, #0d2f55 0%, transparent 70%);
+            }
+            .hero h1 {
+                font-size: clamp(32px, 6vw, 56px);
+                line-height: 1.1;
+                margin-bottom: 14px;
+            }
+            .hero h1 span {
+                color: var(--accent);
+            }
+            .hero p {
+                max-width: 640px;
+                margin: 0 auto 26px;
+                color: #c7c7cc;
+                font-size: 18px;
+            }
+            .hero .row {
+                display: flex;
+                gap: 10px;
+                justify-content: center;
+                flex-wrap: wrap;
+            }
+            section {
+                padding: 46px 0;
+            }
+            h2 {
+                font-size: 28px;
+                margin-bottom: 8px;
+            }
+            .sub {
+                color: var(--muted);
+                margin-bottom: 22px;
+                max-width: 760px;
+            }
+            .grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+                gap: 14px;
+            }
+            .card {
+                background: var(--bg2);
+                border: 1px solid var(--line);
+                border-radius: 12px;
+                padding: 18px;
+            }
+            .card h3 {
+                font-size: 17px;
+                margin-bottom: 6px;
+            }
+            .card p {
+                color: var(--muted);
+                font-size: 14px;
+            }
+            .shots {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+                gap: 14px;
+            }
+            .shots a {
+                display: block;
+                border: 1px solid var(--line);
+                border-radius: 10px;
+                overflow: hidden;
+                background: #000;
+            }
+            .shots img {
+                display: block;
+                width: 100%;
+                height: auto;
+                transition: transform 0.2s;
+            }
+            .shots a:hover img {
+                transform: scale(1.03);
+            }
+            pre,
+            code {
+                font-family: ui-monospace, Menlo, Consolas, monospace;
+            }
+            pre.cmd {
+                background: #1b1b1d;
+                border: 1px solid var(--line);
+                border-radius: 8px;
+                padding: 12px 14px;
+                overflow-x: auto;
+                font-size: 13.5px;
+                color: #30d158;
+                margin: 8px 0 4px;
+            }
+            .steps {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+                gap: 14px;
+            }
+            .note {
+                background: #232325;
+                border: 1px solid #3d3d41;
+                border-radius: 10px;
+                padding: 12px 14px;
+                font-size: 14px;
+                color: #c7c7cc;
+                margin-top: 16px;
+            }
+            footer {
+                border-top: 1px solid var(--line);
+                padding: 26px 0;
+                color: var(--muted);
+                font-size: 14px;
+                text-align: center;
+            }
 
-/* ===== DEMO ===== */
-#studio{--ui:1;border:1px solid #3d3d41;border-radius:10px;overflow:hidden;background:#232325;box-shadow:0 20px 60px rgba(0,0,0,.5);user-select:none;-webkit-user-select:none;position:relative;font-size:13px}
-#studio button,#studio input,#studio select{font-family:inherit}
-.zm{zoom:var(--ui)}
-#tbt{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:4px 8px;min-height:40px;background:#232325;border-bottom:1px solid #3d3d41}
-#tbt .t{font-weight:700;font-size:14px;margin-right:6px;white-space:nowrap}
-#tbt button{background:#3d3d41;color:#fff;border:0;border-radius:4px;padding:4px 10px;font-size:13px;height:30px;cursor:pointer;white-space:nowrap}
-#tbt button:hover{filter:brightness(1.2)}
-#tbt .green{background:#065f46}#tbt .red{background:#7f1d1d}#tbt .blue{background:#303033}#tbt .acc{background:#0a84ff}#tbt .stop{background:#991b1b}
-#hamb{display:none}
-.pop{position:absolute;z-index:40;background:#232325;border:1px solid #56565b;border-radius:8px;padding:4px;box-shadow:0 10px 30px rgba(0,0,0,.55);display:none;min-width:160px}
-.pop.show{display:block}
-.pop button,.pop label{display:flex;width:100%;align-items:center;gap:8px;text-align:left;background:transparent;color:#f5f5f7;border:0;padding:6px 10px;border-radius:5px;font-size:13px;cursor:pointer}
-.pop button:hover{background:#3d3d41}
-.pop select{margin-left:auto;background:#3d3d41;color:#fff;border:1px solid #56565b;border-radius:4px;padding:2px 4px;font-size:12px}
-.main{display:grid;grid-template-columns:var(--exw,220px) 6px minmax(0,1fr) 6px var(--rtw,260px);height:540px}
-.pane{background:#232325;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
-.sp{background:#232325;display:flex;align-items:center;justify-content:center;touch-action:none}
-.sp.v{cursor:col-resize}.sp.h{cursor:row-resize;height:6px}
-.sp::after{content:"";background:#56565b;border-radius:2px}
-.sp.v::after{width:2px;height:30px}.sp.h::after{height:2px;width:36px}
-#exh{background:#232325;height:34px;display:flex;align-items:center;gap:4px;padding:0 8px;font-weight:700;font-size:13px;flex:none}
-#exh span{flex:1}
-#exh button{width:28px;height:24px;background:#3d3d41;color:#fff;border:0;border-radius:4px;cursor:pointer;font-size:12px}
-#exh button.on{background:#0a84ff}
-#search{margin:4px;flex:none;background:#3d3d41;color:#fff;border:1px solid #56565b;border-radius:4px;padding:3px 8px;font-size:12px;min-width:0}
-#tree{overflow:auto;flex:1;min-height:0}
-.row{display:flex;align-items:center;gap:4px;height:26px;padding-right:6px;cursor:pointer;white-space:nowrap;font-size:13px}
-.row:hover{background:#3a3a3e}.row.sel{background:#0a84ff}
-.row .ar{width:14px;flex:none;text-align:center;color:#98989d;font-size:9px}
-.row img{width:16px;height:16px;flex:none}
-#vp{position:relative;min-width:0;min-height:0;background:#6aa9e0;touch-action:none;cursor:grab;overflow:hidden}
-#vp:active{cursor:grabbing}
-#vp canvas{display:block;width:100%;height:100%}
-.ov{position:absolute;font-size:11px;background:rgba(0,0,0,.65);color:#e5e7eb;padding:4px 8px;border-radius:5px;pointer-events:none}
-#fps{left:8px;top:8px;color:#4ade80;font-family:ui-monospace,monospace;white-space:nowrap}
-#hint{left:8px;bottom:8px;line-height:1.5}
-#q{position:absolute;right:8px;top:8px;display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end;max-width:60%}
-#q button{background:rgba(31,41,55,.92);color:#fff;border:0;font-size:11px;padding:4px 8px;cursor:pointer;border-radius:3px}
-#q button.on{background:#0a84ff}
-#xf{position:absolute;left:8px;top:40px;display:flex;gap:3px;flex-wrap:wrap;max-width:calc(100% - 16px)}
-#xf button{width:32px;height:32px;border:0;border-radius:6px;background:rgba(31,41,55,.92);color:#fff;font-size:15px;cursor:pointer;line-height:1;padding:0}
-#xf button.on{background:#0a84ff}#xf button:disabled{opacity:.45;cursor:default}
-#xf button:not(:disabled):hover{filter:brightness(1.25)}
-#joy,#jb{display:none}
-#vp.play #joy{display:block;position:absolute;left:14px;bottom:14px;width:116px;height:116px;border-radius:50%;background:rgba(55,65,81,.55);border:2px solid rgba(31,41,55,.7);touch-action:none}
-#joy i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:#0a84ff;border:2px solid #fff3}
-#vp.play #jb{display:flex;flex-direction:column;gap:6px;position:absolute;right:14px;bottom:14px}
-#jb button{width:48px;height:48px;border:0;border-radius:8px;background:rgba(31,41,55,.92);color:#fff;font-size:20px;cursor:pointer}
-.tabs{display:flex;background:#232325;border-bottom:1px solid #232325;flex:none}
-.tab{flex:1;text-align:center;padding:8px;font-size:13px;cursor:pointer;color:#98989d;border-bottom:2px solid transparent}
-.tab.on{color:#fff;border-bottom-color:#0a84ff}
-#props{padding:8px;overflow:auto;flex:1;min-height:0}
-#props .head{display:flex;gap:8px;align-items:center;margin-bottom:8px}
-#props .head img{width:30px;height:30px}
-#props .head b{display:block;font-size:14px}
-#props .head small{color:#98989d}
-.sec{font-weight:700;font-size:11px;margin:10px 0 4px;color:#d1d5db;border-bottom:1px solid #3d3d41;padding-bottom:2px}
-.xyz{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-.xyz label{display:flex;align-items:center;gap:3px;color:#98989d;font-size:11px}
-input.n,input.t{width:100%;min-width:0;background:#3d3d41;color:#f5f5f7;border:1px solid #56565b;border-radius:3px;padding:3px 4px;font-size:12px}
-.pr{display:grid;grid-template-columns:84px 1fr;gap:6px;align-items:center;margin:5px 0;color:#d1d5db;font-size:12px}
-input[type=color]{width:100%;height:24px;border:1px solid #56565b;background:#3d3d41;border-radius:3px;padding:0}
-#script{display:none;flex:1;flex-direction:column;min-height:0}
-#script .ph{padding:6px 8px;font-weight:600;font-size:12px;background:#273449}
-#script pre{flex:1;overflow:auto;padding:8px;font-size:11.5px;color:#d1d5db;white-space:pre;background:#0f172a}
-.k{color:#c084fc}.s{color:#86efac}.c{color:#6b7280}.nm{color:#fbbf24}
-#outw{background:#0f172a}
-#outh{display:flex;align-items:center;gap:6px;padding:4px 10px;font-weight:700;font-size:12px;color:#e5e7eb}
-#outh span{flex:1}
-#outh select{background:#232325;color:#fff;border:1px solid #3d3d41;border-radius:4px;padding:2px 6px;font-size:12px}
-#outh button{background:transparent;border:0;color:#98989d;cursor:pointer;font-size:14px}
-#out{height:var(--outh,92px);overflow:auto;font:11.5px/1.45 ui-monospace,monospace;padding:2px 10px 6px;color:#c7c7cc}
-#out .i{color:#93c5fd}#out .w{color:#fde68a}
-#out[data-f="i"] div:not(.i){display:none}#out[data-f="w"] div:not(.w){display:none}
-#mtabs{display:none;background:#232325;border-top:1px solid #3d3d41}
-#mtabs button{flex:1;padding:11px 0;background:transparent;border:0;color:#98989d;font-size:14px;cursor:pointer;border-top:2px solid transparent}
-#mtabs button.on{color:#fff;background:#232325;border-top-color:#0a84ff}
-.demo-note{color:var(--muted);font-size:13px;margin-top:10px}
-@media(max-width:860px){
- .main{grid-template-columns:1fr;height:auto}
- .sp{display:none}
- #vp{height:340px}
- #explorer{height:240px}
- #right{height:320px}
- #studio[data-m="scene"] #explorer,#studio[data-m="scene"] #right{display:none}
- #studio[data-m="panels"] #vp{display:none}
- #tbt .t{display:none}
- #hamb{display:inline-block}
- #tbt button.x{display:none}
- #tbt.open button.x{display:inline-block}
- #mtabs{display:flex}
-}
-/* ===== editor design (matches style.css) ===== */
-body,#studio button,#studio input,#studio select{font-family:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
-.btn{border-radius:10px;background:#303033;border:1px solid #3d3d41}
-.btn.p{background:#0a84ff;border-color:#0a84ff}
-.card,.note,.shots a,#studio,.pop{border-radius:14px}
-#tbt button{background:#303033;border:1px solid #3d3d41;border-radius:8px}
-#tbt .acc{background:#0a84ff;border-color:#0a84ff}
-#search,#exh button,.pop button,.pop select{border-radius:8px}
-#exh button.on{background:#0a84ff}
-#tbt #bPlay{margin-left:auto;min-width:84px}
-#tbt #bPlay.green{background:#0a84ff;border-color:#0a84ff}
-#tbt #bSave,#tbt #bDel{background:#303033}
-#tbt #bDel{color:#ff453a}
-nav,.pop,#tbt{-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%)}
-.pop{background:rgba(35,35,37,.78);border-color:rgba(255,255,255,.18)}
-</style>
-</head>
-<body>
+            /* ===== DEMO ===== */
+            #studio {
+                --ui: 1;
+                border: 1px solid #3d3d41;
+                border-radius: 10px;
+                overflow: hidden;
+                background: #232325;
+                box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+                user-select: none;
+                -webkit-user-select: none;
+                position: relative;
+                font-size: 13px;
+            }
+            #studio button,
+            #studio input,
+            #studio select {
+                font-family: inherit;
+            }
+            .zm {
+                zoom: var(--ui);
+            }
+            #tbt {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 4px;
+                padding: 4px 8px;
+                min-height: 40px;
+                background: #232325;
+                border-bottom: 1px solid #3d3d41;
+            }
+            #tbt .t {
+                font-weight: 700;
+                font-size: 14px;
+                margin-right: 6px;
+                white-space: nowrap;
+            }
+            #tbt button {
+                background: #3d3d41;
+                color: #fff;
+                border: 0;
+                border-radius: 4px;
+                padding: 4px 10px;
+                font-size: 13px;
+                height: 30px;
+                cursor: pointer;
+                white-space: nowrap;
+            }
+            #tbt button:hover {
+                filter: brightness(1.2);
+            }
+            #tbt .green {
+                background: #065f46;
+            }
+            #tbt .red {
+                background: #7f1d1d;
+            }
+            #tbt .blue {
+                background: #303033;
+            }
+            #tbt .acc {
+                background: #0a84ff;
+            }
+            #tbt .stop {
+                background: #991b1b;
+            }
+            #hamb {
+                display: none;
+            }
+            .pop {
+                position: absolute;
+                z-index: 40;
+                background: #232325;
+                border: 1px solid #56565b;
+                border-radius: 8px;
+                padding: 4px;
+                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+                display: none;
+                min-width: 160px;
+            }
+            .pop.show {
+                display: block;
+            }
+            .pop button,
+            .pop label {
+                display: flex;
+                width: 100%;
+                align-items: center;
+                gap: 8px;
+                text-align: left;
+                background: transparent;
+                color: #f5f5f7;
+                border: 0;
+                padding: 6px 10px;
+                border-radius: 5px;
+                font-size: 13px;
+                cursor: pointer;
+            }
+            .pop button:hover {
+                background: #3d3d41;
+            }
+            .pop select {
+                margin-left: auto;
+                background: #3d3d41;
+                color: #fff;
+                border: 1px solid #56565b;
+                border-radius: 4px;
+                padding: 2px 4px;
+                font-size: 12px;
+            }
+            .main {
+                display: grid;
+                grid-template-columns: var(--exw, 220px) 6px minmax(0, 1fr) 6px var(--rtw, 260px);
+                height: 540px;
+            }
+            .pane {
+                background: #232325;
+                min-height: 0;
+                min-width: 0;
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+            }
+            .sp {
+                background: #232325;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                touch-action: none;
+            }
+            .sp.v {
+                cursor: col-resize;
+            }
+            .sp.h {
+                cursor: row-resize;
+                height: 6px;
+            }
+            .sp::after {
+                content: '';
+                background: #56565b;
+                border-radius: 2px;
+            }
+            .sp.v::after {
+                width: 2px;
+                height: 30px;
+            }
+            .sp.h::after {
+                height: 2px;
+                width: 36px;
+            }
+            #exh {
+                background: #232325;
+                height: 34px;
+                display: flex;
+                align-items: center;
+                gap: 4px;
+                padding: 0 8px;
+                font-weight: 700;
+                font-size: 13px;
+                flex: none;
+            }
+            #exh span {
+                flex: 1;
+            }
+            #exh button {
+                width: 28px;
+                height: 24px;
+                background: #3d3d41;
+                color: #fff;
+                border: 0;
+                border-radius: 4px;
+                cursor: pointer;
+                font-size: 12px;
+            }
+            #exh button.on {
+                background: #0a84ff;
+            }
+            #search {
+                margin: 4px;
+                flex: none;
+                background: #3d3d41;
+                color: #fff;
+                border: 1px solid #56565b;
+                border-radius: 4px;
+                padding: 3px 8px;
+                font-size: 12px;
+                min-width: 0;
+            }
+            #tree {
+                overflow: auto;
+                flex: 1;
+                min-height: 0;
+            }
+            .row {
+                display: flex;
+                align-items: center;
+                gap: 4px;
+                height: 26px;
+                padding-right: 6px;
+                cursor: pointer;
+                white-space: nowrap;
+                font-size: 13px;
+            }
+            .row:hover {
+                background: #3a3a3e;
+            }
+            .row.sel {
+                background: #0a84ff;
+            }
+            .row .ar {
+                width: 14px;
+                flex: none;
+                text-align: center;
+                color: #98989d;
+                font-size: 9px;
+            }
+            .row img {
+                width: 16px;
+                height: 16px;
+                flex: none;
+            }
+            #vp {
+                position: relative;
+                min-width: 0;
+                min-height: 0;
+                background: #6aa9e0;
+                touch-action: none;
+                cursor: grab;
+                overflow: hidden;
+            }
+            #vp:active {
+                cursor: grabbing;
+            }
+            #vp canvas {
+                display: block;
+                width: 100%;
+                height: 100%;
+            }
+            .ov {
+                position: absolute;
+                font-size: 11px;
+                background: rgba(0, 0, 0, 0.65);
+                color: #e5e7eb;
+                padding: 4px 8px;
+                border-radius: 5px;
+                pointer-events: none;
+            }
+            #fps {
+                left: 8px;
+                top: 8px;
+                color: #4ade80;
+                font-family: ui-monospace, monospace;
+                white-space: nowrap;
+            }
+            #hint {
+                left: 8px;
+                bottom: 8px;
+                line-height: 1.5;
+            }
+            #q {
+                position: absolute;
+                right: 8px;
+                top: 8px;
+                display: flex;
+                gap: 3px;
+                flex-wrap: wrap;
+                justify-content: flex-end;
+                max-width: 60%;
+            }
+            #q button {
+                background: rgba(31, 41, 55, 0.92);
+                color: #fff;
+                border: 0;
+                font-size: 11px;
+                padding: 4px 8px;
+                cursor: pointer;
+                border-radius: 3px;
+            }
+            #q button.on {
+                background: #0a84ff;
+            }
+            #xf {
+                position: absolute;
+                left: 8px;
+                top: 40px;
+                display: flex;
+                gap: 3px;
+                flex-wrap: wrap;
+                max-width: calc(100% - 16px);
+            }
+            #xf button {
+                width: 32px;
+                height: 32px;
+                border: 0;
+                border-radius: 6px;
+                background: rgba(31, 41, 55, 0.92);
+                color: #fff;
+                font-size: 15px;
+                cursor: pointer;
+                line-height: 1;
+                padding: 0;
+            }
+            #xf button.on {
+                background: #0a84ff;
+            }
+            #xf button:disabled {
+                opacity: 0.45;
+                cursor: default;
+            }
+            #xf button:not(:disabled):hover {
+                filter: brightness(1.25);
+            }
+            #joy,
+            #jb {
+                display: none;
+            }
+            #vp.play #joy {
+                display: block;
+                position: absolute;
+                left: 14px;
+                bottom: 14px;
+                width: 116px;
+                height: 116px;
+                border-radius: 50%;
+                background: rgba(55, 65, 81, 0.55);
+                border: 2px solid rgba(31, 41, 55, 0.7);
+                touch-action: none;
+            }
+            #joy i {
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: 48px;
+                height: 48px;
+                margin: -24px 0 0 -24px;
+                border-radius: 50%;
+                background: #0a84ff;
+                border: 2px solid #fff3;
+            }
+            #vp.play #jb {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+                position: absolute;
+                right: 14px;
+                bottom: 14px;
+            }
+            #jb button {
+                width: 48px;
+                height: 48px;
+                border: 0;
+                border-radius: 8px;
+                background: rgba(31, 41, 55, 0.92);
+                color: #fff;
+                font-size: 20px;
+                cursor: pointer;
+            }
+            .tabs {
+                display: flex;
+                background: #232325;
+                border-bottom: 1px solid #232325;
+                flex: none;
+            }
+            .tab {
+                flex: 1;
+                text-align: center;
+                padding: 8px;
+                font-size: 13px;
+                cursor: pointer;
+                color: #98989d;
+                border-bottom: 2px solid transparent;
+            }
+            .tab.on {
+                color: #fff;
+                border-bottom-color: #0a84ff;
+            }
+            #props {
+                padding: 8px;
+                overflow: auto;
+                flex: 1;
+                min-height: 0;
+            }
+            #props .head {
+                display: flex;
+                gap: 8px;
+                align-items: center;
+                margin-bottom: 8px;
+            }
+            #props .head img {
+                width: 30px;
+                height: 30px;
+            }
+            #props .head b {
+                display: block;
+                font-size: 14px;
+            }
+            #props .head small {
+                color: #98989d;
+            }
+            .sec {
+                font-weight: 700;
+                font-size: 11px;
+                margin: 10px 0 4px;
+                color: #d1d5db;
+                border-bottom: 1px solid #3d3d41;
+                padding-bottom: 2px;
+            }
+            .xyz {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 4px;
+            }
+            .xyz label {
+                display: flex;
+                align-items: center;
+                gap: 3px;
+                color: #98989d;
+                font-size: 11px;
+            }
+            input.n,
+            input.t {
+                width: 100%;
+                min-width: 0;
+                background: #3d3d41;
+                color: #f5f5f7;
+                border: 1px solid #56565b;
+                border-radius: 3px;
+                padding: 3px 4px;
+                font-size: 12px;
+            }
+            .pr {
+                display: grid;
+                grid-template-columns: 84px 1fr;
+                gap: 6px;
+                align-items: center;
+                margin: 5px 0;
+                color: #d1d5db;
+                font-size: 12px;
+            }
+            input[type='color'] {
+                width: 100%;
+                height: 24px;
+                border: 1px solid #56565b;
+                background: #3d3d41;
+                border-radius: 3px;
+                padding: 0;
+            }
+            #script {
+                display: none;
+                flex: 1;
+                flex-direction: column;
+                min-height: 0;
+            }
+            #script .ph {
+                padding: 6px 8px;
+                font-weight: 600;
+                font-size: 12px;
+                background: #273449;
+            }
+            #script pre {
+                flex: 1;
+                overflow: auto;
+                padding: 8px;
+                font-size: 11.5px;
+                color: #d1d5db;
+                white-space: pre;
+                background: #0f172a;
+            }
+            .k {
+                color: #c084fc;
+            }
+            .s {
+                color: #86efac;
+            }
+            .c {
+                color: #6b7280;
+            }
+            .nm {
+                color: #fbbf24;
+            }
+            #outw {
+                background: #0f172a;
+            }
+            #outh {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                padding: 4px 10px;
+                font-weight: 700;
+                font-size: 12px;
+                color: #e5e7eb;
+            }
+            #outh span {
+                flex: 1;
+            }
+            #outh select {
+                background: #232325;
+                color: #fff;
+                border: 1px solid #3d3d41;
+                border-radius: 4px;
+                padding: 2px 6px;
+                font-size: 12px;
+            }
+            #outh button {
+                background: transparent;
+                border: 0;
+                color: #98989d;
+                cursor: pointer;
+                font-size: 14px;
+            }
+            #out {
+                height: var(--outh, 92px);
+                overflow: auto;
+                font:
+                    11.5px/1.45 ui-monospace,
+                    monospace;
+                padding: 2px 10px 6px;
+                color: #c7c7cc;
+            }
+            #out .i {
+                color: #93c5fd;
+            }
+            #out .w {
+                color: #fde68a;
+            }
+            #out[data-f='i'] div:not(.i) {
+                display: none;
+            }
+            #out[data-f='w'] div:not(.w) {
+                display: none;
+            }
+            #mtabs {
+                display: none;
+                background: #232325;
+                border-top: 1px solid #3d3d41;
+            }
+            #mtabs button {
+                flex: 1;
+                padding: 11px 0;
+                background: transparent;
+                border: 0;
+                color: #98989d;
+                font-size: 14px;
+                cursor: pointer;
+                border-top: 2px solid transparent;
+            }
+            #mtabs button.on {
+                color: #fff;
+                background: #232325;
+                border-top-color: #0a84ff;
+            }
+            .demo-note {
+                color: var(--muted);
+                font-size: 13px;
+                margin-top: 10px;
+            }
+            @media (max-width: 860px) {
+                .main {
+                    grid-template-columns: 1fr;
+                    height: auto;
+                }
+                .sp {
+                    display: none;
+                }
+                #vp {
+                    height: 340px;
+                }
+                #explorer {
+                    height: 240px;
+                }
+                #right {
+                    height: 320px;
+                }
+                #studio[data-m='scene'] #explorer,
+                #studio[data-m='scene'] #right {
+                    display: none;
+                }
+                #studio[data-m='panels'] #vp {
+                    display: none;
+                }
+                #tbt .t {
+                    display: none;
+                }
+                #hamb {
+                    display: inline-block;
+                }
+                #tbt button.x {
+                    display: none;
+                }
+                #tbt.open button.x {
+                    display: inline-block;
+                }
+                #mtabs {
+                    display: flex;
+                }
+            }
+            /* ===== editor design (matches style.css) ===== */
+            body,
+            #studio button,
+            #studio input,
+            #studio select {
+                font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            }
+            .btn {
+                border-radius: 10px;
+                background: #303033;
+                border: 1px solid #3d3d41;
+            }
+            .btn.p {
+                background: #0a84ff;
+                border-color: #0a84ff;
+            }
+            .card,
+            .note,
+            .shots a,
+            #studio,
+            .pop {
+                border-radius: 14px;
+            }
+            #tbt button {
+                background: #303033;
+                border: 1px solid #3d3d41;
+                border-radius: 8px;
+            }
+            #tbt .acc {
+                background: #0a84ff;
+                border-color: #0a84ff;
+            }
+            #search,
+            #exh button,
+            .pop button,
+            .pop select {
+                border-radius: 8px;
+            }
+            #exh button.on {
+                background: #0a84ff;
+            }
+            #tbt #bPlay {
+                margin-left: auto;
+                min-width: 84px;
+            }
+            #tbt #bPlay.green {
+                background: #0a84ff;
+                border-color: #0a84ff;
+            }
+            #tbt #bSave,
+            #tbt #bDel {
+                background: #303033;
+            }
+            #tbt #bDel {
+                color: #ff453a;
+            }
+            nav,
+            .pop,
+            #tbt {
+                -webkit-backdrop-filter: blur(22px) saturate(180%);
+                backdrop-filter: blur(22px) saturate(180%);
+            }
+            .pop {
+                background: rgba(35, 35, 37, 0.78);
+                border-color: rgba(255, 255, 255, 0.18);
+            }
+        </style>
+    </head>
+    <body>
+        <nav>
+            <div class="wrap">
+                <span class="logo">🎮 RbxStudio Web</span><span class="sp"></span>
+                <a class="l" href="#demo" data-ru="Демо" data-en="Demo">Демо</a>
+                <a class="l" href="#features" data-ru="Возможности" data-en="Features">Возможности</a>
+                <a class="l" href="#install" data-ru="Установка" data-en="Install">Установка</a>
+                <a class="l" href="#" id="lang">🌐 EN</a>
+                <a class="btn sm p" href="https://github.com/suscersal/roblox-studio-web" target="_blank" rel="noopener"
+                    >GitHub</a
+                >
+            </div>
+        </nav>
 
-<nav><div class="wrap">
-  <span class="logo">🎮 RbxStudio Web</span><span class="sp"></span>
-  <a class="l" href="#demo" data-ru="Демо" data-en="Demo">Демо</a>
-  <a class="l" href="#features" data-ru="Возможности" data-en="Features">Возможности</a>
-  <a class="l" href="#install" data-ru="Установка" data-en="Install">Установка</a>
-  <a class="l" href="#" id="lang">🌐 EN</a>
-  <a class="btn sm p" href="https://github.com/suscersal/roblox-studio-web" target="_blank" rel="noopener">GitHub</a>
-</div></nav>
+        <header class="hero">
+            <div class="wrap">
+                <h1>Roblox Studio <span>Web</span></h1>
+                <p
+                    data-ru="Открывай, смотри в 3D и редактируй .rbxl прямо в браузере — на ПК и на телефоне. Без установки Roblox Studio."
+                    data-en="Open, view in 3D and edit .rbxl files right in the browser — on desktop and on your phone. No Roblox Studio install needed."
+                >
+                    Открывай, смотри в 3D и редактируй .rbxl прямо в браузере — на ПК и на телефоне. Без установки
+                    Roblox Studio.
+                </p>
+                <div class="row">
+                    <a class="btn p" href="#demo" data-ru="▶ Попробовать демо" data-en="▶ Try the demo"
+                        >▶ Попробовать демо</a
+                    >
+                    <a
+                        class="btn g"
+                        href="https://github.com/suscersal/roblox-studio-web/releases"
+                        target="_blank"
+                        rel="noopener"
+                        data-ru="📱 Скачать APK"
+                        data-en="📱 Download APK"
+                        >📱 Скачать APK</a
+                    >
+                    <a
+                        class="btn"
+                        href="https://github.com/suscersal/roblox-studio-web"
+                        target="_blank"
+                        rel="noopener"
+                        data-ru="⭐ Исходники"
+                        data-en="⭐ Source code"
+                        >⭐ Исходники</a
+                    >
+                </div>
+            </div>
+        </header>
 
-<header class="hero"><div class="wrap">
-  <h1>Roblox Studio <span>Web</span></h1>
-  <p data-ru="Открывай, смотри в 3D и редактируй .rbxl прямо в браузере — на ПК и на телефоне. Без установки Roblox Studio."
-     data-en="Open, view in 3D and edit .rbxl files right in the browser — on desktop and on your phone. No Roblox Studio install needed.">Открывай, смотри в 3D и редактируй .rbxl прямо в браузере — на ПК и на телефоне. Без установки Roblox Studio.</p>
-  <div class="row">
-    <a class="btn p" href="#demo" data-ru="▶ Попробовать демо" data-en="▶ Try the demo">▶ Попробовать демо</a>
-    <a class="btn g" href="https://github.com/suscersal/roblox-studio-web/releases" target="_blank" rel="noopener" data-ru="📱 Скачать APK" data-en="📱 Download APK">📱 Скачать APK</a>
-    <a class="btn" href="https://github.com/suscersal/roblox-studio-web" target="_blank" rel="noopener" data-ru="⭐ Исходники" data-en="⭐ Source code">⭐ Исходники</a>
-  </div>
-</div></header>
+        <section id="demo">
+            <div class="wrap">
+                <h2 data-ru="Попробуй прямо здесь" data-en="Try it right here">Попробуй прямо здесь</h2>
+                <p
+                    class="sub"
+                    data-ru="Выбирай объекты в Explorer или кликом по 3D, двигай ✥, вращай ⟳ и масштабируй ⤢ их гизмо, включай привязку 🧲, отменяй ↶, меняй свойства справа и жми ▶ Play."
+                    data-en="Pick objects in Explorer or by clicking in 3D, move ✥, rotate ⟳ and scale ⤢ them with gizmos, toggle snapping 🧲, undo ↶, edit properties on the right and hit ▶ Play."
+                >
+                    Выбирай объекты в Explorer или кликом по 3D, двигай ✥, вращай ⟳ и масштабируй ⤢ их гизмо, включай
+                    привязку 🧲, отменяй ↶, меняй свойства справа и жми ▶ Play.
+                </p>
 
-<section id="demo"><div class="wrap">
-  <h2 data-ru="Попробуй прямо здесь" data-en="Try it right here">Попробуй прямо здесь</h2>
-  <p class="sub" data-ru="Выбирай объекты в Explorer или кликом по 3D, двигай ✥, вращай ⟳ и масштабируй ⤢ их гизмо, включай привязку 🧲, отменяй ↶, меняй свойства справа и жми ▶ Play."
-     data-en="Pick objects in Explorer or by clicking in 3D, move ✥, rotate ⟳ and scale ⤢ them with gizmos, toggle snapping 🧲, undo ↶, edit properties on the right and hit ▶ Play.">Выбирай объекты в Explorer или кликом по 3D, двигай ✥, вращай ⟳ и масштабируй ⤢ их гизмо, включай привязку 🧲, отменяй ↶, меняй свойства справа и жми ▶ Play.</p>
+                <div id="studio" data-m="scene">
+                    <div id="tbt" class="zm">
+                        <button id="hamb" title="Menu">☰</button><span class="t">🎮 RbxStudio</span>
+                        <button id="bFile" class="x">📁 File ▾</button>
+                        <button id="bSave" class="green">💾 Save</button>
+                        <button id="bAdd" class="x">➕ Add</button>
+                        <button id="bDel" class="red x">🗑 Delete</button>
+                        <button id="bRef" class="x">🔄 Refresh</button>
+                        <button id="bPub" class="blue x">☁ Publish</button>
+                        <button id="bAcc" class="acc x">👤 Account</button>
+                        <button id="bUI" class="x">🎚 UI</button>
+                        <button id="bLang" class="x">🌐 EN</button>
+                        <button id="bView" class="x">👤 View</button>
+                        <button id="bReset" class="x">🏠 Reset</button>
+                        <button id="bTop" class="x">⬆ Top</button>
+                        <button id="bFront" class="x">📷 Front</button>
+                        <button id="bRight" class="x">➡ Right</button>
+                        <button id="bPlay" class="green">▶ Play</button>
+                    </div>
+                    <div class="pop" id="mFile">
+                        <button data-a="open">📂 Open .rbxl…</button>
+                        <button data-a="saveas">💾 Save as…</button>
+                        <button data-a="newp">🆕 New place</button>
+                        <button data-a="resetdemo">🔁 Reset demo scene</button>
+                    </div>
+                    <div class="pop" id="mAdd">
+                        <button data-g="box">🟦 Part</button>
+                        <button data-g="ball">🔴 Ball</button>
+                        <button data-g="cyl">🟣 Cylinder</button>
+                        <button data-g="wedge">🔺 WedgePart</button>
+                    </div>
+                    <div class="main">
+                        <div id="explorer" class="pane zm">
+                            <div id="exh">
+                                <span>Explorer</span><button id="exStub" class="on" title="Camera / Terrain">☑</button
+                                ><button id="exOpen" title="Expand all">◢</button
+                                ><button id="exClose" title="Collapse all">◣</button>
+                            </div>
+                            <input id="search" type="text" placeholder="🔍 Search..." />
+                            <div id="tree"></div>
+                        </div>
+                        <div class="sp v" id="spL"></div>
+                        <div id="vp">
+                            <div class="ov" id="fps">FPS: --</div>
+                            <div id="q">
+                                <button data-q="0">Low</button><button data-q="1" class="on">Med</button
+                                ><button data-q="2">High</button><button data-u="1" class="on">UI 1×</button
+                                ><button data-u="1.5">1.5×</button><button data-u="2">2×</button>
+                            </div>
+                            <div id="xf">
+                                <button data-tool="select" class="on" title="Select (Q)">⬚</button>
+                                <button data-tool="move" title="Move (W)">✥</button>
+                                <button data-tool="rotate" title="Rotate (E)">⟳</button>
+                                <button data-tool="scale" title="Scale (R)">⤢</button>
+                                <button id="xFocus" title="Focus (F)">📍</button>
+                                <button id="xSpace" title="World / Local">🌐</button>
+                                <button id="xSnap" class="on" title="Snap">🧲</button>
+                                <button id="xUndo" title="Undo (Ctrl+Z)" disabled>↶</button>
+                                <button id="xRedo" title="Redo (Ctrl+Y)" disabled>↷</button>
+                                <button id="xGear" title="Settings">⚙</button>
+                            </div>
+                            <div class="pop" id="mGear" style="left: 8px; top: 76px">
+                                <label><input type="checkbox" id="gGrid" checked /> Grid</label>
+                                <label
+                                    >Move snap
+                                    <select id="gMove">
+                                        <option>0.25</option>
+                                        <option>0.5</option>
+                                        <option selected>1</option>
+                                        <option>2</option>
+                                    </select></label
+                                >
+                                <label
+                                    >Rotate snap
+                                    <select id="gRot">
+                                        <option>5</option>
+                                        <option selected>15</option>
+                                        <option>45</option>
+                                        <option>90</option>
+                                    </select></label
+                                >
+                            </div>
+                            <div class="ov" id="hint"></div>
+                            <div id="joy"><i></i></div>
+                            <div id="jb"><button id="jUp">⬆</button><button id="jDn">⬇</button></div>
+                        </div>
+                        <div class="sp v" id="spR"></div>
+                        <div id="right" class="pane zm">
+                            <div class="tabs">
+                                <div class="tab on" data-t="props">Properties</div>
+                                <div class="tab" data-t="script">Script</div>
+                            </div>
+                            <div id="props"></div>
+                            <div id="script">
+                                <div class="ph"><span id="sname">Script</span></div>
+                                <pre id="code"></pre>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="sp h" id="spB"></div>
+                    <div id="outw">
+                        <div id="outh">
+                            <span>Output</span
+                            ><select id="outf">
+                                <option value="">All</option>
+                                <option value="i">Info</option>
+                                <option value="w">Warnings</option></select
+                            ><button id="outClr" title="Clear">🗑</button>
+                        </div>
+                        <div id="out"></div>
+                    </div>
+                    <div id="mtabs">
+                        <button data-m="scene" class="on" data-ru="🎬 Сцена" data-en="🎬 Scene">🎬 Сцена</button
+                        ><button data-m="panels" data-ru="📋 Панели" data-en="📋 Panels">📋 Панели</button>
+                    </div>
+                </div>
+                <p
+                    class="demo-note"
+                    data-ru="Это упрощённая демо-сцена на three.js с тем же интерфейсом, что и у настоящего редактора. Он открывает реальные .rbxl-файлы — запусти его локально или установи APK."
+                    data-en="This is a simplified three.js demo scene with the same interface as the real editor. The real one opens actual .rbxl files — run it locally or install the APK."
+                >
+                    Это упрощённая демо-сцена на three.js с тем же интерфейсом, что и у настоящего редактора. Он
+                    открывает реальные .rbxl-файлы — запусти его локально или установи APK.
+                </p>
+            </div>
+        </section>
 
-  <div id="studio" data-m="scene">
-    <div id="tbt" class="zm">
-      <button id="hamb" title="Menu">☰</button><span class="t">🎮 RbxStudio</span>
-      <button id="bFile" class="x">📁 File ▾</button>
-      <button id="bSave" class="green">💾 Save</button>
-      <button id="bAdd" class="x">➕ Add</button>
-      <button id="bDel" class="red x">🗑 Delete</button>
-      <button id="bRef" class="x">🔄 Refresh</button>
-      <button id="bPub" class="blue x">☁ Publish</button>
-      <button id="bAcc" class="acc x">👤 Account</button>
-      <button id="bUI" class="x">🎚 UI</button>
-      <button id="bLang" class="x">🌐 EN</button>
-      <button id="bView" class="x">👤 View</button>
-      <button id="bReset" class="x">🏠 Reset</button>
-      <button id="bTop" class="x">⬆ Top</button>
-      <button id="bFront" class="x">📷 Front</button>
-      <button id="bRight" class="x">➡ Right</button>
-      <button id="bPlay" class="green">▶ Play</button>
-    </div>
-    <div class="pop" id="mFile">
-      <button data-a="open">📂 Open .rbxl…</button>
-      <button data-a="saveas">💾 Save as…</button>
-      <button data-a="newp">🆕 New place</button>
-      <button data-a="resetdemo">🔁 Reset demo scene</button>
-    </div>
-    <div class="pop" id="mAdd">
-      <button data-g="box">🟦 Part</button>
-      <button data-g="ball">🔴 Ball</button>
-      <button data-g="cyl">🟣 Cylinder</button>
-      <button data-g="wedge">🔺 WedgePart</button>
-    </div>
-    <div class="main">
-      <div id="explorer" class="pane zm">
-        <div id="exh"><span>Explorer</span><button id="exStub" class="on" title="Camera / Terrain">☑</button><button id="exOpen" title="Expand all">◢</button><button id="exClose" title="Collapse all">◣</button></div>
-        <input id="search" type="text" placeholder="🔍 Search...">
-        <div id="tree"></div>
-      </div>
-      <div class="sp v" id="spL"></div>
-      <div id="vp">
-        <div class="ov" id="fps">FPS: --</div>
-        <div id="q"><button data-q="0">Low</button><button data-q="1" class="on">Med</button><button data-q="2">High</button><button data-u="1" class="on">UI 1×</button><button data-u="1.5">1.5×</button><button data-u="2">2×</button></div>
-        <div id="xf">
-          <button data-tool="select" class="on" title="Select (Q)">⬚</button>
-          <button data-tool="move" title="Move (W)">✥</button>
-          <button data-tool="rotate" title="Rotate (E)">⟳</button>
-          <button data-tool="scale" title="Scale (R)">⤢</button>
-          <button id="xFocus" title="Focus (F)">📍</button>
-          <button id="xSpace" title="World / Local">🌐</button>
-          <button id="xSnap" class="on" title="Snap">🧲</button>
-          <button id="xUndo" title="Undo (Ctrl+Z)" disabled>↶</button>
-          <button id="xRedo" title="Redo (Ctrl+Y)" disabled>↷</button>
-          <button id="xGear" title="Settings">⚙</button>
-        </div>
-        <div class="pop" id="mGear" style="left:8px;top:76px">
-          <label><input type="checkbox" id="gGrid" checked> Grid</label>
-          <label>Move snap <select id="gMove"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option></select></label>
-          <label>Rotate snap <select id="gRot"><option>5</option><option selected>15</option><option>45</option><option>90</option></select></label>
-        </div>
-        <div class="ov" id="hint"></div>
-        <div id="joy"><i></i></div>
-        <div id="jb"><button id="jUp">⬆</button><button id="jDn">⬇</button></div>
-      </div>
-      <div class="sp v" id="spR"></div>
-      <div id="right" class="pane zm">
-        <div class="tabs"><div class="tab on" data-t="props">Properties</div><div class="tab" data-t="script">Script</div></div>
-        <div id="props"></div>
-        <div id="script"><div class="ph"><span id="sname">Script</span></div><pre id="code"></pre></div>
-      </div>
-    </div>
-    <div class="sp h" id="spB"></div>
-    <div id="outw">
-      <div id="outh"><span>Output</span><select id="outf"><option value="">All</option><option value="i">Info</option><option value="w">Warnings</option></select><button id="outClr" title="Clear">🗑</button></div>
-      <div id="out"></div>
-    </div>
-    <div id="mtabs"><button data-m="scene" class="on" data-ru="🎬 Сцена" data-en="🎬 Scene">🎬 Сцена</button><button data-m="panels" data-ru="📋 Панели" data-en="📋 Panels">📋 Панели</button></div>
-  </div>
-  <p class="demo-note" data-ru="Это упрощённая демо-сцена на three.js с тем же интерфейсом, что и у настоящего редактора. Он открывает реальные .rbxl-файлы — запусти его локально или установи APK."
-     data-en="This is a simplified three.js demo scene with the same interface as the real editor. The real one opens actual .rbxl files — run it locally or install the APK.">Это упрощённая демо-сцена на three.js с тем же интерфейсом, что и у настоящего редактора. Он открывает реальные .rbxl-файлы — запусти его локально или установи APK.</p>
-</div></section>
+        <section id="features">
+            <div class="wrap">
+                <h2 data-ru="Что умеет" data-en="Features">Что умеет</h2>
+                <p
+                    class="sub"
+                    data-ru="Самописный бинарный парсер .rbxl (LZ4, interleaved-массивы, delta-referent’ы) и веб-интерфейс на Flask."
+                    data-en="Custom binary .rbxl parser (LZ4, interleaved arrays, delta referents) with a Flask web UI."
+                >
+                    Самописный бинарный парсер .rbxl (LZ4, interleaved-массивы, delta-referent’ы) и веб-интерфейс на
+                    Flask.
+                </p>
+                <div class="grid">
+                    <div class="card">
+                        <h3>📂 .rbxl</h3>
+                        <p
+                            data-ru="Открытие и сохранение: байтовая копия или полная пересборка файла."
+                            data-en="Open and save: byte-for-byte copy or full rebuild."
+                        >
+                            Открытие и сохранение: байтовая копия или полная пересборка файла.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>🌳 Explorer</h3>
+                        <p
+                            data-ru="Дерево объектов с иконками классов и поиском."
+                            data-en="Object tree with class icons and search."
+                        >
+                            Дерево объектов с иконками классов и поиском.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>🧊 3D</h3>
+                        <p
+                            data-ru="Вьюпорт: Part, WedgePart, SpherePart, TrussPart, Seat и другие."
+                            data-en="Viewport: Part, WedgePart, SpherePart, TrussPart, Seat and more."
+                        >
+                            Вьюпорт: Part, WedgePart, SpherePart, TrussPart, Seat и другие.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>📝 Properties</h3>
+                        <p
+                            data-ru="Инспектор свойств и редактор CFrame."
+                            data-en="Property inspector and CFrame editor."
+                        >
+                            Инспектор свойств и редактор CFrame.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>💻 Lua</h3>
+                        <p
+                            data-ru="Редактор скриптов с подсветкой Lua (CodeMirror)."
+                            data-en="Script editor with Lua highlighting (CodeMirror)."
+                        >
+                            Редактор скриптов с подсветкой Lua (CodeMirror).
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>➕➖ Add / Delete</h3>
+                        <p
+                            data-ru="Добавление и удаление объектов — 33 класса на выбор."
+                            data-en="Add and delete objects — 33 classes to choose from."
+                        >
+                            Добавление и удаление объектов — 33 класса на выбор.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>▶ Play</h3>
+                        <p
+                            data-ru="Простая физическая симуляция и камера от первого лица (экспериментально)."
+                            data-en="Simple physics simulation and first-person camera (experimental)."
+                        >
+                            Простая физическая симуляция и камера от первого лица (экспериментально).
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>☁ Publish</h3>
+                        <p
+                            data-ru="Публикация в Roblox через Open Cloud API."
+                            data-en="Publish to Roblox via the Open Cloud API."
+                        >
+                            Публикация в Roblox через Open Cloud API.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>📱 Android</h3>
+                        <p
+                            data-ru="APK: WebView + встроенный Python (Chaquopy) и hot-обновления без переустановки."
+                            data-en="APK: WebView + embedded Python (Chaquopy) with hot updates, no reinstall."
+                        >
+                            APK: WebView + встроенный Python (Chaquopy) и hot-обновления без переустановки.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>🧩 Plugins</h3>
+                        <p
+                            data-ru="Плагины .lua, .luau и .rbxm в режиме редактирования (эмуляция API неполная)."
+                            data-en=".lua, .luau and .rbxm plugins in edit mode (partial API emulation)."
+                        >
+                            Плагины .lua, .luau и .rbxm в режиме редактирования (эмуляция API неполная).
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>🧰 Toolbox</h3>
+                        <p
+                            data-ru="Поиск и вставка из Creator Store."
+                            data-en="Search and insert from the Creator Store."
+                        >
+                            Поиск и вставка из Creator Store.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>🎨 Materials</h3>
+                        <p
+                            data-ru='Генератор материалов Roblox (Open Cloud) и локальный fallback с применением MaterialVariant к Part. <a href="https://github.com/suscersal/roblox-studio-web/blob/main/docs/material-generator.md">Как пользоваться</a>.'
+                            data-en='Roblox Material Generator (Open Cloud) plus a local fallback, applying a MaterialVariant to a Part. <a href="https://github.com/suscersal/roblox-studio-web/blob/main/docs/material-generator.md">How to use (Russian)</a>.'
+                        >
+                            Генератор материалов Roblox (Open Cloud) и локальный fallback с применением MaterialVariant
+                            к Part.
+                            <a
+                                href="https://github.com/suscersal/roblox-studio-web/blob/main/docs/material-generator.md"
+                                >Как пользоваться</a
+                            >.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>🤖 AI</h3>
+                        <p data-ru="ИИ-ассистент в редакторе." data-en="AI assistant inside the editor.">
+                            ИИ-ассистент в редакторе.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>👥 Collab & Git</h3>
+                        <p
+                            data-ru="Совместная работа по коду комнаты и раздел Git."
+                            data-en="Room-code collaboration and a Git panel."
+                        >
+                            Совместная работа по коду комнаты и раздел Git.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>🎨 UI</h3>
+                        <p
+                            data-ru="Стиль macOS, эффект стекла, горизонтальная раскладка для телефона."
+                            data-en="macOS style, glass effect, landscape phone layout."
+                        >
+                            Стиль macOS, эффект стекла, горизонтальная раскладка для телефона.
+                        </p>
+                    </div>
+                </div>
+                <p class="sub" style="margin: 18px 0 0">
+                    API:
+                    <a
+                        href="https://github.com/suscersal/roblox-studio-web/blob/main/docs/api-dump.md"
+                        data-ru="113 локальных маршрутов"
+                        data-en="113 local routes"
+                        >113 локальных маршрутов</a
+                    >
+                    ·
+                    <a
+                        href="https://github.com/suscersal/roblox-studio-web/blob/main/docs/roblox-api.md"
+                        data-ru="64 внешних эндпоинта"
+                        data-en="64 external endpoints"
+                        >64 внешних эндпоинта</a
+                    >
+                </p>
+            </div>
+        </section>
 
-<section id="features"><div class="wrap">
-  <h2 data-ru="Что умеет" data-en="Features">Что умеет</h2>
-  <p class="sub" data-ru="Самописный бинарный парсер .rbxl (LZ4, interleaved-массивы, delta-referent’ы) и веб-интерфейс на Flask."
-     data-en="Custom binary .rbxl parser (LZ4, interleaved arrays, delta referents) with a Flask web UI.">Самописный бинарный парсер .rbxl (LZ4, interleaved-массивы, delta-referent’ы) и веб-интерфейс на Flask.</p>
-  <div class="grid">
-    <div class="card"><h3>📂 .rbxl</h3><p data-ru="Открытие и сохранение: байтовая копия или полная пересборка файла." data-en="Open and save: byte-for-byte copy or full rebuild.">Открытие и сохранение: байтовая копия или полная пересборка файла.</p></div>
-    <div class="card"><h3>🌳 Explorer</h3><p data-ru="Дерево объектов с иконками классов и поиском." data-en="Object tree with class icons and search.">Дерево объектов с иконками классов и поиском.</p></div>
-    <div class="card"><h3>🧊 3D</h3><p data-ru="Вьюпорт: Part, WedgePart, SpherePart, TrussPart, Seat и другие." data-en="Viewport: Part, WedgePart, SpherePart, TrussPart, Seat and more.">Вьюпорт: Part, WedgePart, SpherePart, TrussPart, Seat и другие.</p></div>
-    <div class="card"><h3>📝 Properties</h3><p data-ru="Инспектор свойств и редактор CFrame." data-en="Property inspector and CFrame editor.">Инспектор свойств и редактор CFrame.</p></div>
-    <div class="card"><h3>💻 Lua</h3><p data-ru="Редактор скриптов с подсветкой Lua (CodeMirror)." data-en="Script editor with Lua highlighting (CodeMirror).">Редактор скриптов с подсветкой Lua (CodeMirror).</p></div>
-    <div class="card"><h3>➕➖ Add / Delete</h3><p data-ru="Добавление и удаление объектов — 33 класса на выбор." data-en="Add and delete objects — 33 classes to choose from.">Добавление и удаление объектов — 33 класса на выбор.</p></div>
-    <div class="card"><h3>▶ Play</h3><p data-ru="Простая физическая симуляция и камера от первого лица (экспериментально)." data-en="Simple physics simulation and first-person camera (experimental).">Простая физическая симуляция и камера от первого лица (экспериментально).</p></div>
-    <div class="card"><h3>☁ Publish</h3><p data-ru="Публикация в Roblox через Open Cloud API." data-en="Publish to Roblox via the Open Cloud API.">Публикация в Roblox через Open Cloud API.</p></div>
-    <div class="card"><h3>📱 Android</h3><p data-ru="APK: WebView + встроенный Python (Chaquopy) и hot-обновления без переустановки." data-en="APK: WebView + embedded Python (Chaquopy) with hot updates, no reinstall.">APK: WebView + встроенный Python (Chaquopy) и hot-обновления без переустановки.</p></div>
-    <div class="card"><h3>🧩 Plugins</h3><p data-ru="Плагины .lua, .luau и .rbxm в режиме редактирования (эмуляция API неполная)." data-en=".lua, .luau and .rbxm plugins in edit mode (partial API emulation).">Плагины .lua, .luau и .rbxm в режиме редактирования (эмуляция API неполная).</p></div>
-    <div class="card"><h3>🧰 Toolbox</h3><p data-ru="Поиск и вставка из Creator Store." data-en="Search and insert from the Creator Store.">Поиск и вставка из Creator Store.</p></div>
-    <div class="card"><h3>🎨 Materials</h3><p data-ru="Генератор материалов Roblox (Open Cloud) и локальный fallback с применением MaterialVariant к Part. <a href=&quot;https://github.com/suscersal/roblox-studio-web/blob/main/docs/material-generator.md&quot;>Как пользоваться</a>." data-en="Roblox Material Generator (Open Cloud) plus a local fallback, applying a MaterialVariant to a Part. <a href=&quot;https://github.com/suscersal/roblox-studio-web/blob/main/docs/material-generator.md&quot;>How to use (Russian)</a>.">Генератор материалов Roblox (Open Cloud) и локальный fallback с применением MaterialVariant к Part. <a href="https://github.com/suscersal/roblox-studio-web/blob/main/docs/material-generator.md">Как пользоваться</a>.</p></div>
-    <div class="card"><h3>🤖 AI</h3><p data-ru="ИИ-ассистент в редакторе." data-en="AI assistant inside the editor.">ИИ-ассистент в редакторе.</p></div>
-    <div class="card"><h3>👥 Collab & Git</h3><p data-ru="Совместная работа по коду комнаты и раздел Git." data-en="Room-code collaboration and a Git panel.">Совместная работа по коду комнаты и раздел Git.</p></div>
-    <div class="card"><h3>🎨 UI</h3><p data-ru="Стиль macOS, эффект стекла, горизонтальная раскладка для телефона." data-en="macOS style, glass effect, landscape phone layout.">Стиль macOS, эффект стекла, горизонтальная раскладка для телефона.</p></div>
-  </div>
-  <p class="sub" style="margin:18px 0 0">API: <a href="https://github.com/suscersal/roblox-studio-web/blob/main/docs/api-dump.md" data-ru="113 локальных маршрутов" data-en="113 local routes">113 локальных маршрутов</a> · <a href="https://github.com/suscersal/roblox-studio-web/blob/main/docs/roblox-api.md" data-ru="64 внешних эндпоинта" data-en="64 external endpoints">64 внешних эндпоинта</a></p>
-</div></section>
+        <section>
+            <div class="wrap">
+                <h2 data-ru="Скриншоты" data-en="Screenshots">Скриншоты</h2>
+                <p class="sub"></p>
+                <div class="shots">
+                    <a href="shots/1.jpg" target="_blank"
+                        ><img loading="lazy" src="shots/1.jpg" alt="Screenshot 1"
+                    /></a>
+                    <a href="shots/2.jpg" target="_blank"
+                        ><img loading="lazy" src="shots/2.jpg" alt="Screenshot 2"
+                    /></a>
+                    <a href="shots/3.jpg" target="_blank"
+                        ><img loading="lazy" src="shots/3.jpg" alt="Screenshot 3"
+                    /></a>
+                    <a href="shots/4.jpg" target="_blank"
+                        ><img loading="lazy" src="shots/4.jpg" alt="Screenshot 4"
+                    /></a>
+                </div>
+            </div>
+        </section>
 
-<section><div class="wrap">
-  <h2 data-ru="Скриншоты" data-en="Screenshots">Скриншоты</h2><p class="sub"></p>
-  <div class="shots">
-    <a href="shots/1.jpg" target="_blank"><img loading="lazy" src="shots/1.jpg" alt="Screenshot 1"></a>
-    <a href="shots/2.jpg" target="_blank"><img loading="lazy" src="shots/2.jpg" alt="Screenshot 2"></a>
-    <a href="shots/3.jpg" target="_blank"><img loading="lazy" src="shots/3.jpg" alt="Screenshot 3"></a>
-    <a href="shots/4.jpg" target="_blank"><img loading="lazy" src="shots/4.jpg" alt="Screenshot 4"></a>
-  </div>
-</div></section>
-
-<section id="install"><div class="wrap">
-  <h2 data-ru="Установка" data-en="Install">Установка</h2>
-  <p class="sub" data-ru="Редактору нужен Python-сервер (Flask), поэтому на GitHub Pages сам редактор не запустится — страница только показывает демо. Выбери способ:"
-     data-en="The editor needs a Python (Flask) server, so it can’t run on GitHub Pages itself — this page is just a demo. Pick a way:">Редактору нужен Python-сервер (Flask), поэтому на GitHub Pages сам редактор не запустится — страница только показывает демо. Выбери способ:</p>
-  <div class="steps">
-    <div class="card"><h3>🖥 PC / Termux</h3>
-      <pre class="cmd">git clone https://github.com/suscersal/roblox-studio-web.git
+        <section id="install">
+            <div class="wrap">
+                <h2 data-ru="Установка" data-en="Install">Установка</h2>
+                <p
+                    class="sub"
+                    data-ru="Редактору нужен Python-сервер (Flask), поэтому на GitHub Pages сам редактор не запустится — страница только показывает демо. Выбери способ:"
+                    data-en="The editor needs a Python (Flask) server, so it can’t run on GitHub Pages itself — this page is just a demo. Pick a way:"
+                >
+                    Редактору нужен Python-сервер (Flask), поэтому на GitHub Pages сам редактор не запустится — страница
+                    только показывает демо. Выбери способ:
+                </p>
+                <div class="steps">
+                    <div class="card">
+                        <h3>🖥 PC / Termux</h3>
+                        <pre class="cmd">
+git clone https://github.com/suscersal/roblox-studio-web.git
 cd roblox-studio-web
 python3 app.py</pre>
-      <p data-ru="Flask поставится сам при первом запуске. Открой http://localhost:47182" data-en="Flask installs itself on first run. Open http://localhost:47182">Flask поставится сам при первом запуске. Открой http://localhost:47182</p></div>
-    <div class="card"><h3>📱 Android APK</h3>
-      <p data-ru="Скачай последний APK в Releases и установи (разреши установку из неизвестных источников). Обновления прилетают сами." data-en="Grab the latest APK from Releases and install it (allow unknown sources). Updates arrive on their own.">Скачай последний APK в Releases и установи (разреши установку из неизвестных источников). Обновления прилетают сами.</p><br>
-      <a class="btn g sm" href="https://github.com/suscersal/roblox-studio-web/releases" target="_blank" rel="noopener">Releases</a></div>
-    <div class="card"><h3 data-ru="📦 Без git" data-en="📦 No git">📦 Без git</h3>
-      <p data-ru="Скачай архив и распакуй — git не нужен:" data-en="Download the archive and unpack it — no git needed:">Скачай архив и распакуй — git не нужен:</p>
-      <pre class="cmd">curl -L -o rsw.zip https://github.com/suscersal/roblox-studio-web/archive/refs/heads/main.zip
+                        <p
+                            data-ru="Flask поставится сам при первом запуске. Открой http://localhost:47182"
+                            data-en="Flask installs itself on first run. Open http://localhost:47182"
+                        >
+                            Flask поставится сам при первом запуске. Открой http://localhost:47182
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>📱 Android APK</h3>
+                        <p
+                            data-ru="Скачай последний APK в Releases и установи (разреши установку из неизвестных источников). Обновления прилетают сами."
+                            data-en="Grab the latest APK from Releases and install it (allow unknown sources). Updates arrive on their own."
+                        >
+                            Скачай последний APK в Releases и установи (разреши установку из неизвестных источников).
+                            Обновления прилетают сами.
+                        </p>
+                        <br />
+                        <a
+                            class="btn g sm"
+                            href="https://github.com/suscersal/roblox-studio-web/releases"
+                            target="_blank"
+                            rel="noopener"
+                            >Releases</a
+                        >
+                    </div>
+                    <div class="card">
+                        <h3 data-ru="📦 Без git" data-en="📦 No git">📦 Без git</h3>
+                        <p
+                            data-ru="Скачай архив и распакуй — git не нужен:"
+                            data-en="Download the archive and unpack it — no git needed:"
+                        >
+                            Скачай архив и распакуй — git не нужен:
+                        </p>
+                        <pre class="cmd">
+curl -L -o rsw.zip https://github.com/suscersal/roblox-studio-web/archive/refs/heads/main.zip
 unzip rsw.zip &amp;&amp; cd roblox-studio-web-main
 python3 app.py</pre>
-      <a class="btn sm" href="https://github.com/suscersal/roblox-studio-web/archive/refs/heads/main.zip">⬇ ZIP</a></div>
-  </div>
-  <div class="note" data-ru="Лицензия: AGPL-3.0. Горячие клавиши: Ctrl+O открыть, Ctrl+S сохранить, Delete удалить, F — навести камеру, F5 — обновить сцену." data-en="License: AGPL-3.0. Hotkeys: Ctrl+O open, Ctrl+S save, Delete remove, F focus camera, F5 refresh scene.">Лицензия: AGPL-3.0. Горячие клавиши: Ctrl+O открыть, Ctrl+S сохранить, Delete удалить, F — навести камеру, F5 — обновить сцену.</div>
-</div></section>
+                        <a
+                            class="btn sm"
+                            href="https://github.com/suscersal/roblox-studio-web/archive/refs/heads/main.zip"
+                            >⬇ ZIP</a
+                        >
+                    </div>
+                </div>
+                <div
+                    class="note"
+                    data-ru="Лицензия: AGPL-3.0. Горячие клавиши: Ctrl+O открыть, Ctrl+S сохранить, Delete удалить, F — навести камеру, F5 — обновить сцену."
+                    data-en="License: AGPL-3.0. Hotkeys: Ctrl+O open, Ctrl+S save, Delete remove, F focus camera, F5 refresh scene."
+                >
+                    Лицензия: AGPL-3.0. Горячие клавиши: Ctrl+O открыть, Ctrl+S сохранить, Delete удалить, F — навести
+                    камеру, F5 — обновить сцену.
+                </div>
+            </div>
+        </section>
 
-<footer><div class="wrap">Roblox Studio Web · <a href="https://github.com/suscersal/roblox-studio-web" target="_blank" rel="noopener">github.com/suscersal/roblox-studio-web</a> · AGPL-3.0<br>
-<small data-ru="Неофициальный проект, не связан с Roblox Corporation." data-en="Unofficial project, not affiliated with Roblox Corporation.">Неофициальный проект, не связан с Roblox Corporation.</small></div></footer>
+        <footer>
+            <div class="wrap">
+                Roblox Studio Web ·
+                <a href="https://github.com/suscersal/roblox-studio-web" target="_blank" rel="noopener"
+                    >github.com/suscersal/roblox-studio-web</a
+                >
+                · AGPL-3.0<br />
+                <small
+                    data-ru="Неофициальный проект, не связан с Roblox Corporation."
+                    data-en="Unofficial project, not affiliated with Roblox Corporation."
+                    >Неофициальный проект, не связан с Roblox Corporation.</small
+                >
+            </div>
+        </footer>
 
-<script src="three.min.js"></script>
-<script>
-(function(){
-var $=function(s){return document.querySelector(s)},$$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
-/* ---------- language ---------- */
-var lang='en'; // English on first visit; the 🌐 button switches to Russian
-var TXT={
- ru:{hint:'🖱 ЛКМ — вращать | ПКМ/Shift — двигать | колесо — зум<br>👆 тач: 1 палец — вращать, 2 — зум',play:'🕹 Джойстик — ходить, ⬆⬇ — высота',
-  loaded:'Демо загружено',sel:'Выбрано: ',added:'Добавлено: ',deleted:'Удалено: ',playOn:'Play: запуск — Hello from RbxStudio Web!',playOff:'Play: остановлено',
-  base:'Baseplate нельзя удалить в демо',demo:'Недоступно в демо — есть в полном редакторе',tool:'Инструмент: ',snapOn:'Привязка: вкл',snapOff:'Привязка: выкл',
-  space:'Пространство: ',world:'мировое',local:'локальное',undo:'Отмена',redo:'Повтор',refresh:'Сцена обновлена',reset:'Демо-сцена сброшена',nosel:'Сначала выбери объект'},
- en:{hint:'🖱 LMB — rotate | RMB/Shift — pan | wheel — zoom<br>👆 touch: 1 finger — rotate, 2 — zoom',play:'🕹 Joystick — walk, ⬆⬇ — height',
-  loaded:'Demo loaded',sel:'Selected: ',added:'Added: ',deleted:'Deleted: ',playOn:'Play: started — Hello from RbxStudio Web!',playOff:'Play: stopped',
-  base:'Baseplate cannot be deleted in the demo',demo:'Not available in the demo — use the full editor',tool:'Tool: ',snapOn:'Snap: on',snapOff:'Snap: off',
-  space:'Space: ',world:'world',local:'local',undo:'Undo',redo:'Redo',refresh:'Scene refreshed',reset:'Demo scene reset',nosel:'Select an object first'}
-};
-function T(k){return TXT[lang][k]}
-document.querySelectorAll('[data-ru]').forEach(function(e){e.dataset.ruHtml=e.innerHTML;});
-function onLang(){
-  document.documentElement.lang=lang;$('#lang').textContent=lang==='ru'?'🌐 EN':'🌐 RU';$('#bLang').textContent=lang==='ru'?'🌐 EN':'🌐 RU';
-  document.querySelectorAll('[data-en]').forEach(function(e){e.innerHTML=lang==='en'?e.dataset.en:e.dataset.ruHtml;});
-  setHint();
-}
-$('#lang').addEventListener('click',function(ev){ev.preventDefault();lang=lang==='ru'?'en':'ru';onLang();});
-$('#bLang').onclick=function(){$('#lang').click()};
-function setHint(){$('#hint').innerHTML=playing?T('play'):T('hint');}
+        <script src="three.min.js"></script>
+        <script>
+            (function () {
+                var $ = function (s) {
+                        return document.querySelector(s);
+                    },
+                    $$ = function (s) {
+                        return Array.prototype.slice.call(document.querySelectorAll(s));
+                    };
+                /* ---------- language ---------- */
+                var lang = 'en'; // English on first visit; the 🌐 button switches to Russian
+                var TXT = {
+                    ru: {
+                        hint: '🖱 ЛКМ — вращать | ПКМ/Shift — двигать | колесо — зум<br>👆 тач: 1 палец — вращать, 2 — зум',
+                        play: '🕹 Джойстик — ходить, ⬆⬇ — высота',
+                        loaded: 'Демо загружено',
+                        sel: 'Выбрано: ',
+                        added: 'Добавлено: ',
+                        deleted: 'Удалено: ',
+                        playOn: 'Play: запуск — Hello from RbxStudio Web!',
+                        playOff: 'Play: остановлено',
+                        base: 'Baseplate нельзя удалить в демо',
+                        demo: 'Недоступно в демо — есть в полном редакторе',
+                        tool: 'Инструмент: ',
+                        snapOn: 'Привязка: вкл',
+                        snapOff: 'Привязка: выкл',
+                        space: 'Пространство: ',
+                        world: 'мировое',
+                        local: 'локальное',
+                        undo: 'Отмена',
+                        redo: 'Повтор',
+                        refresh: 'Сцена обновлена',
+                        reset: 'Демо-сцена сброшена',
+                        nosel: 'Сначала выбери объект',
+                    },
+                    en: {
+                        hint: '🖱 LMB — rotate | RMB/Shift — pan | wheel — zoom<br>👆 touch: 1 finger — rotate, 2 — zoom',
+                        play: '🕹 Joystick — walk, ⬆⬇ — height',
+                        loaded: 'Demo loaded',
+                        sel: 'Selected: ',
+                        added: 'Added: ',
+                        deleted: 'Deleted: ',
+                        playOn: 'Play: started — Hello from RbxStudio Web!',
+                        playOff: 'Play: stopped',
+                        base: 'Baseplate cannot be deleted in the demo',
+                        demo: 'Not available in the demo — use the full editor',
+                        tool: 'Tool: ',
+                        snapOn: 'Snap: on',
+                        snapOff: 'Snap: off',
+                        space: 'Space: ',
+                        world: 'world',
+                        local: 'local',
+                        undo: 'Undo',
+                        redo: 'Redo',
+                        refresh: 'Scene refreshed',
+                        reset: 'Demo scene reset',
+                        nosel: 'Select an object first',
+                    },
+                };
+                function T(k) {
+                    return TXT[lang][k];
+                }
+                document.querySelectorAll('[data-ru]').forEach(function (e) {
+                    e.dataset.ruHtml = e.innerHTML;
+                });
+                function onLang() {
+                    document.documentElement.lang = lang;
+                    $('#lang').textContent = lang === 'ru' ? '🌐 EN' : '🌐 RU';
+                    $('#bLang').textContent = lang === 'ru' ? '🌐 EN' : '🌐 RU';
+                    document.querySelectorAll('[data-en]').forEach(function (e) {
+                        e.innerHTML = lang === 'en' ? e.dataset.en : e.dataset.ruHtml;
+                    });
+                    setHint();
+                }
+                $('#lang').addEventListener('click', function (ev) {
+                    ev.preventDefault();
+                    lang = lang === 'ru' ? 'en' : 'ru';
+                    onLang();
+                });
+                $('#bLang').onclick = function () {
+                    $('#lang').click();
+                };
+                function setHint() {
+                    $('#hint').innerHTML = playing ? T('play') : T('hint');
+                }
 
-/* ---------- scene ---------- */
-var vp=$('#vp'),studio=$('#studio');
-var renderer=new THREE.WebGLRenderer({antialias:true});
-renderer.shadowMap.enabled=true;
-vp.insertBefore(renderer.domElement,vp.firstChild);
-var scene=new THREE.Scene();scene.background=new THREE.Color(0x6aa9e0);
-scene.add(new THREE.HemisphereLight(0xffffff,0x4a5568,.85));
-var sun=new THREE.DirectionalLight(0xffffff,.9);sun.position.set(10,18,8);sun.castShadow=true;
-sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-0.0006;sun.shadow.normalBias=0.04;
-['left','right','top','bottom'].forEach(function(k,i){sun.shadow.camera[k]=(i%2?1:-1)*18});
-scene.add(sun);
-var cam=new THREE.PerspectiveCamera(55,1,.1,500);
-var target=new THREE.Vector3(0,1.5,0),theta=.8,phi=1.1,dist=15,auto=true;
-function updCam(){
-  cam.position.set(target.x+dist*Math.sin(phi)*Math.sin(theta),target.y+dist*Math.cos(phi),target.z+dist*Math.sin(phi)*Math.cos(theta));
-  cam.lookAt(target);
-}
-var grid=new THREE.GridHelper(40,40,0x1e3a8a,0x1e3a8a);grid.position.y=.04;grid.material.opacity=.35;grid.material.transparent=true;scene.add(grid);
+                /* ---------- scene ---------- */
+                var vp = $('#vp'),
+                    studio = $('#studio');
+                var renderer = new THREE.WebGLRenderer({ antialias: true });
+                renderer.shadowMap.enabled = true;
+                vp.insertBefore(renderer.domElement, vp.firstChild);
+                var scene = new THREE.Scene();
+                scene.background = new THREE.Color(0x6aa9e0);
+                scene.add(new THREE.HemisphereLight(0xffffff, 0x4a5568, 0.85));
+                var sun = new THREE.DirectionalLight(0xffffff, 0.9);
+                sun.position.set(10, 18, 8);
+                sun.castShadow = true;
+                sun.shadow.mapSize.set(2048, 2048);
+                sun.shadow.bias = -0.0006;
+                sun.shadow.normalBias = 0.04;
+                ['left', 'right', 'top', 'bottom'].forEach(function (k, i) {
+                    sun.shadow.camera[k] = (i % 2 ? 1 : -1) * 18;
+                });
+                scene.add(sun);
+                var cam = new THREE.PerspectiveCamera(55, 1, 0.1, 500);
+                var target = new THREE.Vector3(0, 1.5, 0),
+                    theta = 0.8,
+                    phi = 1.1,
+                    dist = 15,
+                    auto = true;
+                function updCam() {
+                    cam.position.set(
+                        target.x + dist * Math.sin(phi) * Math.sin(theta),
+                        target.y + dist * Math.cos(phi),
+                        target.z + dist * Math.sin(phi) * Math.cos(theta)
+                    );
+                    cam.lookAt(target);
+                }
+                var grid = new THREE.GridHelper(40, 40, 0x1e3a8a, 0x1e3a8a);
+                grid.position.y = 0.04;
+                grid.material.opacity = 0.35;
+                grid.material.transparent = true;
+                scene.add(grid);
 
-/* ---------- objects ---------- */
-var rad=Math.PI/180,parts=[],counter=0,selected=null,box=null,playing=false;
-var geoBox=new THREE.BoxGeometry(1,1,1),geoBall=new THREE.SphereGeometry(.5,28,20),geoCyl=new THREE.CylinderGeometry(.5,.5,1,28);
-var ws=new THREE.Shape();ws.moveTo(-.5,-.5);ws.lineTo(.5,-.5);ws.lineTo(-.5,.5);ws.lineTo(-.5,-.5);
-var geoWedge=new THREE.ExtrudeGeometry(ws,{depth:1,bevelEnabled:false});geoWedge.center();
-var GEO={box:geoBox,ball:geoBall,cyl:geoCyl,wedge:geoWedge};
-var CLS={box:'Part',ball:'Part',cyl:'Part',wedge:'WedgePart'};
-var ICON={Part:'Part.png',WedgePart:'WedgePart.png',Baseplate:'Part.png'};
-function addPart(name,cls,g,color,pos,size,rot,anch,model){
-  var m=new THREE.Mesh(GEO[g],new THREE.MeshStandardMaterial({color:color,roughness:.65,metalness:.05}));
-  m.castShadow=true;m.receiveShadow=true;
-  m.userData={name:name,cls:cls,geo:g,anchored:!!anch,vy:0,model:model||''};
-  m.position.set(pos[0],pos[1],pos[2]);m.scale.set(size[0],size[1],size[2]);
-  m.rotation.set(rot[0]*rad,rot[1]*rad,rot[2]*rad);
-  scene.add(m);parts.push(m);return m;
-}
-function initScene(){
-  addPart('Baseplate','Baseplate','box',0x4ade80,[0,-.5,0],[40,1,40],[0,0,0],true);
-  addPart('Cube','Part','box',0x3b82f6,[0,1,0],[2,2,2],[0,20,0]);
-  addPart('Ball','Part','ball',0xef4444,[4,1,1],[2,2,2],[0,0,0]);
-  addPart('Wedge','WedgePart','wedge',0xfacc15,[-4,1,2],[2,2,3],[0,90,0]);
-  addPart('Cylinder','Part','cyl',0xa855f7,[1,1.5,-4],[2,3,2],[0,0,0]);
-  addPart('Base','Part','box',0x94a3b8,[-7,.5,-5],[4,1,4],[0,0,0],true,'Tower');
-  addPart('Mid','Part','box',0x64748b,[-7,2,-5],[2.5,2,2.5],[0,0,0],true,'Tower');
-  addPart('Top','Part','cyl',0xfb923c,[-7,3.6,-5],[1.5,1.2,1.5],[0,0,0],true,'Tower');
-}
-var CODE='<span class="c">-- ServerScriptService.Script</span>\n<span class="k">local</span> part = workspace:<span class="nm">FindFirstChild</span>(<span class="s">"Cube"</span>)\n\n<span class="k">while</span> part <span class="k">do</span>\n    part.Color = Color3.<span class="nm">fromHSV</span>(tick() % <span class="nm">5</span> / <span class="nm">5</span>, <span class="nm">1</span>, <span class="nm">1</span>)\n    <span class="nm">print</span>(<span class="s">"Hello from RbxStudio Web!"</span>)\n    <span class="nm">task</span>.wait(<span class="nm">1</span>)\n<span class="k">end</span>';
-$('#code').innerHTML=CODE;
+                /* ---------- objects ---------- */
+                var rad = Math.PI / 180,
+                    parts = [],
+                    counter = 0,
+                    selected = null,
+                    box = null,
+                    playing = false;
+                var geoBox = new THREE.BoxGeometry(1, 1, 1),
+                    geoBall = new THREE.SphereGeometry(0.5, 28, 20),
+                    geoCyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 28);
+                var ws = new THREE.Shape();
+                ws.moveTo(-0.5, -0.5);
+                ws.lineTo(0.5, -0.5);
+                ws.lineTo(-0.5, 0.5);
+                ws.lineTo(-0.5, -0.5);
+                var geoWedge = new THREE.ExtrudeGeometry(ws, { depth: 1, bevelEnabled: false });
+                geoWedge.center();
+                var GEO = { box: geoBox, ball: geoBall, cyl: geoCyl, wedge: geoWedge };
+                var CLS = { box: 'Part', ball: 'Part', cyl: 'Part', wedge: 'WedgePart' };
+                var ICON = { Part: 'Part.png', WedgePart: 'WedgePart.png', Baseplate: 'Part.png' };
+                function addPart(name, cls, g, color, pos, size, rot, anch, model) {
+                    var m = new THREE.Mesh(
+                        GEO[g],
+                        new THREE.MeshStandardMaterial({ color: color, roughness: 0.65, metalness: 0.05 })
+                    );
+                    m.castShadow = true;
+                    m.receiveShadow = true;
+                    m.userData = { name: name, cls: cls, geo: g, anchored: !!anch, vy: 0, model: model || '' };
+                    m.position.set(pos[0], pos[1], pos[2]);
+                    m.scale.set(size[0], size[1], size[2]);
+                    m.rotation.set(rot[0] * rad, rot[1] * rad, rot[2] * rad);
+                    scene.add(m);
+                    parts.push(m);
+                    return m;
+                }
+                function initScene() {
+                    addPart('Baseplate', 'Baseplate', 'box', 0x4ade80, [0, -0.5, 0], [40, 1, 40], [0, 0, 0], true);
+                    addPart('Cube', 'Part', 'box', 0x3b82f6, [0, 1, 0], [2, 2, 2], [0, 20, 0]);
+                    addPart('Ball', 'Part', 'ball', 0xef4444, [4, 1, 1], [2, 2, 2], [0, 0, 0]);
+                    addPart('Wedge', 'WedgePart', 'wedge', 0xfacc15, [-4, 1, 2], [2, 2, 3], [0, 90, 0]);
+                    addPart('Cylinder', 'Part', 'cyl', 0xa855f7, [1, 1.5, -4], [2, 3, 2], [0, 0, 0]);
+                    addPart('Base', 'Part', 'box', 0x94a3b8, [-7, 0.5, -5], [4, 1, 4], [0, 0, 0], true, 'Tower');
+                    addPart('Mid', 'Part', 'box', 0x64748b, [-7, 2, -5], [2.5, 2, 2.5], [0, 0, 0], true, 'Tower');
+                    addPart('Top', 'Part', 'cyl', 0xfb923c, [-7, 3.6, -5], [1.5, 1.2, 1.5], [0, 0, 0], true, 'Tower');
+                }
+                var CODE =
+                    '<span class="c">-- ServerScriptService.Script</span>\n<span class="k">local</span> part = workspace:<span class="nm">FindFirstChild</span>(<span class="s">"Cube"</span>)\n\n<span class="k">while</span> part <span class="k">do</span>\n    part.Color = Color3.<span class="nm">fromHSV</span>(tick() % <span class="nm">5</span> / <span class="nm">5</span>, <span class="nm">1</span>, <span class="nm">1</span>)\n    <span class="nm">print</span>(<span class="s">"Hello from RbxStudio Web!"</span>)\n    <span class="nm">task</span>.wait(<span class="nm">1</span>)\n<span class="k">end</span>';
+                $('#code').innerHTML = CODE;
 
-/* ---------- output ---------- */
-function log(t,c){var o=$('#out'),d=document.createElement('div');if(c)d.className=c;
-  d.textContent=new Date().toTimeString().slice(0,8)+'  '+t;o.appendChild(d);o.scrollTop=o.scrollHeight;}
-$('#outf').onchange=function(){$('#out').dataset.f=this.value};
-$('#outClr').onclick=function(){$('#out').innerHTML=''};
+                /* ---------- output ---------- */
+                function log(t, c) {
+                    var o = $('#out'),
+                        d = document.createElement('div');
+                    if (c) d.className = c;
+                    d.textContent = new Date().toTimeString().slice(0, 8) + '  ' + t;
+                    o.appendChild(d);
+                    o.scrollTop = o.scrollHeight;
+                }
+                $('#outf').onchange = function () {
+                    $('#out').dataset.f = this.value;
+                };
+                $('#outClr').onclick = function () {
+                    $('#out').innerHTML = '';
+                };
 
-/* ---------- history (undo / redo) ---------- */
-var hist=[],hi=-1;
-function snapshot(){return {sel:parts.indexOf(selected),parts:parts.map(function(m){var u=m.userData;return {n:u.name,c:u.cls,g:u.geo,col:m.material.color.getHex(),a:u.anchored,p:m.position.toArray(),q:m.quaternion.toArray(),s:m.scale.toArray(),mo:u.model}})};}
-function restore(s,si){
-  if(box){scene.remove(box);box=null;}
-  parts.forEach(function(m){scene.remove(m);m.material.dispose()});parts=[];
-  s.parts.forEach(function(d){
-    var m=addPart(d.n,d.c,d.g,d.col,d.p,d.s,[0,0,0],d.a,d.mo);m.quaternion.fromArray(d.q);
-  });
-  stamp();var idx=si===undefined?s.sel:si;selected=idx>=0&&idx<parts.length?parts[idx]:null;
-  if(selected){box=new THREE.BoxHelper(selected,0x60a5fa);scene.add(box);}
-  buildTree();renderProps();buildGizmo();
-}
-function stamp(){parts.forEach(function(m){m.userData.home={p:m.position.clone(),q:m.quaternion.clone()}});}
-function histBtns(){$('#xUndo').disabled=hi<=0;$('#xRedo').disabled=hi>=hist.length-1;}
-function commit(){
-  stamp();hist=hist.slice(0,hi+1);hist.push(snapshot());if(hist.length>80)hist.shift();hi=hist.length-1;histBtns();
-}
-function undo(){if(playing)stop();if(hi>0){var si=parts.indexOf(selected);hi--;restore(hist[hi],si);histBtns();log(T('undo'));}}
-function redo(){if(playing)stop();if(hi<hist.length-1){var si=parts.indexOf(selected);hi++;restore(hist[hi],si);histBtns();log(T('redo'));}}
-$('#xUndo').onclick=undo;$('#xRedo').onclick=redo;
+                /* ---------- history (undo / redo) ---------- */
+                var hist = [],
+                    hi = -1;
+                function snapshot() {
+                    return {
+                        sel: parts.indexOf(selected),
+                        parts: parts.map(function (m) {
+                            var u = m.userData;
+                            return {
+                                n: u.name,
+                                c: u.cls,
+                                g: u.geo,
+                                col: m.material.color.getHex(),
+                                a: u.anchored,
+                                p: m.position.toArray(),
+                                q: m.quaternion.toArray(),
+                                s: m.scale.toArray(),
+                                mo: u.model,
+                            };
+                        }),
+                    };
+                }
+                function restore(s, si) {
+                    if (box) {
+                        scene.remove(box);
+                        box = null;
+                    }
+                    parts.forEach(function (m) {
+                        scene.remove(m);
+                        m.material.dispose();
+                    });
+                    parts = [];
+                    s.parts.forEach(function (d) {
+                        var m = addPart(d.n, d.c, d.g, d.col, d.p, d.s, [0, 0, 0], d.a, d.mo);
+                        m.quaternion.fromArray(d.q);
+                    });
+                    stamp();
+                    var idx = si === undefined ? s.sel : si;
+                    selected = idx >= 0 && idx < parts.length ? parts[idx] : null;
+                    if (selected) {
+                        box = new THREE.BoxHelper(selected, 0x60a5fa);
+                        scene.add(box);
+                    }
+                    buildTree();
+                    renderProps();
+                    buildGizmo();
+                }
+                function stamp() {
+                    parts.forEach(function (m) {
+                        m.userData.home = { p: m.position.clone(), q: m.quaternion.clone() };
+                    });
+                }
+                function histBtns() {
+                    $('#xUndo').disabled = hi <= 0;
+                    $('#xRedo').disabled = hi >= hist.length - 1;
+                }
+                function commit() {
+                    stamp();
+                    hist = hist.slice(0, hi + 1);
+                    hist.push(snapshot());
+                    if (hist.length > 80) hist.shift();
+                    hi = hist.length - 1;
+                    histBtns();
+                }
+                function undo() {
+                    if (playing) stop();
+                    if (hi > 0) {
+                        var si = parts.indexOf(selected);
+                        hi--;
+                        restore(hist[hi], si);
+                        histBtns();
+                        log(T('undo'));
+                    }
+                }
+                function redo() {
+                    if (playing) stop();
+                    if (hi < hist.length - 1) {
+                        var si = parts.indexOf(selected);
+                        hi++;
+                        restore(hist[hi], si);
+                        histBtns();
+                        log(T('redo'));
+                    }
+                }
+                $('#xUndo').onclick = undo;
+                $('#xRedo').onclick = redo;
 
-/* ---------- Explorer ---------- */
-var open={Workspace:1,Tower:0,ServerScriptService:1},showStubs=true;
-function ico(n){return '<img src="icons/'+n+'" alt="" onerror="this.style.visibility=\'hidden\'">';}
-function row(label,icon,depth,key,kids,isOpen,onclick,onarrow){
-  var d=document.createElement('div');d.className='row';d.style.paddingLeft=(6+depth*14)+'px';d.dataset.key=key||'';
-  d.innerHTML='<span class="ar">'+(kids?(isOpen?'▼':'▶'):'')+'</span>'+ico(icon)+'<span>'+label+'</span>';
-  if(onclick)d.onclick=onclick;
-  if(kids&&onarrow)d.querySelector('.ar').onclick=function(e){e.stopPropagation();onarrow()};
-  return d;
-}
-function partRow(m,depth){return row(m.userData.name,ICON[m.userData.cls]||'Part.png',depth,'p'+parts.indexOf(m),false,false,function(){select(m)});}
-function toggle(k){open[k]=open[k]?0:1;buildTree();}
-function buildTree(){
-  var t=$('#tree');t.innerHTML='';var q=$('#search').value.trim().toLowerCase();
-  if(q){
-    parts.concat(['script']).forEach(function(m){
-      var name=m==='script'?'Script':m.userData.name;if(name.toLowerCase().indexOf(q)<0)return;
-      t.appendChild(m==='script'?row('Script','Script.png',0,'script',false,false,function(){select('script')}):partRow(m,0));
-    });hilite();return;
-  }
-  t.appendChild(row('Workspace','Workspace.png',0,'',true,open.Workspace,null,function(){toggle('Workspace')}));
-  if(open.Workspace){
-    if(showStubs){t.appendChild(row('Camera','Camera.png',1,'',false));t.appendChild(row('Terrain','Terrain.png',1,'',false));}
-    parts.forEach(function(m){if(!m.userData.model)t.appendChild(partRow(m,1));});
-    var tw=parts.filter(function(m){return m.userData.model==='Tower'});
-    if(tw.length){
-      t.appendChild(row('Tower','Model.png',1,'',true,open.Tower,null,function(){toggle('Tower')}));
-      if(open.Tower)tw.forEach(function(m){t.appendChild(partRow(m,2))});
-    }
-  }
-  t.appendChild(row('Lighting','Lighting.png',0,''));
-  t.appendChild(row('ServerScriptService','ServerScriptService.png',0,'',true,open.ServerScriptService,null,function(){toggle('ServerScriptService')}));
-  if(open.ServerScriptService)t.appendChild(row('Script','Script.png',1,'script',false,false,function(){select('script')}));
-  hilite();
-}
-function hilite(){
-  $$('#tree .row').forEach(function(r){
-    var k=r.dataset.key,on=false;
-    if(selected==='script')on=k==='script';else if(selected)on=k==='p'+parts.indexOf(selected);
-    r.classList.toggle('sel',on);
-  });
-}
-$('#search').oninput=buildTree;
-$('#exStub').onclick=function(){showStubs=!showStubs;this.classList.toggle('on',showStubs);buildTree();};
-$('#exOpen').onclick=function(){open.Workspace=open.Tower=open.ServerScriptService=1;buildTree();};
-$('#exClose').onclick=function(){open.Workspace=open.Tower=open.ServerScriptService=0;buildTree();};
+                /* ---------- Explorer ---------- */
+                var open = { Workspace: 1, Tower: 0, ServerScriptService: 1 },
+                    showStubs = true;
+                function ico(n) {
+                    return '<img src="icons/' + n + '" alt="" onerror="this.style.visibility=\'hidden\'">';
+                }
+                function row(label, icon, depth, key, kids, isOpen, onclick, onarrow) {
+                    var d = document.createElement('div');
+                    d.className = 'row';
+                    d.style.paddingLeft = 6 + depth * 14 + 'px';
+                    d.dataset.key = key || '';
+                    d.innerHTML =
+                        '<span class="ar">' +
+                        (kids ? (isOpen ? '▼' : '▶') : '') +
+                        '</span>' +
+                        ico(icon) +
+                        '<span>' +
+                        label +
+                        '</span>';
+                    if (onclick) d.onclick = onclick;
+                    if (kids && onarrow)
+                        d.querySelector('.ar').onclick = function (e) {
+                            e.stopPropagation();
+                            onarrow();
+                        };
+                    return d;
+                }
+                function partRow(m, depth) {
+                    return row(
+                        m.userData.name,
+                        ICON[m.userData.cls] || 'Part.png',
+                        depth,
+                        'p' + parts.indexOf(m),
+                        false,
+                        false,
+                        function () {
+                            select(m);
+                        }
+                    );
+                }
+                function toggle(k) {
+                    open[k] = open[k] ? 0 : 1;
+                    buildTree();
+                }
+                function buildTree() {
+                    var t = $('#tree');
+                    t.innerHTML = '';
+                    var q = $('#search').value.trim().toLowerCase();
+                    if (q) {
+                        parts.concat(['script']).forEach(function (m) {
+                            var name = m === 'script' ? 'Script' : m.userData.name;
+                            if (name.toLowerCase().indexOf(q) < 0) return;
+                            t.appendChild(
+                                m === 'script'
+                                    ? row('Script', 'Script.png', 0, 'script', false, false, function () {
+                                          select('script');
+                                      })
+                                    : partRow(m, 0)
+                            );
+                        });
+                        hilite();
+                        return;
+                    }
+                    t.appendChild(
+                        row('Workspace', 'Workspace.png', 0, '', true, open.Workspace, null, function () {
+                            toggle('Workspace');
+                        })
+                    );
+                    if (open.Workspace) {
+                        if (showStubs) {
+                            t.appendChild(row('Camera', 'Camera.png', 1, '', false));
+                            t.appendChild(row('Terrain', 'Terrain.png', 1, '', false));
+                        }
+                        parts.forEach(function (m) {
+                            if (!m.userData.model) t.appendChild(partRow(m, 1));
+                        });
+                        var tw = parts.filter(function (m) {
+                            return m.userData.model === 'Tower';
+                        });
+                        if (tw.length) {
+                            t.appendChild(
+                                row('Tower', 'Model.png', 1, '', true, open.Tower, null, function () {
+                                    toggle('Tower');
+                                })
+                            );
+                            if (open.Tower)
+                                tw.forEach(function (m) {
+                                    t.appendChild(partRow(m, 2));
+                                });
+                        }
+                    }
+                    t.appendChild(row('Lighting', 'Lighting.png', 0, ''));
+                    t.appendChild(
+                        row(
+                            'ServerScriptService',
+                            'ServerScriptService.png',
+                            0,
+                            '',
+                            true,
+                            open.ServerScriptService,
+                            null,
+                            function () {
+                                toggle('ServerScriptService');
+                            }
+                        )
+                    );
+                    if (open.ServerScriptService)
+                        t.appendChild(
+                            row('Script', 'Script.png', 1, 'script', false, false, function () {
+                                select('script');
+                            })
+                        );
+                    hilite();
+                }
+                function hilite() {
+                    $$('#tree .row').forEach(function (r) {
+                        var k = r.dataset.key,
+                            on = false;
+                        if (selected === 'script') on = k === 'script';
+                        else if (selected) on = k === 'p' + parts.indexOf(selected);
+                        r.classList.toggle('sel', on);
+                    });
+                }
+                $('#search').oninput = buildTree;
+                $('#exStub').onclick = function () {
+                    showStubs = !showStubs;
+                    this.classList.toggle('on', showStubs);
+                    buildTree();
+                };
+                $('#exOpen').onclick = function () {
+                    open.Workspace = open.Tower = open.ServerScriptService = 1;
+                    buildTree();
+                };
+                $('#exClose').onclick = function () {
+                    open.Workspace = open.Tower = open.ServerScriptService = 0;
+                    buildTree();
+                };
 
-/* ---------- Properties ---------- */
-function f(v){return Math.round(v*100)/100}
-function xyz(title,key,vals){
-  return '<div class="sec">'+title+'</div><div class="xyz">'+['X','Y','Z'].map(function(a,i){
-    return '<label>'+a+'<input class="n" type="number" step="0.5" data-k="'+key+'" data-i="'+i+'" value="'+f(vals[i])+'"></label>';}).join('')+'</div>';
-}
-function renderProps(){
-  var p=$('#props');
-  if(!selected||selected==='script'){p.innerHTML='<p style="color:#6b7280;font-size:12px;padding:6px 0">← Select an object</p>';return;}
-  var m=selected,u=m.userData;
-  p.innerHTML='<div class="head">'+ico(ICON[u.cls]||'Part.png')+'<div><b>'+u.cls+'</b><small>ref '+(1000+parts.indexOf(m))+'</small></div></div>'
-   +xyz('Position','pos',[m.position.x,m.position.y,m.position.z])
-   +xyz('Rotation','rot',[m.rotation.x/rad,m.rotation.y/rad,m.rotation.z/rad])
-   +xyz('Size','size',[m.scale.x,m.scale.y,m.scale.z])
-   +'<div class="sec">Data</div>'
-   +'<div class="pr">Name<input class="t" id="pName" value="'+u.name+'"></div>'
-   +'<div class="pr">Color3<input type="color" id="pColor" value="#'+m.material.color.getHexString()+'"></div>'
-   +'<div class="pr">Anchored<input type="checkbox" id="pAnch" '+(u.anchored?'checked':'')+'></div>';
-  p.querySelectorAll('input.n').forEach(function(inp){
-    inp.addEventListener('input',function(){
-      var v=parseFloat(inp.value);if(isNaN(v))return;var i=+inp.dataset.i,k=inp.dataset.k,ax=['x','y','z'][i];
-      if(k==='pos')m.position[ax]=v;else if(k==='rot')m.rotation[ax]=v*rad;else m.scale[ax]=Math.max(.1,v);
-    });
-    inp.addEventListener('change',commit);
-  });
-  $('#pName').addEventListener('input',function(e){u.name=e.target.value;var r=document.querySelector('#tree .row.sel span:last-child');if(r)r.textContent=u.name;});
-  $('#pName').addEventListener('change',commit);
-  $('#pColor').addEventListener('input',function(e){m.material.color.set(e.target.value);});
-  $('#pColor').addEventListener('change',commit);
-  $('#pAnch').addEventListener('change',function(e){u.anchored=e.target.checked;commit();});
-}
-function tab(n){
-  $$('.tab').forEach(function(t){t.classList.toggle('on',t.dataset.t===n)});
-  $('#props').style.display=n==='props'?'block':'none';
-  $('#script').style.display=n==='script'?'flex':'none';
-}
-$$('.tab').forEach(function(t){t.onclick=function(){tab(t.dataset.t)}});
-function select(o){
-  selected=o;
-  if(box){scene.remove(box);box=null;}
-  if(o&&o!=='script'){box=new THREE.BoxHelper(o,0x60a5fa);scene.add(box);tab('props');log(T('sel')+o.userData.name);}
-  if(o==='script')tab('script');
-  hilite();renderProps();buildGizmo();
-}
+                /* ---------- Properties ---------- */
+                function f(v) {
+                    return Math.round(v * 100) / 100;
+                }
+                function xyz(title, key, vals) {
+                    return (
+                        '<div class="sec">' +
+                        title +
+                        '</div><div class="xyz">' +
+                        ['X', 'Y', 'Z']
+                            .map(function (a, i) {
+                                return (
+                                    '<label>' +
+                                    a +
+                                    '<input class="n" type="number" step="0.5" data-k="' +
+                                    key +
+                                    '" data-i="' +
+                                    i +
+                                    '" value="' +
+                                    f(vals[i]) +
+                                    '"></label>'
+                                );
+                            })
+                            .join('') +
+                        '</div>'
+                    );
+                }
+                function renderProps() {
+                    var p = $('#props');
+                    if (!selected || selected === 'script') {
+                        p.innerHTML = '<p style="color:#6b7280;font-size:12px;padding:6px 0">← Select an object</p>';
+                        return;
+                    }
+                    var m = selected,
+                        u = m.userData;
+                    p.innerHTML =
+                        '<div class="head">' +
+                        ico(ICON[u.cls] || 'Part.png') +
+                        '<div><b>' +
+                        u.cls +
+                        '</b><small>ref ' +
+                        (1000 + parts.indexOf(m)) +
+                        '</small></div></div>' +
+                        xyz('Position', 'pos', [m.position.x, m.position.y, m.position.z]) +
+                        xyz('Rotation', 'rot', [m.rotation.x / rad, m.rotation.y / rad, m.rotation.z / rad]) +
+                        xyz('Size', 'size', [m.scale.x, m.scale.y, m.scale.z]) +
+                        '<div class="sec">Data</div>' +
+                        '<div class="pr">Name<input class="t" id="pName" value="' +
+                        u.name +
+                        '"></div>' +
+                        '<div class="pr">Color3<input type="color" id="pColor" value="#' +
+                        m.material.color.getHexString() +
+                        '"></div>' +
+                        '<div class="pr">Anchored<input type="checkbox" id="pAnch" ' +
+                        (u.anchored ? 'checked' : '') +
+                        '></div>';
+                    p.querySelectorAll('input.n').forEach(function (inp) {
+                        inp.addEventListener('input', function () {
+                            var v = parseFloat(inp.value);
+                            if (isNaN(v)) return;
+                            var i = +inp.dataset.i,
+                                k = inp.dataset.k,
+                                ax = ['x', 'y', 'z'][i];
+                            if (k === 'pos') m.position[ax] = v;
+                            else if (k === 'rot') m.rotation[ax] = v * rad;
+                            else m.scale[ax] = Math.max(0.1, v);
+                        });
+                        inp.addEventListener('change', commit);
+                    });
+                    $('#pName').addEventListener('input', function (e) {
+                        u.name = e.target.value;
+                        var r = document.querySelector('#tree .row.sel span:last-child');
+                        if (r) r.textContent = u.name;
+                    });
+                    $('#pName').addEventListener('change', commit);
+                    $('#pColor').addEventListener('input', function (e) {
+                        m.material.color.set(e.target.value);
+                    });
+                    $('#pColor').addEventListener('change', commit);
+                    $('#pAnch').addEventListener('change', function (e) {
+                        u.anchored = e.target.checked;
+                        commit();
+                    });
+                }
+                function tab(n) {
+                    $$('.tab').forEach(function (t) {
+                        t.classList.toggle('on', t.dataset.t === n);
+                    });
+                    $('#props').style.display = n === 'props' ? 'block' : 'none';
+                    $('#script').style.display = n === 'script' ? 'flex' : 'none';
+                }
+                $$('.tab').forEach(function (t) {
+                    t.onclick = function () {
+                        tab(t.dataset.t);
+                    };
+                });
+                function select(o) {
+                    selected = o;
+                    if (box) {
+                        scene.remove(box);
+                        box = null;
+                    }
+                    if (o && o !== 'script') {
+                        box = new THREE.BoxHelper(o, 0x60a5fa);
+                        scene.add(box);
+                        tab('props');
+                        log(T('sel') + o.userData.name);
+                    }
+                    if (o === 'script') tab('script');
+                    hilite();
+                    renderProps();
+                    buildGizmo();
+                }
 
-/* ---------- gizmo: Move / Rotate / Scale ---------- */
-var tool='select',space='world',snapOn=true,snapMove=1,snapRot=15,giz=new THREE.Group();giz.visible=false;scene.add(giz);
-var AX=[new THREE.Vector3(1,0,0),new THREE.Vector3(0,1,0),new THREE.Vector3(0,0,1)],COL=[0xef4444,0x22c55e,0x3b82f6],Yv=new THREE.Vector3(0,1,0),Zv=new THREE.Vector3(0,0,1);
-function gm(c,o){return new THREE.MeshBasicMaterial({color:c,depthTest:false,depthWrite:false,transparent:true,opacity:o==null?.95:o})}
-function gmesh(geo,mat,x,y,z){var m=new THREE.Mesh(geo,mat);m.position.set(x||0,y||0,z||0);m.renderOrder=999;return m;}
-function clearGizmo(){while(giz.children.length){var c=giz.children.pop();c.traverse(function(o){if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});}}
-function buildGizmo(){
-  clearGizmo();
-  if(tool==='select'||!selected||selected==='script'||playing){giz.visible=false;return;}
-  giz.visible=true;
-  for(var i=0;i<3;i++){
-    var g=new THREE.Group();g.userData.axis=i;
-    if(tool==='rotate'){
-      g.add(gmesh(new THREE.TorusGeometry(1.2,.035,8,56),gm(COL[i])));
-      g.add(gmesh(new THREE.TorusGeometry(1.2,.16,6,40),gm(COL[i],0)));
-      g.quaternion.setFromUnitVectors(Zv,AX[i]);
-    }else{
-      g.add(gmesh(new THREE.CylinderGeometry(.035,.035,1,8),gm(COL[i]),0,.5,0));
-      if(tool==='move')g.add(gmesh(new THREE.ConeGeometry(.13,.34,16),gm(COL[i]),0,1.15,0));
-      else g.add(gmesh(new THREE.BoxGeometry(.24,.24,.24),gm(COL[i]),0,1.1,0));
-      g.add(gmesh(new THREE.CylinderGeometry(.18,.18,1.4,6),gm(COL[i],0),0,.75,0));
-      g.quaternion.setFromUnitVectors(Yv,AX[i]);
-    }
-    giz.add(g);
-  }
-}
-function placeGizmo(){
-  if(!giz.visible||!selected||selected==='script')return;
-  giz.position.copy(selected.position);
-  if(space==='local'||tool==='scale')giz.quaternion.copy(selected.quaternion);else giz.quaternion.set(0,0,0,1);
-  giz.scale.setScalar(Math.max(.3,cam.position.distanceTo(giz.position)*.13));
-  giz.updateMatrixWorld(true);
-}
-function setTool(t){
-  if(playing)return;tool=t;
-  $$('#xf [data-tool]').forEach(function(b){b.classList.toggle('on',b.dataset.tool===t)});
-  buildGizmo();log(T('tool')+t);
-}
-$$('#xf [data-tool]').forEach(function(b){b.onclick=function(){setTool(b.dataset.tool)}});
-$('#xSpace').onclick=function(){space=space==='world'?'local':'world';this.classList.toggle('on',space==='local');log(T('space')+T(space));};
-$('#xSnap').onclick=function(){snapOn=!snapOn;this.classList.toggle('on',snapOn);log(T(snapOn?'snapOn':'snapOff'));};
-$('#xFocus').onclick=focusSel;
-function focusSel(){if(selected&&selected!=='script'){target.copy(selected.position);dist=Math.max(5,selected.scale.length()*2.5);auto=false;}else log(T('nosel'),'w');}
-$('#gMove').onchange=function(){snapMove=parseFloat(this.value)};$('#gRot').onchange=function(){snapRot=parseFloat(this.value)};
-$('#gGrid').onchange=function(){grid.visible=this.checked};
+                /* ---------- gizmo: Move / Rotate / Scale ---------- */
+                var tool = 'select',
+                    space = 'world',
+                    snapOn = true,
+                    snapMove = 1,
+                    snapRot = 15,
+                    giz = new THREE.Group();
+                giz.visible = false;
+                scene.add(giz);
+                var AX = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)],
+                    COL = [0xef4444, 0x22c55e, 0x3b82f6],
+                    Yv = new THREE.Vector3(0, 1, 0),
+                    Zv = new THREE.Vector3(0, 0, 1);
+                function gm(c, o) {
+                    return new THREE.MeshBasicMaterial({
+                        color: c,
+                        depthTest: false,
+                        depthWrite: false,
+                        transparent: true,
+                        opacity: o == null ? 0.95 : o,
+                    });
+                }
+                function gmesh(geo, mat, x, y, z) {
+                    var m = new THREE.Mesh(geo, mat);
+                    m.position.set(x || 0, y || 0, z || 0);
+                    m.renderOrder = 999;
+                    return m;
+                }
+                function clearGizmo() {
+                    while (giz.children.length) {
+                        var c = giz.children.pop();
+                        c.traverse(function (o) {
+                            if (o.geometry) o.geometry.dispose();
+                            if (o.material) o.material.dispose();
+                        });
+                    }
+                }
+                function buildGizmo() {
+                    clearGizmo();
+                    if (tool === 'select' || !selected || selected === 'script' || playing) {
+                        giz.visible = false;
+                        return;
+                    }
+                    giz.visible = true;
+                    for (var i = 0; i < 3; i++) {
+                        var g = new THREE.Group();
+                        g.userData.axis = i;
+                        if (tool === 'rotate') {
+                            g.add(gmesh(new THREE.TorusGeometry(1.2, 0.035, 8, 56), gm(COL[i])));
+                            g.add(gmesh(new THREE.TorusGeometry(1.2, 0.16, 6, 40), gm(COL[i], 0)));
+                            g.quaternion.setFromUnitVectors(Zv, AX[i]);
+                        } else {
+                            g.add(gmesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 8), gm(COL[i]), 0, 0.5, 0));
+                            if (tool === 'move')
+                                g.add(gmesh(new THREE.ConeGeometry(0.13, 0.34, 16), gm(COL[i]), 0, 1.15, 0));
+                            else g.add(gmesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), gm(COL[i]), 0, 1.1, 0));
+                            g.add(gmesh(new THREE.CylinderGeometry(0.18, 0.18, 1.4, 6), gm(COL[i], 0), 0, 0.75, 0));
+                            g.quaternion.setFromUnitVectors(Yv, AX[i]);
+                        }
+                        giz.add(g);
+                    }
+                }
+                function placeGizmo() {
+                    if (!giz.visible || !selected || selected === 'script') return;
+                    giz.position.copy(selected.position);
+                    if (space === 'local' || tool === 'scale') giz.quaternion.copy(selected.quaternion);
+                    else giz.quaternion.set(0, 0, 0, 1);
+                    giz.scale.setScalar(Math.max(0.3, cam.position.distanceTo(giz.position) * 0.13));
+                    giz.updateMatrixWorld(true);
+                }
+                function setTool(t) {
+                    if (playing) return;
+                    tool = t;
+                    $$('#xf [data-tool]').forEach(function (b) {
+                        b.classList.toggle('on', b.dataset.tool === t);
+                    });
+                    buildGizmo();
+                    log(T('tool') + t);
+                }
+                $$('#xf [data-tool]').forEach(function (b) {
+                    b.onclick = function () {
+                        setTool(b.dataset.tool);
+                    };
+                });
+                $('#xSpace').onclick = function () {
+                    space = space === 'world' ? 'local' : 'world';
+                    this.classList.toggle('on', space === 'local');
+                    log(T('space') + T(space));
+                };
+                $('#xSnap').onclick = function () {
+                    snapOn = !snapOn;
+                    this.classList.toggle('on', snapOn);
+                    log(T(snapOn ? 'snapOn' : 'snapOff'));
+                };
+                $('#xFocus').onclick = focusSel;
+                function focusSel() {
+                    if (selected && selected !== 'script') {
+                        target.copy(selected.position);
+                        dist = Math.max(5, selected.scale.length() * 2.5);
+                        auto = false;
+                    } else log(T('nosel'), 'w');
+                }
+                $('#gMove').onchange = function () {
+                    snapMove = parseFloat(this.value);
+                };
+                $('#gRot').onchange = function () {
+                    snapRot = parseFloat(this.value);
+                };
+                $('#gGrid').onchange = function () {
+                    grid.visible = this.checked;
+                };
 
-var el=renderer.domElement,ray=new THREE.Raycaster(),v2=new THREE.Vector2(),drag=null;
-function setRay(e){var r=el.getBoundingClientRect();v2.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1);ray.setFromCamera(v2,cam);}
-function axisDir(i){return AX[i].clone().applyQuaternion(giz.quaternion);}
-function lineParam(O,d,r){var w0=O.clone().sub(r.origin),b=d.dot(r.direction),dd=d.dot(w0),e=r.direction.dot(w0),den=1-b*b;if(den<1e-4)return null;return (b*e-dd)/den;}
-function planeAngle(O,d,r){
-  var den=r.direction.dot(d);if(Math.abs(den)<1e-3)return null;
-  var t=O.clone().sub(r.origin).dot(d)/den,h=r.origin.clone().add(r.direction.clone().multiplyScalar(t)).sub(O);
-  var u=(Math.abs(d.y)<.9?new THREE.Vector3(0,1,0):new THREE.Vector3(1,0,0)).cross(d).normalize(),v=d.clone().cross(u);
-  return Math.atan2(h.dot(v),h.dot(u));
-}
-function pickGizmo(e){
-  if(tool==='select'||!giz.visible||playing)return null;
-  setRay(e);giz.updateMatrixWorld(true);
-  var h=ray.intersectObjects(giz.children,true)[0];if(!h)return null;
-  var o=h.object;while(o&&o.userData.axis===undefined)o=o.parent;return o?o.userData.axis:null;
-}
-function startDrag(i,e){
-  setRay(e);var m=selected,d=axisDir(i);
-  drag={i:i,pid:e.pointerId,kind:tool,dir:d,pos:m.position.clone(),q:m.quaternion.clone(),sc:m.scale.clone(),moved:false};
-  drag.p0=tool==='rotate'?planeAngle(drag.pos,d,ray.ray):lineParam(drag.pos,d,ray.ray);
-  el.setPointerCapture(e.pointerId);auto=false;
-}
-function dragMove(e){
-  setRay(e);var m=selected,k=drag.kind;
-  var p=k==='rotate'?planeAngle(drag.pos,drag.dir,ray.ray):lineParam(drag.pos,drag.dir,ray.ray);
-  if(p==null||drag.p0==null)return;
-  var dl=p-drag.p0;
-  if(k==='move'){if(snapOn)dl=Math.round(dl/snapMove)*snapMove;m.position.copy(drag.pos).add(drag.dir.clone().multiplyScalar(dl));}
-  else if(k==='scale'){if(snapOn)dl=Math.round(dl/(snapMove/2))*(snapMove/2);var s=drag.sc.clone();var ax=['x','y','z'][drag.i];s[ax]=Math.max(.1,s[ax]+dl);m.scale.copy(s);}
-  else{
-    while(dl>Math.PI)dl-=2*Math.PI;while(dl<-Math.PI)dl+=2*Math.PI;
-    if(snapOn){var st=snapRot*rad;dl=Math.round(dl/st)*st;}
-    m.quaternion.copy(new THREE.Quaternion().setFromAxisAngle(drag.dir,dl)).multiply(drag.q);
-  }
-  drag.moved=true;renderProps();
-}
+                var el = renderer.domElement,
+                    ray = new THREE.Raycaster(),
+                    v2 = new THREE.Vector2(),
+                    drag = null;
+                function setRay(e) {
+                    var r = el.getBoundingClientRect();
+                    v2.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+                    ray.setFromCamera(v2, cam);
+                }
+                function axisDir(i) {
+                    return AX[i].clone().applyQuaternion(giz.quaternion);
+                }
+                function lineParam(O, d, r) {
+                    var w0 = O.clone().sub(r.origin),
+                        b = d.dot(r.direction),
+                        dd = d.dot(w0),
+                        e = r.direction.dot(w0),
+                        den = 1 - b * b;
+                    if (den < 1e-4) return null;
+                    return (b * e - dd) / den;
+                }
+                function planeAngle(O, d, r) {
+                    var den = r.direction.dot(d);
+                    if (Math.abs(den) < 1e-3) return null;
+                    var t = O.clone().sub(r.origin).dot(d) / den,
+                        h = r.origin.clone().add(r.direction.clone().multiplyScalar(t)).sub(O);
+                    var u = (Math.abs(d.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0))
+                            .cross(d)
+                            .normalize(),
+                        v = d.clone().cross(u);
+                    return Math.atan2(h.dot(v), h.dot(u));
+                }
+                function pickGizmo(e) {
+                    if (tool === 'select' || !giz.visible || playing) return null;
+                    setRay(e);
+                    giz.updateMatrixWorld(true);
+                    var h = ray.intersectObjects(giz.children, true)[0];
+                    if (!h) return null;
+                    var o = h.object;
+                    while (o && o.userData.axis === undefined) o = o.parent;
+                    return o ? o.userData.axis : null;
+                }
+                function startDrag(i, e) {
+                    setRay(e);
+                    var m = selected,
+                        d = axisDir(i);
+                    drag = {
+                        i: i,
+                        pid: e.pointerId,
+                        kind: tool,
+                        dir: d,
+                        pos: m.position.clone(),
+                        q: m.quaternion.clone(),
+                        sc: m.scale.clone(),
+                        moved: false,
+                    };
+                    drag.p0 = tool === 'rotate' ? planeAngle(drag.pos, d, ray.ray) : lineParam(drag.pos, d, ray.ray);
+                    el.setPointerCapture(e.pointerId);
+                    auto = false;
+                }
+                function dragMove(e) {
+                    setRay(e);
+                    var m = selected,
+                        k = drag.kind;
+                    var p =
+                        k === 'rotate'
+                            ? planeAngle(drag.pos, drag.dir, ray.ray)
+                            : lineParam(drag.pos, drag.dir, ray.ray);
+                    if (p == null || drag.p0 == null) return;
+                    var dl = p - drag.p0;
+                    if (k === 'move') {
+                        if (snapOn) dl = Math.round(dl / snapMove) * snapMove;
+                        m.position.copy(drag.pos).add(drag.dir.clone().multiplyScalar(dl));
+                    } else if (k === 'scale') {
+                        if (snapOn) dl = Math.round(dl / (snapMove / 2)) * (snapMove / 2);
+                        var s = drag.sc.clone();
+                        var ax = ['x', 'y', 'z'][drag.i];
+                        s[ax] = Math.max(0.1, s[ax] + dl);
+                        m.scale.copy(s);
+                    } else {
+                        while (dl > Math.PI) dl -= 2 * Math.PI;
+                        while (dl < -Math.PI) dl += 2 * Math.PI;
+                        if (snapOn) {
+                            var st = snapRot * rad;
+                            dl = Math.round(dl / st) * st;
+                        }
+                        m.quaternion.copy(new THREE.Quaternion().setFromAxisAngle(drag.dir, dl)).multiply(drag.q);
+                    }
+                    drag.moved = true;
+                    renderProps();
+                }
 
-/* ---------- camera: mouse / touch ---------- */
-var ptrs=new Map(),moved=0;
-function pan(dx,dy){
-  var k=dist*.0016,rx=Math.cos(theta),rz=-Math.sin(theta);
-  target.x-=rx*dx*k;target.z-=rz*dx*k;target.y+=dy*k;target.y=Math.max(-1,Math.min(20,target.y));
-}
-el.addEventListener('contextmenu',function(e){e.preventDefault()});
-el.addEventListener('pointerdown',function(e){
-  closePops();
-  if(e.button===0){var gi=pickGizmo(e);if(gi!==null){startDrag(gi,e);return;}}
-  el.setPointerCapture(e.pointerId);auto=false;
-  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,b:e.button});moved=0;
-});
-el.addEventListener('pointermove',function(e){
-  if(drag&&e.pointerId===drag.pid){dragMove(e);return;}
-  var p=ptrs.get(e.pointerId);if(!p)return;
-  var dx=e.clientX-p.x,dy=e.clientY-p.y;
-  if(ptrs.size===1){
-    moved+=Math.abs(dx)+Math.abs(dy);
-    if(p.b===2||e.shiftKey)pan(dx,dy);
-    else{theta-=dx*.008;phi=Math.max(.05,Math.min(Math.PI-.05,phi-dy*.008));}
-  }else if(ptrs.size===2){
-    var o=null;ptrs.forEach(function(v,id){if(id!==e.pointerId)o=v});
-    var d0=Math.hypot(p.x-o.x,p.y-o.y),d1=Math.hypot(e.clientX-o.x,e.clientY-o.y);
-    if(d1>0)dist=Math.max(3,Math.min(60,dist*d0/d1));moved+=10;
-  }
-  p.x=e.clientX;p.y=e.clientY;
-});
-function up(e){
-  if(drag&&e.pointerId===drag.pid){var mv=drag.moved;drag=null;if(mv)commit();return;}
-  var p=ptrs.get(e.pointerId);ptrs.delete(e.pointerId);
-  if(p&&moved<6&&p.b===0&&e.type==='pointerup'&&ptrs.size===0)pick(e);
-}
-el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
-el.addEventListener('wheel',function(e){e.preventDefault();auto=false;dist=Math.max(3,Math.min(60,dist*Math.exp(e.deltaY*.001)));},{passive:false});
-function pick(e){setRay(e);var h=ray.intersectObjects(parts)[0];select(h?h.object:null);}
-function view(t,p){theta=t;phi=p;auto=false;}
-$('#bReset').onclick=function(){theta=.8;phi=1.1;dist=15;target.set(0,1.5,0);auto=false;};
-$('#bTop').onclick=function(){view(theta,.02)};
-$('#bFront').onclick=function(){view(0,Math.PI/2)};
-$('#bRight').onclick=function(){view(Math.PI/2,Math.PI/2)};
+                /* ---------- camera: mouse / touch ---------- */
+                var ptrs = new Map(),
+                    moved = 0;
+                function pan(dx, dy) {
+                    var k = dist * 0.0016,
+                        rx = Math.cos(theta),
+                        rz = -Math.sin(theta);
+                    target.x -= rx * dx * k;
+                    target.z -= rz * dx * k;
+                    target.y += dy * k;
+                    target.y = Math.max(-1, Math.min(20, target.y));
+                }
+                el.addEventListener('contextmenu', function (e) {
+                    e.preventDefault();
+                });
+                el.addEventListener('pointerdown', function (e) {
+                    closePops();
+                    if (e.button === 0) {
+                        var gi = pickGizmo(e);
+                        if (gi !== null) {
+                            startDrag(gi, e);
+                            return;
+                        }
+                    }
+                    el.setPointerCapture(e.pointerId);
+                    auto = false;
+                    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button });
+                    moved = 0;
+                });
+                el.addEventListener('pointermove', function (e) {
+                    if (drag && e.pointerId === drag.pid) {
+                        dragMove(e);
+                        return;
+                    }
+                    var p = ptrs.get(e.pointerId);
+                    if (!p) return;
+                    var dx = e.clientX - p.x,
+                        dy = e.clientY - p.y;
+                    if (ptrs.size === 1) {
+                        moved += Math.abs(dx) + Math.abs(dy);
+                        if (p.b === 2 || e.shiftKey) pan(dx, dy);
+                        else {
+                            theta -= dx * 0.008;
+                            phi = Math.max(0.05, Math.min(Math.PI - 0.05, phi - dy * 0.008));
+                        }
+                    } else if (ptrs.size === 2) {
+                        var o = null;
+                        ptrs.forEach(function (v, id) {
+                            if (id !== e.pointerId) o = v;
+                        });
+                        var d0 = Math.hypot(p.x - o.x, p.y - o.y),
+                            d1 = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+                        if (d1 > 0) dist = Math.max(3, Math.min(60, (dist * d0) / d1));
+                        moved += 10;
+                    }
+                    p.x = e.clientX;
+                    p.y = e.clientY;
+                });
+                function up(e) {
+                    if (drag && e.pointerId === drag.pid) {
+                        var mv = drag.moved;
+                        drag = null;
+                        if (mv) commit();
+                        return;
+                    }
+                    var p = ptrs.get(e.pointerId);
+                    ptrs.delete(e.pointerId);
+                    if (p && moved < 6 && p.b === 0 && e.type === 'pointerup' && ptrs.size === 0) pick(e);
+                }
+                el.addEventListener('pointerup', up);
+                el.addEventListener('pointercancel', up);
+                el.addEventListener(
+                    'wheel',
+                    function (e) {
+                        e.preventDefault();
+                        auto = false;
+                        dist = Math.max(3, Math.min(60, dist * Math.exp(e.deltaY * 0.001)));
+                    },
+                    { passive: false }
+                );
+                function pick(e) {
+                    setRay(e);
+                    var h = ray.intersectObjects(parts)[0];
+                    select(h ? h.object : null);
+                }
+                function view(t, p) {
+                    theta = t;
+                    phi = p;
+                    auto = false;
+                }
+                $('#bReset').onclick = function () {
+                    theta = 0.8;
+                    phi = 1.1;
+                    dist = 15;
+                    target.set(0, 1.5, 0);
+                    auto = false;
+                };
+                $('#bTop').onclick = function () {
+                    view(theta, 0.02);
+                };
+                $('#bFront').onclick = function () {
+                    view(0, Math.PI / 2);
+                };
+                $('#bRight').onclick = function () {
+                    view(Math.PI / 2, Math.PI / 2);
+                };
 
-/* ---------- Add / Delete / menu ---------- */
-var cols=[0x38bdf8,0xfb923c,0xf472b6,0x34d399,0xe879f9];
-function pops(){return $$('.pop')}
-function closePops(){pops().forEach(function(p){p.classList.remove('show')});}
-function showPop(p,btn){
-  var was=p.classList.contains('show');closePops();if(was)return;
-  var sr=studio.getBoundingClientRect(),br=btn.getBoundingClientRect();
-  p.style.left=Math.max(4,Math.min(br.left-sr.left,sr.width-p.offsetWidth-8-170))+'px';p.style.top=(br.bottom-sr.top+4)+'px';p.classList.add('show');
-}
-$('#bFile').onclick=function(e){e.stopPropagation();showPop($('#mFile'),this)};
-$('#bAdd').onclick=function(e){e.stopPropagation();showPop($('#mAdd'),this)};
-$('#xGear').onclick=function(e){e.stopPropagation();var p=$('#mGear'),was=p.classList.contains('show');closePops();if(!was)p.classList.add('show');};
-document.addEventListener('click',function(e){if(!e.target.closest('.pop'))closePops();});
-$$('#mAdd [data-g]').forEach(function(b){b.onclick=function(){
-  closePops();stop();counter++;var g=b.dataset.g;
-  var m=addPart((g==='box'?'Part':g==='ball'?'Ball':g==='cyl'?'Cylinder':'Wedge')+counter,CLS[g],g,cols[counter%cols.length],[(Math.random()-.5)*10,1.5,(Math.random()-.5)*10],[2,2,2],[0,Math.random()*90,0]);
-  select(m);buildTree();commit();log(T('added')+m.userData.name);
-}});
-$$('#mFile [data-a]').forEach(function(b){b.onclick=function(){
-  closePops();
-  if(b.dataset.a==='resetdemo'){stop();restore(hist[0]);hist=[hist[0]];hi=0;histBtns();log(T('reset'),'i');}
-  else log(T('demo'),'w');
-}});
-$('#bDel').onclick=function(){
-  if(!selected||selected==='script'){log(T('nosel'),'w');return;}
-  if(selected.userData.name==='Baseplate'){log(T('base'),'w');return;}
-  stop();var m=selected;select(null);scene.remove(m);parts.splice(parts.indexOf(m),1);buildTree();commit();log(T('deleted')+m.userData.name);
-};
-$('#bRef').onclick=function(){buildTree();renderProps();log(T('refresh'),'i');};
-['#bSave','#bPub','#bAcc','#bUI','#bView'].forEach(function(s){$(s).onclick=function(){log(T('demo'),'w')}});
-$('#hamb').onclick=function(){$('#tbt').classList.toggle('open')};
-$$('#mtabs button').forEach(function(b){b.onclick=function(){
-  studio.dataset.m=b.dataset.m;$$('#mtabs button').forEach(function(x){x.classList.toggle('on',x===b)});setTimeout(resize,0);
-}});
+                /* ---------- Add / Delete / menu ---------- */
+                var cols = [0x38bdf8, 0xfb923c, 0xf472b6, 0x34d399, 0xe879f9];
+                function pops() {
+                    return $$('.pop');
+                }
+                function closePops() {
+                    pops().forEach(function (p) {
+                        p.classList.remove('show');
+                    });
+                }
+                function showPop(p, btn) {
+                    var was = p.classList.contains('show');
+                    closePops();
+                    if (was) return;
+                    var sr = studio.getBoundingClientRect(),
+                        br = btn.getBoundingClientRect();
+                    p.style.left = Math.max(4, Math.min(br.left - sr.left, sr.width - p.offsetWidth - 8 - 170)) + 'px';
+                    p.style.top = br.bottom - sr.top + 4 + 'px';
+                    p.classList.add('show');
+                }
+                $('#bFile').onclick = function (e) {
+                    e.stopPropagation();
+                    showPop($('#mFile'), this);
+                };
+                $('#bAdd').onclick = function (e) {
+                    e.stopPropagation();
+                    showPop($('#mAdd'), this);
+                };
+                $('#xGear').onclick = function (e) {
+                    e.stopPropagation();
+                    var p = $('#mGear'),
+                        was = p.classList.contains('show');
+                    closePops();
+                    if (!was) p.classList.add('show');
+                };
+                document.addEventListener('click', function (e) {
+                    if (!e.target.closest('.pop')) closePops();
+                });
+                $$('#mAdd [data-g]').forEach(function (b) {
+                    b.onclick = function () {
+                        closePops();
+                        stop();
+                        counter++;
+                        var g = b.dataset.g;
+                        var m = addPart(
+                            (g === 'box' ? 'Part' : g === 'ball' ? 'Ball' : g === 'cyl' ? 'Cylinder' : 'Wedge') +
+                                counter,
+                            CLS[g],
+                            g,
+                            cols[counter % cols.length],
+                            [(Math.random() - 0.5) * 10, 1.5, (Math.random() - 0.5) * 10],
+                            [2, 2, 2],
+                            [0, Math.random() * 90, 0]
+                        );
+                        select(m);
+                        buildTree();
+                        commit();
+                        log(T('added') + m.userData.name);
+                    };
+                });
+                $$('#mFile [data-a]').forEach(function (b) {
+                    b.onclick = function () {
+                        closePops();
+                        if (b.dataset.a === 'resetdemo') {
+                            stop();
+                            restore(hist[0]);
+                            hist = [hist[0]];
+                            hi = 0;
+                            histBtns();
+                            log(T('reset'), 'i');
+                        } else log(T('demo'), 'w');
+                    };
+                });
+                $('#bDel').onclick = function () {
+                    if (!selected || selected === 'script') {
+                        log(T('nosel'), 'w');
+                        return;
+                    }
+                    if (selected.userData.name === 'Baseplate') {
+                        log(T('base'), 'w');
+                        return;
+                    }
+                    stop();
+                    var m = selected;
+                    select(null);
+                    scene.remove(m);
+                    parts.splice(parts.indexOf(m), 1);
+                    buildTree();
+                    commit();
+                    log(T('deleted') + m.userData.name);
+                };
+                $('#bRef').onclick = function () {
+                    buildTree();
+                    renderProps();
+                    log(T('refresh'), 'i');
+                };
+                ['#bSave', '#bPub', '#bAcc', '#bUI', '#bView'].forEach(function (s) {
+                    $(s).onclick = function () {
+                        log(T('demo'), 'w');
+                    };
+                });
+                $('#hamb').onclick = function () {
+                    $('#tbt').classList.toggle('open');
+                };
+                $$('#mtabs button').forEach(function (b) {
+                    b.onclick = function () {
+                        studio.dataset.m = b.dataset.m;
+                        $$('#mtabs button').forEach(function (x) {
+                            x.classList.toggle('on', x === b);
+                        });
+                        setTimeout(resize, 0);
+                    };
+                });
 
-/* ---------- Play ---------- */
-var bPlay=$('#bPlay'),jv={x:0,y:0};
-function start(){
-  playing=true;bPlay.textContent='⏹ Stop';bPlay.className='stop';vp.classList.add('play');
-  parts.forEach(function(m){m.userData.vy=0;if(!m.userData.anchored)m.position.y+=6;});
-  if(box){scene.remove(box);box=null;}buildGizmo();setHint();log(T('playOn'),'i');
-}
-function stop(){
-  if(!playing)return;playing=false;bPlay.textContent='▶ Play';bPlay.className='green';vp.classList.remove('play');jv.x=jv.y=0;
-  parts.forEach(function(m){var h=m.userData.home;if(h){m.position.copy(h.p);m.quaternion.copy(h.q);}m.userData.vy=0;});
-  if(selected&&selected!=='script'){box=new THREE.BoxHelper(selected,0x60a5fa);scene.add(box);}
-  buildGizmo();setHint();log(T('playOff'),'w');renderProps();
-}
-bPlay.onclick=function(){playing?stop():start()};
-function physics(dt){
-  parts.forEach(function(m){
-    var u=m.userData;if(u.anchored)return;
-    u.vy-=40*dt;m.position.y+=u.vy*dt;
-    var floor=m.scale.y/2;
-    if(m.position.y<floor){m.position.y=floor;u.vy=Math.abs(u.vy)>3?-u.vy*.4:0;}
-    if(Math.abs(u.vy)>0.01||m.position.y>floor+.01)m.rotation.y+=dt*.8;
-  });
-}
-/* joystick + height (Play) */
-(function(){
-  var joy=$('#joy'),knob=joy.firstElementChild,pid=null;
-  function mv(e){var r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,dx=e.clientX-cx,dy=e.clientY-cy,mx=r.width/2-8,l=Math.hypot(dx,dy);
-    if(l>mx){dx*=mx/l;dy*=mx/l;}knob.style.transform='translate('+dx+'px,'+dy+'px)';jv.x=dx/mx;jv.y=dy/mx;}
-  joy.addEventListener('pointerdown',function(e){pid=e.pointerId;joy.setPointerCapture(pid);mv(e);e.stopPropagation();});
-  joy.addEventListener('pointermove',function(e){if(e.pointerId===pid)mv(e)});
-  function end(e){if(e.pointerId!==pid)return;pid=null;jv.x=jv.y=0;knob.style.transform='';}
-  joy.addEventListener('pointerup',end);joy.addEventListener('pointercancel',end);
-  var hold=0,tmr=null;
-  function hb(d){return function(e){e.stopPropagation();hold=d;}}
-  $('#jUp').addEventListener('pointerdown',hb(1));$('#jDn').addEventListener('pointerdown',hb(-1));
-  window.addEventListener('pointerup',function(){hold=0});
-  setInterval(function(){if(playing&&hold){target.y=Math.max(-1,Math.min(20,target.y+hold*.15));}},16);
-})();
+                /* ---------- Play ---------- */
+                var bPlay = $('#bPlay'),
+                    jv = { x: 0, y: 0 };
+                function start() {
+                    playing = true;
+                    bPlay.textContent = '⏹ Stop';
+                    bPlay.className = 'stop';
+                    vp.classList.add('play');
+                    parts.forEach(function (m) {
+                        m.userData.vy = 0;
+                        if (!m.userData.anchored) m.position.y += 6;
+                    });
+                    if (box) {
+                        scene.remove(box);
+                        box = null;
+                    }
+                    buildGizmo();
+                    setHint();
+                    log(T('playOn'), 'i');
+                }
+                function stop() {
+                    if (!playing) return;
+                    playing = false;
+                    bPlay.textContent = '▶ Play';
+                    bPlay.className = 'green';
+                    vp.classList.remove('play');
+                    jv.x = jv.y = 0;
+                    parts.forEach(function (m) {
+                        var h = m.userData.home;
+                        if (h) {
+                            m.position.copy(h.p);
+                            m.quaternion.copy(h.q);
+                        }
+                        m.userData.vy = 0;
+                    });
+                    if (selected && selected !== 'script') {
+                        box = new THREE.BoxHelper(selected, 0x60a5fa);
+                        scene.add(box);
+                    }
+                    buildGizmo();
+                    setHint();
+                    log(T('playOff'), 'w');
+                    renderProps();
+                }
+                bPlay.onclick = function () {
+                    playing ? stop() : start();
+                };
+                function physics(dt) {
+                    parts.forEach(function (m) {
+                        var u = m.userData;
+                        if (u.anchored) return;
+                        u.vy -= 40 * dt;
+                        m.position.y += u.vy * dt;
+                        var floor = m.scale.y / 2;
+                        if (m.position.y < floor) {
+                            m.position.y = floor;
+                            u.vy = Math.abs(u.vy) > 3 ? -u.vy * 0.4 : 0;
+                        }
+                        if (Math.abs(u.vy) > 0.01 || m.position.y > floor + 0.01) m.rotation.y += dt * 0.8;
+                    });
+                }
+                /* joystick + height (Play) */
+                (function () {
+                    var joy = $('#joy'),
+                        knob = joy.firstElementChild,
+                        pid = null;
+                    function mv(e) {
+                        var r = joy.getBoundingClientRect(),
+                            cx = r.left + r.width / 2,
+                            cy = r.top + r.height / 2,
+                            dx = e.clientX - cx,
+                            dy = e.clientY - cy,
+                            mx = r.width / 2 - 8,
+                            l = Math.hypot(dx, dy);
+                        if (l > mx) {
+                            dx *= mx / l;
+                            dy *= mx / l;
+                        }
+                        knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+                        jv.x = dx / mx;
+                        jv.y = dy / mx;
+                    }
+                    joy.addEventListener('pointerdown', function (e) {
+                        pid = e.pointerId;
+                        joy.setPointerCapture(pid);
+                        mv(e);
+                        e.stopPropagation();
+                    });
+                    joy.addEventListener('pointermove', function (e) {
+                        if (e.pointerId === pid) mv(e);
+                    });
+                    function end(e) {
+                        if (e.pointerId !== pid) return;
+                        pid = null;
+                        jv.x = jv.y = 0;
+                        knob.style.transform = '';
+                    }
+                    joy.addEventListener('pointerup', end);
+                    joy.addEventListener('pointercancel', end);
+                    var hold = 0,
+                        tmr = null;
+                    function hb(d) {
+                        return function (e) {
+                            e.stopPropagation();
+                            hold = d;
+                        };
+                    }
+                    $('#jUp').addEventListener('pointerdown', hb(1));
+                    $('#jDn').addEventListener('pointerdown', hb(-1));
+                    window.addEventListener('pointerup', function () {
+                        hold = 0;
+                    });
+                    setInterval(function () {
+                        if (playing && hold) {
+                            target.y = Math.max(-1, Math.min(20, target.y + hold * 0.15));
+                        }
+                    }, 16);
+                })();
 
-/* ---------- quality / UI scale / splitters ---------- */
-var qual=1;
-function setQ(q){
-  qual=q;renderer.setPixelRatio([.6,Math.min(devicePixelRatio,1.5),Math.min(devicePixelRatio,2)][q]);
-  renderer.shadowMap.enabled=q>0;sun.castShadow=q>0;
-  parts.forEach(function(m){m.material.needsUpdate=true});resize();
-  $$('#q [data-q]').forEach(function(b){b.classList.toggle('on',+b.dataset.q===q)});
-}
-$$('#q [data-q]').forEach(function(b){b.onclick=function(){setQ(+b.dataset.q)}});
-$$('#q [data-u]').forEach(function(b){b.onclick=function(){
-  studio.style.setProperty('--ui',b.dataset.u);$$('#q [data-u]').forEach(function(x){x.classList.toggle('on',x===b)});setTimeout(resize,0);
-}});
-function split(id,varName,axis,min,max,sign,getStart){
-  var s=$(id);
-  s.addEventListener('pointerdown',function(e){
-    s.setPointerCapture(e.pointerId);var p0=axis==='x'?e.clientX:e.clientY,v0=getStart();
-    function mv(ev){var d=(axis==='x'?ev.clientX:ev.clientY)-p0;studio.style.setProperty(varName,Math.max(min,Math.min(max,v0+sign*d))+'px');}
-    function end(){s.removeEventListener('pointermove',mv);s.removeEventListener('pointerup',end);s.removeEventListener('pointercancel',end);}
-    s.addEventListener('pointermove',mv);s.addEventListener('pointerup',end);s.addEventListener('pointercancel',end);
-  });
-}
-split('#spL','--exw','x',140,420,1,function(){return $('#explorer').getBoundingClientRect().width});
-split('#spR','--rtw','x',180,460,-1,function(){return $('#right').getBoundingClientRect().width});
-split('#spB','--outh','y',40,320,-1,function(){return $('#out').getBoundingClientRect().height});
-function resize(){
-  var w=vp.clientWidth,h=vp.clientHeight;if(!w||!h)return;
-  renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();
-}
-new ResizeObserver(resize).observe(vp);
+                /* ---------- quality / UI scale / splitters ---------- */
+                var qual = 1;
+                function setQ(q) {
+                    qual = q;
+                    renderer.setPixelRatio([0.6, Math.min(devicePixelRatio, 1.5), Math.min(devicePixelRatio, 2)][q]);
+                    renderer.shadowMap.enabled = q > 0;
+                    sun.castShadow = q > 0;
+                    parts.forEach(function (m) {
+                        m.material.needsUpdate = true;
+                    });
+                    resize();
+                    $$('#q [data-q]').forEach(function (b) {
+                        b.classList.toggle('on', +b.dataset.q === q);
+                    });
+                }
+                $$('#q [data-q]').forEach(function (b) {
+                    b.onclick = function () {
+                        setQ(+b.dataset.q);
+                    };
+                });
+                $$('#q [data-u]').forEach(function (b) {
+                    b.onclick = function () {
+                        studio.style.setProperty('--ui', b.dataset.u);
+                        $$('#q [data-u]').forEach(function (x) {
+                            x.classList.toggle('on', x === b);
+                        });
+                        setTimeout(resize, 0);
+                    };
+                });
+                function split(id, varName, axis, min, max, sign, getStart) {
+                    var s = $(id);
+                    s.addEventListener('pointerdown', function (e) {
+                        s.setPointerCapture(e.pointerId);
+                        var p0 = axis === 'x' ? e.clientX : e.clientY,
+                            v0 = getStart();
+                        function mv(ev) {
+                            var d = (axis === 'x' ? ev.clientX : ev.clientY) - p0;
+                            studio.style.setProperty(varName, Math.max(min, Math.min(max, v0 + sign * d)) + 'px');
+                        }
+                        function end() {
+                            s.removeEventListener('pointermove', mv);
+                            s.removeEventListener('pointerup', end);
+                            s.removeEventListener('pointercancel', end);
+                        }
+                        s.addEventListener('pointermove', mv);
+                        s.addEventListener('pointerup', end);
+                        s.addEventListener('pointercancel', end);
+                    });
+                }
+                split('#spL', '--exw', 'x', 140, 420, 1, function () {
+                    return $('#explorer').getBoundingClientRect().width;
+                });
+                split('#spR', '--rtw', 'x', 180, 460, -1, function () {
+                    return $('#right').getBoundingClientRect().width;
+                });
+                split('#spB', '--outh', 'y', 40, 320, -1, function () {
+                    return $('#out').getBoundingClientRect().height;
+                });
+                function resize() {
+                    var w = vp.clientWidth,
+                        h = vp.clientHeight;
+                    if (!w || !h) return;
+                    renderer.setSize(w, h, false);
+                    cam.aspect = w / h;
+                    cam.updateProjectionMatrix();
+                }
+                new ResizeObserver(resize).observe(vp);
 
-/* ---------- hotkeys ---------- */
-document.addEventListener('keydown',function(e){
-  if(/INPUT|TEXTAREA|SELECT/.test((e.target.tagName||'')))return;
-  var k=e.key.toLowerCase();
-  if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();return;}
-  if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();redo();return;}
-  if(!vp.matches(':hover')&&!$('#studio').contains(document.activeElement))return;
-  if(k==='q')setTool('select');else if(k==='w')setTool('move');else if(k==='e')setTool('rotate');else if(k==='r')setTool('scale');
-  else if(k==='f')focusSel();else if(k==='escape')select(null);else if(k==='delete'||k==='backspace'){e.preventDefault();$('#bDel').click();}
-});
+                /* ---------- hotkeys ---------- */
+                document.addEventListener('keydown', function (e) {
+                    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '')) return;
+                    var k = e.key.toLowerCase();
+                    if ((e.ctrlKey || e.metaKey) && k === 'z') {
+                        e.preventDefault();
+                        e.shiftKey ? redo() : undo();
+                        return;
+                    }
+                    if ((e.ctrlKey || e.metaKey) && k === 'y') {
+                        e.preventDefault();
+                        redo();
+                        return;
+                    }
+                    if (!vp.matches(':hover') && !$('#studio').contains(document.activeElement)) return;
+                    if (k === 'q') setTool('select');
+                    else if (k === 'w') setTool('move');
+                    else if (k === 'e') setTool('rotate');
+                    else if (k === 'r') setTool('scale');
+                    else if (k === 'f') focusSel();
+                    else if (k === 'escape') select(null);
+                    else if (k === 'delete' || k === 'backspace') {
+                        e.preventDefault();
+                        $('#bDel').click();
+                    }
+                });
 
-/* ---------- loop ---------- */
-var last=performance.now(),frames=0,fl=last,visible=true;
-new IntersectionObserver(function(en){visible=en[0].isIntersecting},{threshold:0}).observe(vp);
-function loop(t){
-  requestAnimationFrame(loop);
-  if(!visible){last=t;return;}
-  var dt=Math.min((t-last)/1000,.05);last=t;
-  if(auto)theta+=dt*.25;
-  if(playing){
-    physics(dt);
-    if(jv.x||jv.y){var sp=dt*9;target.x+=(Math.sin(theta)*jv.y+Math.cos(theta)*jv.x)*sp;target.z+=(Math.cos(theta)*jv.y-Math.sin(theta)*jv.x)*sp;}
-  }
-  updCam();if(box)box.update();placeGizmo();
-  renderer.render(scene,cam);
-  frames++;if(t-fl>500){var s=renderer.getSize(new THREE.Vector2());$('#fps').textContent=vp.clientWidth<560?'FPS: '+Math.round(frames*1000/(t-fl))+' | '+parts.length+' obj':'FPS: '+Math.round(frames*1000/(t-fl))+' | '+parts.length+' obj | PR:'+renderer.getPixelRatio().toFixed(1)+' | buf:'+Math.round(s.x*renderer.getPixelRatio())+'×'+Math.round(s.y*renderer.getPixelRatio());frames=0;fl=t;}
-}
-initScene();stamp();hist=[snapshot()];hi=0;histBtns();
-buildTree();renderProps();setHint();setQ(1);resize();log(T('loaded'),'i');requestAnimationFrame(loop);
-})();
-onLang(); // apply the default (English) language to the static markup
-</script>
-</body>
+                /* ---------- loop ---------- */
+                var last = performance.now(),
+                    frames = 0,
+                    fl = last,
+                    visible = true;
+                new IntersectionObserver(
+                    function (en) {
+                        visible = en[0].isIntersecting;
+                    },
+                    { threshold: 0 }
+                ).observe(vp);
+                function loop(t) {
+                    requestAnimationFrame(loop);
+                    if (!visible) {
+                        last = t;
+                        return;
+                    }
+                    var dt = Math.min((t - last) / 1000, 0.05);
+                    last = t;
+                    if (auto) theta += dt * 0.25;
+                    if (playing) {
+                        physics(dt);
+                        if (jv.x || jv.y) {
+                            var sp = dt * 9;
+                            target.x += (Math.sin(theta) * jv.y + Math.cos(theta) * jv.x) * sp;
+                            target.z += (Math.cos(theta) * jv.y - Math.sin(theta) * jv.x) * sp;
+                        }
+                    }
+                    updCam();
+                    if (box) box.update();
+                    placeGizmo();
+                    renderer.render(scene, cam);
+                    frames++;
+                    if (t - fl > 500) {
+                        var s = renderer.getSize(new THREE.Vector2());
+                        $('#fps').textContent =
+                            vp.clientWidth < 560
+                                ? 'FPS: ' + Math.round((frames * 1000) / (t - fl)) + ' | ' + parts.length + ' obj'
+                                : 'FPS: ' +
+                                  Math.round((frames * 1000) / (t - fl)) +
+                                  ' | ' +
+                                  parts.length +
+                                  ' obj | PR:' +
+                                  renderer.getPixelRatio().toFixed(1) +
+                                  ' | buf:' +
+                                  Math.round(s.x * renderer.getPixelRatio()) +
+                                  '×' +
+                                  Math.round(s.y * renderer.getPixelRatio());
+                        frames = 0;
+                        fl = t;
+                    }
+                }
+                initScene();
+                stamp();
+                hist = [snapshot()];
+                hi = 0;
+                histBtns();
+                buildTree();
+                renderProps();
+                setHint();
+                setQ(1);
+                resize();
+                log(T('loaded'), 'i');
+                requestAnimationFrame(loop);
+            })();
+            onLang(); // apply the default (English) language to the static markup
+        </script>
+    </body>
 </html>

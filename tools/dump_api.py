@@ -10,6 +10,7 @@ fields detected in the code (JSON body / query / files), literal upstream URLs,
 detected jsonify keys and status codes, and which frontend files call the path.
 Only the standard library is used, like the rest of the project.
 """
+
 import argparse
 import ast
 import json
@@ -18,10 +19,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'app.py'
-BASE_URL = 'http://127.0.0.1:47182'   # PORT in app.py (may shift by a few ports if busy)
+BASE_URL = 'http://127.0.0.1:47182'  # PORT in app.py (may shift by a few ports if busy)
 
-JS_FILES = ('script.js', 'cloud.js', 'collab.js', 'anim.js', 'assistant.js', 'plugins.js',
-            'material.js', 'script-pathfinding.js', 'index.html')
+JS_FILES = (
+    'script.js',
+    'cloud.js',
+    'collab.js',
+    'anim.js',
+    'assistant.js',
+    'plugins.js',
+    'material.js',
+    'script-pathfinding.js',
+    'index.html',
+)
 
 GROUP_ORDER = (
     'Publishing',
@@ -40,9 +50,16 @@ GROUP_ORDER = (
 
 
 def classify(path):
-    if (path in ('/', '/style.css', '/script.js', '/collab.js', '/cloud.js',
-                 '/plugins.js', '/assistant.js', '/material.js')
-            or path.startswith(('/vendor/', '/icons/'))):
+    if path in (
+        '/',
+        '/style.css',
+        '/script.js',
+        '/collab.js',
+        '/cloud.js',
+        '/plugins.js',
+        '/assistant.js',
+        '/material.js',
+    ) or path.startswith(('/vendor/', '/icons/')):
         return 'Static & Frontend'
     if path.startswith('/api/publish'):
         return 'Publishing'
@@ -54,22 +71,34 @@ def classify(path):
         return 'Plugins'
     if path.startswith(('/api/cloud/', '/api/toolbox')):
         return 'Open Cloud (Toolbox & Experience)'
-    if path.startswith(('/api/roblox/avatar3d', '/api/roblox/play-avatar',
-                        '/api/outfit_item', '/api/tool_item')):
+    if path.startswith(('/api/roblox/avatar3d', '/api/roblox/play-avatar', '/api/outfit_item', '/api/tool_item')):
         return 'Avatars & Appearance'
     if path.startswith(('/api/roblox', '/api/studio')):
         return 'Roblox Account & Experiences'
-    if path.startswith(('/api/open', '/api/new', '/api/save', '/api/browse',
-                        '/api/recents', '/api/export', '/api/import')):
+    if path.startswith(
+        ('/api/open', '/api/new', '/api/save', '/api/browse', '/api/recents', '/api/export', '/api/import')
+    ):
         return 'Files & Places'
     if path.startswith('/api/material'):
         return 'Scene & Assets'
     if path.startswith(('/api/asset', '/api/cache', '/api/union_mesh')):
         return 'Scene & Assets'
-    if path.startswith(('/api/all_instances', '/api/scripts', '/api/gui_tree', '/api/tree',
-                        '/api/scene', '/api/proximity_prompts', '/api/spawn',
-                        '/api/instance', '/api/transform', '/api/particles',
-                        '/api/reparent', '/api/lighting')):
+    if path.startswith(
+        (
+            '/api/all_instances',
+            '/api/scripts',
+            '/api/gui_tree',
+            '/api/tree',
+            '/api/scene',
+            '/api/proximity_prompts',
+            '/api/spawn',
+            '/api/instance',
+            '/api/transform',
+            '/api/particles',
+            '/api/reparent',
+            '/api/lighting',
+        )
+    ):
         return 'Scene & Instances'
     if path.startswith(('/api/status', '/api/log', '/api/class_meta', '/api/class_icons')):
         return 'Utility'
@@ -157,8 +186,9 @@ def _schema_of(node, var_schemas=None, depth=0):
             out = _merge_schema(out, _schema_of(v, var_schemas, depth + 1))
         return out or 'any'
     if isinstance(node, ast.IfExp):
-        return _merge_schema(_schema_of(node.body, var_schemas, depth + 1),
-                             _schema_of(node.orelse, var_schemas, depth + 1))
+        return _merge_schema(
+            _schema_of(node.body, var_schemas, depth + 1), _schema_of(node.orelse, var_schemas, depth + 1)
+        )
     if isinstance(node, ast.Call):
         fn = _call_name(node)
         if fn in ('int', 'float', 'len', 'round'):
@@ -196,7 +226,7 @@ def _add_field(base, key, value):
 
 def _collect_var_schemas(node):
     schemas = {}
-    for _ in range(3):      # propagate local dict/list variables in a few passes
+    for _ in range(3):  # propagate local dict/list variables in a few passes
         for st in _iter_own_statements(node):
             if isinstance(st, ast.Assign):
                 schema = _schema_of(st.value, schemas)
@@ -207,11 +237,10 @@ def _collect_var_schemas(node):
                         key = _const_str(target.slice)
                         if key is not None:
                             schemas[target.value.id] = _add_field(
-                                schemas.get(target.value.id), key,
-                                _schema_of(st.value, schemas))
+                                schemas.get(target.value.id), key, _schema_of(st.value, schemas)
+                            )
             elif isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name) and st.value is not None:
-                schemas[st.target.id] = _merge_schema(
-                    schemas.get(st.target.id), _schema_of(st.value, schemas))
+                schemas[st.target.id] = _merge_schema(schemas.get(st.target.id), _schema_of(st.value, schemas))
     return schemas
 
 
@@ -231,8 +260,11 @@ def _classify_response_call(call, var_schemas, helper_shapes, var_responses=None
             # helper returns (jsonify(...), code): a caller may pass a literal code
             if d.get('status') == 'dynamic':
                 if fn == '_cg_fail':
-                    if len(call.args) >= 2 and isinstance(call.args[1], ast.Constant) \
-                            and isinstance(call.args[1].value, int):
+                    if (
+                        len(call.args) >= 2
+                        and isinstance(call.args[1], ast.Constant)
+                        and isinstance(call.args[1].value, int)
+                    ):
                         d['status'] = call.args[1].value
                     elif len(call.args) < 2:
                         d['status'] = 400
@@ -329,8 +361,12 @@ def _collect_var_responses(node, var_schemas, helper_shapes):
 def _dedupe_responses(responses):
     seen, out = set(), []
     for d in responses:
-        key = (d.get('status'), d.get('kind'), d.get('content_type'),
-               json.dumps(d.get('schema'), sort_keys=True, ensure_ascii=False))
+        key = (
+            d.get('status'),
+            d.get('kind'),
+            d.get('content_type'),
+            json.dumps(d.get('schema'), sort_keys=True, ensure_ascii=False),
+        )
         if key in seen:
             continue
         seen.add(key)
@@ -359,7 +395,7 @@ def analyze_returns(node, source_lines, helper_shapes=None, is_route=True):
         is_none = payload is None or (isinstance(payload, ast.Constant) and payload.value is None)
         if is_none:
             if not is_route:
-                continue        # helper returning None is not an HTTP response
+                continue  # helper returning None is not an HTTP response
             descs = [{'kind': 'empty'}]
         else:
             descs = _classify_response_expr(payload, var_schemas, helper_shapes, var_responses)
@@ -389,8 +425,16 @@ def _statuses_in(node):
 BUCKETS = ('json', 'query', 'files', 'form', 'headers')
 _MISSING = object()
 _BUILTIN_CONV = {'int': 'integer', 'float': 'number', 'bool': 'boolean', 'str': 'string'}
-_ANN_TYPES = {'dict': 'object', 'list': 'array', 'tuple': 'array', 'set': 'array',
-              'str': 'string', 'int': 'integer', 'float': 'number', 'bool': 'boolean'}
+_ANN_TYPES = {
+    'dict': 'object',
+    'list': 'array',
+    'tuple': 'array',
+    'set': 'array',
+    'str': 'string',
+    'int': 'integer',
+    'float': 'number',
+    'bool': 'boolean',
+}
 
 
 def _merge_input_type(a, b):
@@ -431,10 +475,13 @@ def _literal(node, depth=0):
         if v is None or isinstance(v, (bool, int, float, str)):
             return True, v
         return False, None
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) \
-            and isinstance(node.operand, ast.Constant) \
-            and isinstance(node.operand.value, (int, float)) \
-            and not isinstance(node.operand.value, bool):
+    if (
+        isinstance(node, ast.UnaryOp)
+        and isinstance(node.op, ast.USub)
+        and isinstance(node.operand, ast.Constant)
+        and isinstance(node.operand.value, (int, float))
+        and not isinstance(node.operand.value, bool)
+    ):
         return True, -node.operand.value
     if isinstance(node, (ast.List, ast.Tuple)):
         out = []
@@ -496,12 +543,10 @@ def _expr_origin(node, env):
             if o:
                 out |= o
         return out or None
-    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
-            and node.value.id == 'request':
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == 'request':
         if node.attr == 'json':
             return {'json'}
-        return {'args': {'query'}, 'files': {'files'}, 'form': {'form'},
-                'headers': {'headers'}}.get(node.attr)
+        return {'args': {'query'}, 'files': {'files'}, 'form': {'form'}, 'headers': {'headers'}}.get(node.attr)
     if isinstance(node, ast.Call):
         fn = _call_name(node)
         if fn in ('request.get_json', 'request.json'):
@@ -639,8 +684,7 @@ class InputCollector:
             par = self.parents.get(id(cur))
             if par is None:
                 break
-            if isinstance(par, ast.BoolOp) and isinstance(par.op, ast.Or) \
-                    and any(v is cur for v in par.values):
+            if isinstance(par, ast.BoolOp) and isinstance(par.op, ast.Or) and any(v is cur for v in par.values):
                 for v in par.values:
                     if v is cur:
                         continue
@@ -674,8 +718,9 @@ class InputCollector:
                         if ok and val is not None:
                             typ = _merge_input_type(typ, _type_from_value(val))
                 break
-            if isinstance(par, (ast.If, ast.While, ast.UnaryOp)) or \
-                    (isinstance(par, ast.BoolOp) and isinstance(par.op, ast.And)):
+            if isinstance(par, (ast.If, ast.While, ast.UnaryOp)) or (
+                isinstance(par, ast.BoolOp) and isinstance(par.op, ast.And)
+            ):
                 typ = _merge_input_type(typ, 'boolean')
                 break
             break
@@ -759,9 +804,12 @@ class InputCollector:
         """for k in CONST / for k, _ in CONST.items() -> bind the loop variable to string keys."""
         vals = None
         items = False
-        if isinstance(iter_node, ast.Call) and isinstance(iter_node.func, ast.Attribute) \
-                and iter_node.func.attr in ('items', 'keys') \
-                and isinstance(iter_node.func.value, ast.Name):
+        if (
+            isinstance(iter_node, ast.Call)
+            and isinstance(iter_node.func, ast.Attribute)
+            and iter_node.func.attr in ('items', 'keys')
+            and isinstance(iter_node.func.value, ast.Name)
+        ):
             vals = self.const_map.get(iter_node.func.value.id)
             items = iter_node.func.attr == 'items'
         elif isinstance(iter_node, ast.Name):
@@ -808,8 +856,7 @@ class InputCollector:
                         tenv[t.id] = tv
         return lits, tenv
 
-    def _bind_and_scan(self, func, call, caller_env, caller_lits, caller_tenv,
-                       closure=False):
+    def _bind_and_scan(self, func, call, caller_env, caller_lits, caller_tenv, closure=False):
         if id(func) in self.active:
             return
         start_env = {k: set(v) for k, v in caller_env.items()} if closure else {}
@@ -864,8 +911,7 @@ class InputCollector:
                     if cname in nested:
                         self._bind_and_scan(nested[cname], node, env, lits, tenv, closure=True)
                     elif cname in self.helpers:
-                        self._bind_and_scan(self.helpers[cname], node, env, lits, tenv,
-                                            closure=False)
+                        self._bind_and_scan(self.helpers[cname], node, env, lits, tenv, closure=False)
             elif isinstance(node, ast.Subscript):
                 self._record_subscript(node, env, lits)
             elif isinstance(node, ast.Compare):
@@ -894,9 +940,13 @@ class InputCollector:
         """before_request hooks that read request data for every API route."""
         if path.startswith('/api/') and '_collab_gate' in self.helpers:
             self._bind_and_scan(self.helpers['_collab_gate'], None, {}, {}, {}, closure=False)
-            self.record('headers', 'X-Collab-Token', 'string', required=False,
-                        note='collaboration room code; required for remote writes and '
-                             '/api/collab/* while a room is active')
+            self.record(
+                'headers',
+                'X-Collab-Token',
+                'string',
+                required=False,
+                note='collaboration room code; required for remote writes and /api/collab/* while a room is active',
+            )
 
     def result(self):
         return {b: dict(sorted(self.fields.get(b, {}).items())) for b in BUCKETS}
@@ -913,8 +963,7 @@ def _iter_scope_nodes(func):
         stack.extend(ast.iter_child_nodes(st))
 
 
-def analyze_function(node, source_lines, helper_shapes=None, helpers=None, parents=None,
-                     route=True, const_map=None):
+def analyze_function(node, source_lines, helper_shapes=None, helpers=None, parents=None, route=True, const_map=None):
     helpers = helpers or {}
     parents = parents or {}
     collector = InputCollector(helpers, parents, const_map)
@@ -979,8 +1028,9 @@ def collect_routes():
     funcs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     helpers = {}
     for n in funcs:
-        is_route = any(isinstance(d, ast.Call) and _call_name(d) in ('flask_app.route', 'app.route')
-                       for d in n.decorator_list)
+        is_route = any(
+            isinstance(d, ast.Call) and _call_name(d) in ('flask_app.route', 'app.route') for d in n.decorator_list
+        )
         if not is_route:
             helpers[n.name] = n
     parents = {}
@@ -992,8 +1042,9 @@ def collect_routes():
     # _assistant_guard) so routes returning them get the real JSON keys too.
     helper_shapes = {}
     for node in funcs:
-        is_route = any(isinstance(d, ast.Call) and _call_name(d) in ('flask_app.route', 'app.route')
-                       for d in node.decorator_list)
+        is_route = any(
+            isinstance(d, ast.Call) and _call_name(d) in ('flask_app.route', 'app.route') for d in node.decorator_list
+        )
         if not is_route:
             helper_shapes[node.name] = analyze_returns(node, source_lines, helper_shapes, is_route=False)
     # Routes are also callable helpers (api_collab_start returns api_collab_status()).
@@ -1013,35 +1064,37 @@ def collect_routes():
             methods = ['GET']
             for kw in dec.keywords:
                 if kw.arg == 'methods' and isinstance(kw.value, (ast.List, ast.Tuple)):
-                    methods = [x.value for x in kw.value.elts
-                               if isinstance(x, ast.Constant) and isinstance(x.value, str)]
+                    methods = [
+                        x.value for x in kw.value.elts if isinstance(x, ast.Constant) and isinstance(x.value, str)
+                    ]
             other_decs = [ast.unparse(d) for d in node.decorator_list if d is not dec]
             doc = ast.get_docstring(node) or ''
-            info = analyze_function(node, source_lines, helper_shapes, helpers, parents,
-                                    const_map=const_map)
+            info = analyze_function(node, source_lines, helper_shapes, helpers, parents, const_map=const_map)
             collector = info['collector']
             for d in node.decorator_list:
                 if d is not dec and isinstance(d, ast.Call):
                     collector.scan_decorator(d)
             collector.scan_globals(path)
-            routes.append({
-                'path': path,
-                'methods': methods,
-                'handler': node.name,
-                'group': classify(path),
-                'line': node.lineno,
-                'summary': (doc.strip().splitlines()[0] if doc.strip() else ''),
-                'doc': doc.strip(),
-                'decorators': other_decs,
-                'path_params': path_params(path),
-                'inputs': collector.result(),
-                'response_kinds': info['response_kinds'],
-                'responses': info['responses'],
-                'upstream_urls': info['upstream_urls'],
-                'response_keys': info['response_keys'],
-                'status_codes': info['status_codes'],
-                'client_callers': [],
-            })
+            routes.append(
+                {
+                    'path': path,
+                    'methods': methods,
+                    'handler': node.name,
+                    'group': classify(path),
+                    'line': node.lineno,
+                    'summary': (doc.strip().splitlines()[0] if doc.strip() else ''),
+                    'doc': doc.strip(),
+                    'decorators': other_decs,
+                    'path_params': path_params(path),
+                    'inputs': collector.result(),
+                    'response_kinds': info['response_kinds'],
+                    'responses': info['responses'],
+                    'upstream_urls': info['upstream_urls'],
+                    'response_keys': info['response_keys'],
+                    'status_codes': info['status_codes'],
+                    'client_callers': [],
+                }
+            )
     return routes
 
 
@@ -1053,7 +1106,7 @@ def route_regex(path):
             if j == -1:
                 out.append(re.escape(path[i:]))
                 break
-            spec = path[i + 1:j]
+            spec = path[i + 1 : j]
             if spec.startswith('path:'):
                 out.append('.*')
             elif spec.startswith('int:'):
@@ -1071,7 +1124,7 @@ def route_regex(path):
 
 
 def attach_callers(routes):
-    calls = {}   # raw endpoint text -> set(files)
+    calls = {}  # raw endpoint text -> set(files)
     for fname in JS_FILES:
         p = ROOT / fname
         if not p.exists():
@@ -1118,7 +1171,7 @@ def build_json(routes):
 def _md_cell(text, limit=None):
     s = str(text or '').replace('|', '\\|').replace('\n', ' ').strip()
     if limit and len(s) > limit:
-        s = s[:limit - 1].rstrip() + '…'
+        s = s[: limit - 1].rstrip() + '…'
     return s
 
 
@@ -1176,24 +1229,36 @@ def build_markdown(data):
     a = out.append
     a('# roblox-studio-web — HTTP API dump')
     a('')
-    a('> Auto-generated from `app.py` by `python3 tools/dump_api.py`. Do not edit by hand: '
-      'change `app.py` and re-run the tool. Machine-readable copy: `docs/api-dump.json`.')
+    a(
+        '> Auto-generated from `app.py` by `python3 tools/dump_api.py`. Do not edit by hand: '
+        'change `app.py` and re-run the tool. Machine-readable copy: `docs/api-dump.json`.'
+    )
     a('')
     a(f"- Base URL: `{data['base_url']}` (Flask server, `PORT` in `app.py`; `0.0.0.0`, `threaded=True`)")
-    a(f"- Route decorators: **{data['counts']['route_decorators']}**, unique paths: **{data['counts']['unique_paths']}**")
-    a('- Response envelope: JSON `{"ok": true/false, ...}`, errors use HTTP 4xx/5xx with `error`. '
-      'Exceptions are documented per endpoint below.')
-    a('- Request fields are extracted **statically** from `request.get_json()` / `request.args` / '
-      '`request.files` / `request.form` / `request.headers` usage, including fields read inside helper '
-      'functions (e.g. `_ai_prepare`, `_collab_touch`, `_alang`). `type`, `default` and `required` are '
-      'inferred from literals, defaults, conversions and checks; `required` is heuristic (direct indexing '
-      'with no guard), so always check the handler and docstring for exact semantics.')
-    a('- Headers: `X-Lang` (`ru`/`en`) selects the language of server messages where `_alang` is used; '
-      '`X-Collab-Id` / `X-Collab-Name` identify a collaboration peer; `X-Collab-Token` is the room code '
-      'required for remote (non-localhost) writes and `/api/collab/*` while a room is active.')
-    a('- Response shapes are static schemas of the handler returns (`status`, kind, top-level/nested fields); '
-      '`dynamic` means the status comes from a helper or a variable. External Roblox calls are catalogued in '
-      '[roblox-api.md](roblox-api.md).')
+    a(
+        f"- Route decorators: **{data['counts']['route_decorators']}**, unique paths: **{data['counts']['unique_paths']}**"
+    )
+    a(
+        '- Response envelope: JSON `{"ok": true/false, ...}`, errors use HTTP 4xx/5xx with `error`. '
+        'Exceptions are documented per endpoint below.'
+    )
+    a(
+        '- Request fields are extracted **statically** from `request.get_json()` / `request.args` / '
+        '`request.files` / `request.form` / `request.headers` usage, including fields read inside helper '
+        'functions (e.g. `_ai_prepare`, `_collab_touch`, `_alang`). `type`, `default` and `required` are '
+        'inferred from literals, defaults, conversions and checks; `required` is heuristic (direct indexing '
+        'with no guard), so always check the handler and docstring for exact semantics.'
+    )
+    a(
+        '- Headers: `X-Lang` (`ru`/`en`) selects the language of server messages where `_alang` is used; '
+        '`X-Collab-Id` / `X-Collab-Name` identify a collaboration peer; `X-Collab-Token` is the room code '
+        'required for remote (non-localhost) writes and `/api/collab/*` while a room is active.'
+    )
+    a(
+        '- Response shapes are static schemas of the handler returns (`status`, kind, top-level/nested fields); '
+        '`dynamic` means the status comes from a helper or a variable. External Roblox calls are catalogued in '
+        '[roblox-api.md](roblox-api.md).'
+    )
     a('')
     a('## Summary')
     a('')
@@ -1208,22 +1273,31 @@ def build_markdown(data):
         a('| Method | Path | Handler | Summary |')
         a('|---|---|---|---|')
         for r in g['routes']:
-            a('| {} | `{}` | `{}` | {} |'.format(
-                ', '.join(r['methods']), r['path'], r['handler'], _md_cell(r['summary'], 120)))
+            a(
+                '| {} | `{}` | `{}` | {} |'.format(
+                    ', '.join(r['methods']), r['path'], r['handler'], _md_cell(r['summary'], 120)
+                )
+            )
         a('')
         for r in g['routes']:
             a('### `{} {}`'.format(', '.join(r['methods']), r['path']))
             a('')
-            a(f"- Handler: `{r['handler']}` (`app.py:{r['line']}`)"
-              + (f"; decorators: {', '.join('`' + d + '`' for d in r['decorators'])}" if r['decorators'] else ''))
+            a(
+                f"- Handler: `{r['handler']}` (`app.py:{r['line']}`)"
+                + (f"; decorators: {', '.join('`' + d + '`' for d in r['decorators'])}" if r['decorators'] else '')
+            )
             if r['client_callers']:
                 a(f"- Frontend callers: {', '.join('`' + c + '`' for c in r['client_callers'])}")
             if r.get('path_params'):
-                a('- Path parameters: ' + ', '.join(
-                    f"`{p['name']}` ({p['converter']})" for p in r['path_params']))
+                a('- Path parameters: ' + ', '.join(f"`{p['name']}` ({p['converter']})" for p in r['path_params']))
             inp = r['inputs']
-            for kind, label in (('json', 'JSON body'), ('query', 'Query'), ('files', 'Multipart files'),
-                                ('form', 'Form'), ('headers', 'Headers')):
+            for kind, label in (
+                ('json', 'JSON body'),
+                ('query', 'Query'),
+                ('files', 'Multipart files'),
+                ('form', 'Form'),
+                ('headers', 'Headers'),
+            ):
                 if inp.get(kind):
                     a(f'- {label}:')
                     for name, meta in inp[kind].items():

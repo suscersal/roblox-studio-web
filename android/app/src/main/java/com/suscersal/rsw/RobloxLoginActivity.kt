@@ -28,6 +28,7 @@ class RobloxLoginActivity : AppCompatActivity() {
         const val EXTRA_COOKIE = "roblox_cookie"
         private const val LOGIN_URL = "https://www.roblox.com/login"
         private const val COOKIE_DOMAIN = "https://www.roblox.com"
+
         // We check cookies not after every single micro-navigation inside the
         // login SPA, but on a timer — this catches more reliably the moment when the
         // Roblox server really set .ROBLOSECURITY after login.
@@ -37,6 +38,7 @@ class RobloxLoginActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private val handler = Handler(Looper.getMainLooper())
     private var finished = false
+
     // true as soon as the WebView has shown /login at least once — needed
     // to tell "we haven't left the sign-in page yet" (the cookie may already
     // exist, but it's a guest/technical one) from "the user really logged in and

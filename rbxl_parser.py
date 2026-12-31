@@ -13,29 +13,33 @@ except Exception:
 
 # ====================== LZ4 ======================
 
+
 def lz4_decompress(data: bytes, uncompressed_size: int) -> bytes:
     out = bytearray()
     i = 0
     n = len(data)
     while i < n:
-        token = data[i]; i += 1
+        token = data[i]
+        i += 1
         lit_len = token >> 4
         if lit_len == 15:
             while True:
-                b = data[i]; i += 1
+                b = data[i]
+                i += 1
                 lit_len += b
                 if b != 255:
                     break
-        out += data[i:i+lit_len]
+        out += data[i : i + lit_len]
         i += lit_len
         if i >= n:
             break
-        offset = data[i] | (data[i+1] << 8)
+        offset = data[i] | (data[i + 1] << 8)
         i += 2
         match_len = token & 0x0F
         if match_len == 15:
             while True:
-                b = data[i]; i += 1
+                b = data[i]
+                i += 1
                 match_len += b
                 if b != 255:
                     break
@@ -48,19 +52,20 @@ def lz4_decompress(data: bytes, uncompressed_size: int) -> bytes:
 
 # ====================== Chunk reading / writing ======================
 
+
 def read_chunks(path):
     data = open(path, 'rb').read()
     pos = 32
     chunks = []
     while pos < len(data):
-        name = data[pos:pos+4]
-        compsize = int.from_bytes(data[pos+4:pos+8], 'little')
-        uncompsize = int.from_bytes(data[pos+8:pos+12], 'little')
+        name = data[pos : pos + 4]
+        compsize = int.from_bytes(data[pos + 4 : pos + 8], 'little')
+        uncompsize = int.from_bytes(data[pos + 8 : pos + 12], 'little')
         # compsize == 0 by the specification means «the chunk is not compressed»: the data itself
         # lies right after the header and takes uncompsize bytes (this is how the
         # END chunk is stored, and how some tools write files, for example Rojo without compression).
         stored_len = compsize if compsize else uncompsize
-        raw = data[pos+16:pos+16+stored_len]
+        raw = data[pos + 16 : pos + 16 + stored_len]
         payload = None
         if compsize == 0:
             payload = raw[:uncompsize]
@@ -91,13 +96,7 @@ def read_chunks(path):
                 payload = None
             if payload is None:
                 payload = raw
-        chunks.append({
-            'name': name,
-            'payload': payload,
-            'compsize': compsize,
-            'uncompsize': uncompsize,
-            'raw': raw
-        })
+        chunks.append({'name': name, 'payload': payload, 'compsize': compsize, 'uncompsize': uncompsize, 'raw': raw})
         if name == b'END\x00':
             break
         pos += 16 + stored_len
@@ -109,34 +108,27 @@ def write_chunk(name: bytes, payload: bytes) -> bytes:
     # (see the comment in read_chunks). Previously len(payload) was written into both
     # fields — formally that is a «compressed» chunk, which real readers try to
     # decompress as LZ4.
-    header = struct.pack('<4sIII',
-        name,
-        0,
-        len(payload),
-        0
-    )
+    header = struct.pack('<4sIII', name, 0, len(payload), 0)
     return header + payload
 
 
 def write_chunk_raw(chunk: dict) -> bytes:
-    header = struct.pack('<4sIII',
-        chunk['name'],
-        chunk['compsize'],
-        chunk['uncompsize'],
-        0
-    )
+    header = struct.pack('<4sIII', chunk['name'], chunk['compsize'], chunk['uncompsize'], 0)
     return header + chunk['raw']
 
 
 # ====================== Integer transform / interleaving ======================
 
+
 def untransform_i32(v):
     v &= 0xFFFFFFFF
     return (v >> 1) ^ -(v & 1)
 
+
 def untransform_i64(v):
     v &= 0xFFFFFFFFFFFFFFFF
     return (v >> 1) ^ -(v & 1)
+
 
 def transform_i32(v):
     # BUG FIX: previously the masking "v &= 0xFFFFFFFF" was performed BEFORE
@@ -155,6 +147,7 @@ def transform_i32(v):
     else:
         return ((-v << 1) - 1) & 0xFFFFFFFF
 
+
 def transform_i64(v):
     # The same fix as in transform_i32 — see the comment above.
     if v >= 0:
@@ -162,13 +155,15 @@ def transform_i64(v):
     else:
         return ((-v << 1) - 1) & 0xFFFFFFFFFFFFFFFF
 
+
 def read_interleaved_array(buf, count, width):
-    vals = [0]*count
+    vals = [0] * count
     for byte_i in range(width):
-        base = byte_i*count
+        base = byte_i * count
         for i in range(count):
-            vals[i] = (vals[i] << 8) | buf[base+i]
+            vals[i] = (vals[i] << 8) | buf[base + i]
     return vals
+
 
 def write_interleaved_array(vals, width):
     count = len(vals)
@@ -180,17 +175,22 @@ def write_interleaved_array(vals, width):
             buf[base + i] = (vals[i] >> shift) & 0xFF
     return bytes(buf)
 
+
 def read_interleaved_u32_array(buf, count):
     return read_interleaved_array(buf, count, 4)
+
 
 def write_interleaved_u32_array(vals):
     return write_interleaved_array(vals, 4)
 
+
 def read_interleaved_u64_array(buf, count):
     return read_interleaved_array(buf, count, 8)
 
+
 def write_interleaved_u64_array(vals):
     return write_interleaved_array(vals, 8)
+
 
 def untransform_referent_delta(v):
     # An ordinary zigzag decode (like untransform_i32), PLUS compensation for the old
@@ -212,9 +212,9 @@ def untransform_referent_delta(v):
     # big step.
     delta = (v >> 1) ^ -(v & 1)
     if delta > (1 << 30):
-        delta -= (1 << 31)
+        delta -= 1 << 31
     elif delta < -(1 << 30):
-        delta += (1 << 31)
+        delta += 1 << 31
     return delta
 
 
@@ -226,6 +226,7 @@ def read_referents(buf, count):
         acc += untransform_referent_delta(r)
         out.append(acc)
     return out
+
 
 def write_referents(refs):
     raw = []
@@ -239,11 +240,13 @@ def write_referents(refs):
 
 # ====================== Roblox float format ======================
 
+
 def roblox_u32_to_float(u):
     sign = u & 1
     rest = u >> 1
     ieee = (sign << 31) | rest
     return struct.unpack('>f', ieee.to_bytes(4, 'big'))[0]
+
 
 def float_to_roblox_u32(f):
     ieee = struct.unpack('>I', struct.pack('>f', f))[0]
@@ -251,9 +254,11 @@ def float_to_roblox_u32(f):
     rest = ieee & 0x7FFFFFFF
     return (rest << 1) | sign
 
+
 def read_interleaved_roblox_float_array(buf, count):
     raw = read_interleaved_u32_array(buf, count)
     return [roblox_u32_to_float(v) for v in raw]
+
 
 def write_interleaved_roblox_float_array(vals):
     raw = [float_to_roblox_u32(float(v)) for v in vals]
@@ -262,17 +267,21 @@ def write_interleaved_roblox_float_array(vals):
 
 # ====================== String ======================
 
+
 def parse_string_array(buf, count):
     pos = 0
     values = []
     for _ in range(count):
-        l = int.from_bytes(buf[pos:pos+4], 'little'); pos += 4
-        s = buf[pos:pos+l]; pos += l
+        l = int.from_bytes(buf[pos : pos + 4], 'little')
+        pos += 4
+        s = buf[pos : pos + l]
+        pos += l
         try:
             values.append(s.decode('utf-8'))
         except UnicodeDecodeError:
             values.append(s)
     return values, pos
+
 
 def write_string_array(strings):
     buf = bytearray()
@@ -288,16 +297,24 @@ def write_string_array(strings):
 
 # ====================== INST / PRNT / PROP framing ======================
 
+
 def parse_inst(payload):
     pos = 0
-    class_id = int.from_bytes(payload[pos:pos+4], 'little'); pos += 4
-    name_len = int.from_bytes(payload[pos:pos+4], 'little'); pos += 4
-    class_name = payload[pos:pos+name_len].decode('utf-8'); pos += name_len
-    object_format = payload[pos]; pos += 1
-    instance_count = int.from_bytes(payload[pos:pos+4], 'little'); pos += 4
-    ref_buf = payload[pos:pos+4*instance_count]; pos += 4*instance_count
+    class_id = int.from_bytes(payload[pos : pos + 4], 'little')
+    pos += 4
+    name_len = int.from_bytes(payload[pos : pos + 4], 'little')
+    pos += 4
+    class_name = payload[pos : pos + name_len].decode('utf-8')
+    pos += name_len
+    object_format = payload[pos]
+    pos += 1
+    instance_count = int.from_bytes(payload[pos : pos + 4], 'little')
+    pos += 4
+    ref_buf = payload[pos : pos + 4 * instance_count]
+    pos += 4 * instance_count
     referents = read_referents(ref_buf, instance_count)
     return class_id, class_name, object_format, referents
+
 
 def write_inst(class_id: int, class_name: str, referents: list, service_flags=None) -> bytes:
     buf = bytearray()
@@ -320,7 +337,7 @@ def parse_inst_service_flags(payload, count):
     """The «this instance is a service» flags from an INST chunk with object_format == 1."""
     name_len = int.from_bytes(payload[4:8], 'little')
     pos = 8 + name_len + 1 + 4 + 4 * count
-    return list(payload[pos:pos + count])
+    return list(payload[pos : pos + count])
 
 
 def parse_sstr(payload):
@@ -330,9 +347,12 @@ def parse_sstr(payload):
     pos = 8
     out = []
     for _ in range(count):
-        h = payload[pos:pos + 16]; pos += 16
-        ln = int.from_bytes(payload[pos:pos + 4], 'little'); pos += 4
-        out.append((h, payload[pos:pos + ln])); pos += ln
+        h = payload[pos : pos + 16]
+        pos += 16
+        ln = int.from_bytes(payload[pos : pos + 4], 'little')
+        pos += 4
+        out.append((h, payload[pos : pos + ln]))
+        pos += ln
     return out
 
 
@@ -344,15 +364,21 @@ def write_sstr(strings):
         buf.extend(data)
     return bytes(buf)
 
+
 def parse_prnt(payload):
     pos = 0
-    version = payload[pos]; pos += 1
-    count = int.from_bytes(payload[pos:pos+4], 'little'); pos += 4
-    child_buf = payload[pos:pos+4*count]; pos += 4*count
-    parent_buf = payload[pos:pos+4*count]; pos += 4*count
+    version = payload[pos]
+    pos += 1
+    count = int.from_bytes(payload[pos : pos + 4], 'little')
+    pos += 4
+    child_buf = payload[pos : pos + 4 * count]
+    pos += 4 * count
+    parent_buf = payload[pos : pos + 4 * count]
+    pos += 4 * count
     children = read_referents(child_buf, count)
     parents = read_referents(parent_buf, count)
     return list(zip(children, parents))
+
 
 def write_prnt(pairs: list) -> bytes:
     buf = bytearray()
@@ -364,14 +390,20 @@ def write_prnt(pairs: list) -> bytes:
     buf.extend(write_referents(parents))
     return bytes(buf)
 
+
 def parse_prop_header(payload):
     pos = 0
-    class_id = int.from_bytes(payload[pos:pos+4], 'little'); pos += 4
-    name_len = int.from_bytes(payload[pos:pos+4], 'little'); pos += 4
-    prop_name = payload[pos:pos+name_len].decode('utf-8'); pos += name_len
-    type_id = payload[pos]; pos += 1
+    class_id = int.from_bytes(payload[pos : pos + 4], 'little')
+    pos += 4
+    name_len = int.from_bytes(payload[pos : pos + 4], 'little')
+    pos += 4
+    prop_name = payload[pos : pos + name_len].decode('utf-8')
+    pos += name_len
+    type_id = payload[pos]
+    pos += 1
     rest = payload[pos:]
     return class_id, prop_name, type_id, rest
+
 
 def write_prop_header(class_id: int, prop_name: str, type_id: int) -> bytes:
     buf = bytearray()
@@ -385,77 +417,110 @@ def write_prop_header(class_id: int, prop_name: str, type_id: int) -> bytes:
 
 # ====================== TYPE DECODERS (read) ======================
 
+
 def t_string(buf, count):
     values, _ = parse_string_array(buf, count)
     return values
 
+
 def t_bool(buf, count):
     return [b == 1 for b in buf[:count]]
+
 
 def t_int32(buf, count):
     raw = read_interleaved_u32_array(buf, count)
     return [untransform_i32(v) for v in raw]
 
+
 def t_float32(buf, count):
     return read_interleaved_roblox_float_array(buf, count)
 
+
 def t_float64(buf, count):
-    return [struct.unpack_from('<d', buf, i*8)[0] for i in range(count)]
+    return [struct.unpack_from('<d', buf, i * 8)[0] for i in range(count)]
+
 
 def t_udim(buf, count):
-    scales = read_interleaved_roblox_float_array(buf[:4*count], count)
-    offsets = t_int32(buf[4*count:8*count], count)
+    scales = read_interleaved_roblox_float_array(buf[: 4 * count], count)
+    offsets = t_int32(buf[4 * count : 8 * count], count)
     return [{'scale': s, 'offset': o} for s, o in zip(scales, offsets)]
 
+
 def t_udim2(buf, count):
-    sx = read_interleaved_roblox_float_array(buf[0:4*count], count)
-    sy = read_interleaved_roblox_float_array(buf[4*count:8*count], count)
-    ox = t_int32(buf[8*count:12*count], count)
-    oy = t_int32(buf[12*count:16*count], count)
-    return [{'x': {'scale': sx[i], 'offset': ox[i]},
-             'y': {'scale': sy[i], 'offset': oy[i]}} for i in range(count)]
+    sx = read_interleaved_roblox_float_array(buf[0 : 4 * count], count)
+    sy = read_interleaved_roblox_float_array(buf[4 * count : 8 * count], count)
+    ox = t_int32(buf[8 * count : 12 * count], count)
+    oy = t_int32(buf[12 * count : 16 * count], count)
+    return [{'x': {'scale': sx[i], 'offset': ox[i]}, 'y': {'scale': sy[i], 'offset': oy[i]}} for i in range(count)]
+
 
 def t_ray(buf, count):
     out = []
     pos = 0
     for _ in range(count):
-        vals = struct.unpack_from('<6f', buf, pos); pos += 24
+        vals = struct.unpack_from('<6f', buf, pos)
+        pos += 24
         out.append({'origin': vals[0:3], 'direction': vals[3:6]})
     return out
+
 
 def t_faces(buf, count):
     return list(buf[:count])
 
+
 def t_axes(buf, count):
     return list(buf[:count])
+
 
 def t_brickcolor(buf, count):
     return read_interleaved_u32_array(buf, count)
 
+
 def t_color3(buf, count):
-    r = read_interleaved_roblox_float_array(buf[0:4*count], count)
-    g = read_interleaved_roblox_float_array(buf[4*count:8*count], count)
-    b = read_interleaved_roblox_float_array(buf[8*count:12*count], count)
+    r = read_interleaved_roblox_float_array(buf[0 : 4 * count], count)
+    g = read_interleaved_roblox_float_array(buf[4 * count : 8 * count], count)
+    b = read_interleaved_roblox_float_array(buf[8 * count : 12 * count], count)
     return [{'r': r[i], 'g': g[i], 'b': b[i]} for i in range(count)]
 
+
 def t_vector2(buf, count):
-    x = read_interleaved_roblox_float_array(buf[0:4*count], count)
-    y = read_interleaved_roblox_float_array(buf[4*count:8*count], count)
+    x = read_interleaved_roblox_float_array(buf[0 : 4 * count], count)
+    y = read_interleaved_roblox_float_array(buf[4 * count : 8 * count], count)
     return [{'x': x[i], 'y': y[i]} for i in range(count)]
 
+
 def t_vector3(buf, count):
-    x = read_interleaved_roblox_float_array(buf[0:4*count], count)
-    y = read_interleaved_roblox_float_array(buf[4*count:8*count], count)
-    z = read_interleaved_roblox_float_array(buf[8*count:12*count], count)
+    x = read_interleaved_roblox_float_array(buf[0 : 4 * count], count)
+    y = read_interleaved_roblox_float_array(buf[4 * count : 8 * count], count)
+    z = read_interleaved_roblox_float_array(buf[8 * count : 12 * count], count)
     return [{'x': x[i], 'y': y[i], 'z': z[i]} for i in range(count)]
 
+
 _CFRAME_ANGLE_IDS = {
-    0x02:(0,0,0), 0x03:(90,0,0), 0x05:(0,180,180), 0x06:(-90,0,0),
-    0x07:(0,180,90), 0x09:(0,90,90), 0x0a:(0,0,90), 0x0c:(0,-90,90),
-    0x0d:(-90,0,-90), 0x0e:(0,-90,0), 0x10:(90,0,90), 0x11:(0,90,180),
-    0x14:(0,180,0), 0x15:(90,180,0), 0x17:(0,0,180), 0x18:(90,0,180),
-    0x19:(0,0,-90), 0x1b:(0,-90,-90), 0x1c:(0,-180,-90), 0x1e:(0,90,-90),
-    0x1f:(90,0,-90), 0x20:(0,90,0), 0x22:(-90,0,90), 0x23:(0,-90,180),
+    0x02: (0, 0, 0),
+    0x03: (90, 0, 0),
+    0x05: (0, 180, 180),
+    0x06: (-90, 0, 0),
+    0x07: (0, 180, 90),
+    0x09: (0, 90, 90),
+    0x0A: (0, 0, 90),
+    0x0C: (0, -90, 90),
+    0x0D: (-90, 0, -90),
+    0x0E: (0, -90, 0),
+    0x10: (90, 0, 90),
+    0x11: (0, 90, 180),
+    0x14: (0, 180, 0),
+    0x15: (90, 180, 0),
+    0x17: (0, 0, 180),
+    0x18: (90, 0, 180),
+    0x19: (0, 0, -90),
+    0x1B: (0, -90, -90),
+    0x1C: (0, -180, -90),
+    0x1E: (0, 90, -90),
+    0x1F: (90, 0, -90),
+    0x20: (0, 90, 0),
+    0x22: (-90, 0, 90),
+    0x23: (0, -90, 180),
 }
 # The table was checked against the matrices from the rbx format (rbx-dom): 18 of 24 ids matched,
 # 6 (0x0d, 0x10, 0x15, 0x18, 0x1f, 0x22) had wrong angles — parts with
@@ -463,20 +528,24 @@ _CFRAME_ANGLE_IDS = {
 # faced away from the door: «no back wall»). Checked
 # on a model: a door has an explicit matrix (-1,0,0, 0,0,1, 0,1,0) == the matrix of id 0x15.
 
+
 def t_cframe(buf, count):
     pos = 0
     entries = []
     for _ in range(count):
-        cid = buf[pos]; pos += 1
+        cid = buf[pos]
+        pos += 1
         if cid == 0x00:
-            mat = struct.unpack_from('<9f', buf, pos); pos += 36
+            mat = struct.unpack_from('<9f', buf, pos)
+            pos += 36
             entries.append({'matrix': list(mat)})
         else:
             entries.append({'special_id': cid, 'angles_deg': _CFRAME_ANGLE_IDS.get(cid)})
-    positions = t_vector3(buf[pos:pos+12*count], count)
+    positions = t_vector3(buf[pos : pos + 12 * count], count)
     for e, p in zip(entries, positions):
         e['position'] = p
     return entries
+
 
 def t_optionalcframe(buf, count):
     """OptionalCFrame (0x1e, e.g. Model.WorldPivotData): inside lie, one after another,
@@ -486,78 +555,95 @@ def t_optionalcframe(buf, count):
         raise ValueError('OptionalCFrame: a nested type 0x10 was expected')
     pos = 1
     for _ in range(count):
-        cid = buf[pos]; pos += 1
+        cid = buf[pos]
+        pos += 1
         if cid == 0x00:
             pos += 36
     pos += 12 * count
     cfs = t_cframe(buf[1:pos], count)
     if pos >= len(buf) or buf[pos] != 0x02:
         raise ValueError('OptionalCFrame: a nested type 0x02 was expected')
-    flags = t_bool(buf[pos + 1:], count)
+    flags = t_bool(buf[pos + 1 :], count)
     return [cf if (i < len(flags) and flags[i]) else None for i, cf in enumerate(cfs)]
+
 
 def t_enum(buf, count):
     return read_interleaved_u32_array(buf, count)
 
+
 def t_referent(buf, count):
     return read_referents(buf, count)
+
 
 def t_vector3int16(buf, count):
     out = []
     pos = 0
     for _ in range(count):
-        x, y, z = struct.unpack_from('<3h', buf, pos); pos += 6
+        x, y, z = struct.unpack_from('<3h', buf, pos)
+        pos += 6
         out.append({'x': x, 'y': y, 'z': z})
     return out
+
 
 def t_numbersequence(buf, count):
     out = []
     pos = 0
     for _ in range(count):
-        n = int.from_bytes(buf[pos:pos+4], 'little'); pos += 4
+        n = int.from_bytes(buf[pos : pos + 4], 'little')
+        pos += 4
         keypoints = []
         for _ in range(n):
-            t, v, env = struct.unpack_from('<3f', buf, pos); pos += 12
+            t, v, env = struct.unpack_from('<3f', buf, pos)
+            pos += 12
             keypoints.append({'time': t, 'value': v, 'envelope': env})
         out.append(keypoints)
     return out
+
 
 def t_colorsequence(buf, count):
     out = []
     pos = 0
     for _ in range(count):
-        n = int.from_bytes(buf[pos:pos+4], 'little'); pos += 4
+        n = int.from_bytes(buf[pos : pos + 4], 'little')
+        pos += 4
         keypoints = []
         for _ in range(n):
-            t, r, g, b, env = struct.unpack_from('<5f', buf, pos); pos += 20
+            t, r, g, b, env = struct.unpack_from('<5f', buf, pos)
+            pos += 20
             keypoints.append({'time': t, 'r': r, 'g': g, 'b': b})
         out.append(keypoints)
     return out
+
 
 def t_numberrange(buf, count):
     out = []
     pos = 0
     for _ in range(count):
-        mn, mx = struct.unpack_from('<2f', buf, pos); pos += 8
+        mn, mx = struct.unpack_from('<2f', buf, pos)
+        pos += 8
         out.append({'min': mn, 'max': mx})
     return out
 
+
 def t_rect(buf, count):
-    minx = read_interleaved_roblox_float_array(buf[0:4*count], count)
-    miny = read_interleaved_roblox_float_array(buf[4*count:8*count], count)
-    maxx = read_interleaved_roblox_float_array(buf[8*count:12*count], count)
-    maxy = read_interleaved_roblox_float_array(buf[12*count:16*count], count)
+    minx = read_interleaved_roblox_float_array(buf[0 : 4 * count], count)
+    miny = read_interleaved_roblox_float_array(buf[4 * count : 8 * count], count)
+    maxx = read_interleaved_roblox_float_array(buf[8 * count : 12 * count], count)
+    maxy = read_interleaved_roblox_float_array(buf[12 * count : 16 * count], count)
     return [{'min': (minx[i], miny[i]), 'max': (maxx[i], maxy[i])} for i in range(count)]
+
 
 def t_physicalproperties(buf, count):
     out = []
     pos = 0
     for _ in range(count):
-        flag = buf[pos]; pos += 1
+        flag = buf[pos]
+        pos += 1
         if flag & 1:
             n = 6 if (flag & 2) else 5
-            vals = struct.unpack_from(f'<{n}f', buf, pos); pos += 4*n
-            keys = ['density','friction','elasticity','frictionWeight','elasticityWeight']
+            vals = struct.unpack_from(f'<{n}f', buf, pos)
+            pos += 4 * n
+            keys = ['density', 'friction', 'elasticity', 'frictionWeight', 'elasticityWeight']
             if n == 6:
                 keys.append('acousticAbsorption')
             out.append(dict(zip(keys, vals)))
@@ -565,16 +651,22 @@ def t_physicalproperties(buf, count):
             out.append(None)
     return out
 
+
 def t_color3uint8(buf, count):
-    r = buf[0:count]; g = buf[count:2*count]; b = buf[2*count:3*count]
+    r = buf[0:count]
+    g = buf[count : 2 * count]
+    b = buf[2 * count : 3 * count]
     return [{'r': r[i], 'g': g[i], 'b': b[i]} for i in range(count)]
+
 
 def t_int64(buf, count):
     raw = read_interleaved_u64_array(buf, count)
     return [untransform_i64(v) for v in raw]
 
+
 def t_sharedstring(buf, count):
     return read_interleaved_u32_array(buf, count)
+
 
 def t_uniqueid(buf, count):
     raw = read_interleaved_array(buf, count, 16)
@@ -585,6 +677,7 @@ def t_uniqueid(buf, count):
         random = v & 0xFFFFFFFFFFFFFFFF
         out.append({'index': index, 'time': time_, 'random': random})
     return out
+
 
 def t_capabilities(buf, count):
     # SecurityCapabilities (type 0x21, the "Capabilities" property of any
@@ -602,6 +695,7 @@ def t_capabilities(buf, count):
 class _ContentStr(str):
     """A Content string that remembers the source tag from the file (in new Studio versions Uri is marked 2, in old ones — 1):
     s_content writes the same tag back, so re-saving doesn't change the meaning of the value."""
+
     ctype = 1
 
 
@@ -612,11 +706,14 @@ def t_content(buf, count):
     (references to instances aren't supported — the value is '' for them)."""
     types = read_interleaved_u32_array(buf, count)
     pos = 4 * count
-    n_uri = int.from_bytes(buf[pos:pos + 4], 'little'); pos += 4
+    n_uri = int.from_bytes(buf[pos : pos + 4], 'little')
+    pos += 4
     uris = []
     for _ in range(n_uri):
-        l = int.from_bytes(buf[pos:pos + 4], 'little'); pos += 4
-        uris.append(buf[pos:pos + l].decode('utf-8', 'replace')); pos += l
+        l = int.from_bytes(buf[pos : pos + 4], 'little')
+        pos += 4
+        uris.append(buf[pos : pos + l].decode('utf-8', 'replace'))
+        pos += l
     # The strings belong to records with the Uri tag. In new Studio files (MeshContent/TextureContent/Sky*Content…) it is 2,
     # in old ones — 1: we take the tag whose count matches the number of strings (otherwise MeshParts were left without a mesh).
     uri_tag = 1
@@ -628,8 +725,10 @@ def t_content(buf, count):
     out, ui = [], 0
     for t in types:
         if t == uri_tag and ui < len(uris):
-            v = _ContentStr(uris[ui]); v.ctype = uri_tag
-            out.append(v); ui += 1
+            v = _ContentStr(uris[ui])
+            v.ctype = uri_tag
+            out.append(v)
+            ui += 1
         else:
             out.append('')
     return out
@@ -645,35 +744,42 @@ def t_font(buf, count):
     out = []
     pos = 0
     for _ in range(count):
-        l = int.from_bytes(buf[pos:pos+4], 'little'); pos += 4
-        family = buf[pos:pos+l].decode('utf-8', 'replace'); pos += l
-        weight = int.from_bytes(buf[pos:pos+2], 'little'); pos += 2
-        style = buf[pos]; pos += 1
-        l2 = int.from_bytes(buf[pos:pos+4], 'little'); pos += 4
-        cached = buf[pos:pos+l2].decode('utf-8', 'replace'); pos += l2
+        l = int.from_bytes(buf[pos : pos + 4], 'little')
+        pos += 4
+        family = buf[pos : pos + l].decode('utf-8', 'replace')
+        pos += l
+        weight = int.from_bytes(buf[pos : pos + 2], 'little')
+        pos += 2
+        style = buf[pos]
+        pos += 1
+        l2 = int.from_bytes(buf[pos : pos + 4], 'little')
+        pos += 4
+        cached = buf[pos : pos + l2].decode('utf-8', 'replace')
+        pos += l2
         out.append({'family': family, 'weight': weight, 'style': style, 'cachedFaceId': cached})
     return out
 
 
 # ====================== TYPE SERIALIZERS (write) ======================
 
+
 def s_string(vals):
     # bytes (non-UTF-8 strings, for example AttributesSerialize) are left as they are:
     # previously str(v) turned them into a "b'...'" literal and corrupted the data on write.
-    return write_string_array([
-        v if isinstance(v, (str, bytes)) else ('' if v is None else str(v))
-        for v in vals
-    ])
+    return write_string_array([v if isinstance(v, (str, bytes)) else ('' if v is None else str(v)) for v in vals])
+
 
 def s_content(vals):
     uris = [v for v in vals if isinstance(v, str) and v]
-    types = [(getattr(v, 'ctype', 1) if isinstance(v, str) and v else 0) for v in vals]   # we keep the source tag from the file
+    types = [
+        (getattr(v, 'ctype', 1) if isinstance(v, str) and v else 0) for v in vals
+    ]  # we keep the source tag from the file
     out = write_interleaved_u32_array(types)
     out += len(uris).to_bytes(4, 'little')
     for u in uris:
         b = u.encode('utf-8')
         out += len(b).to_bytes(4, 'little') + b
-    out += (0).to_bytes(4, 'little')   # the count of Object references
+    out += (0).to_bytes(4, 'little')  # the count of Object references
     # Studio writes one more zero u32 after them (in 2025+ files three counters
     # follow the types, not two) — without it the tail is shorter than in a real file.
     out += (0).to_bytes(4, 'little')
@@ -683,15 +789,19 @@ def s_content(vals):
 def s_bool(vals):
     return bytes([1 if v else 0 for v in vals])
 
+
 def s_int32(vals):
     raw = [transform_i32(int(v) if v is not None else 0) for v in vals]
     return write_interleaved_u32_array(raw)
 
+
 def s_float32(vals):
     return write_interleaved_roblox_float_array([float(v) if v is not None else 0.0 for v in vals])
 
+
 def s_float64(vals):
     return struct.pack(f'<{len(vals)}d', *[float(v) if v is not None else 0.0 for v in vals])
+
 
 def s_udim(vals):
     scales = []
@@ -705,6 +815,7 @@ def s_udim(vals):
             offsets.append(0)
     return write_interleaved_roblox_float_array(scales) + s_int32(offsets)
 
+
 def s_udim2(vals):
     sx, sy, ox, oy = [], [], [], []
     for v in vals:
@@ -715,45 +826,57 @@ def s_udim2(vals):
                 sx.append(float(x.get('scale', 0)))
                 ox.append(int(x.get('offset', 0)))
             else:
-                sx.append(0.0); ox.append(0)
+                sx.append(0.0)
+                ox.append(0)
             if isinstance(y, dict):
                 sy.append(float(y.get('scale', 0)))
                 oy.append(int(y.get('offset', 0)))
             else:
-                sy.append(0.0); oy.append(0)
+                sy.append(0.0)
+                oy.append(0)
         else:
-            sx.append(0.0); sy.append(0.0)
-            ox.append(0); oy.append(0)
-    return (write_interleaved_roblox_float_array(sx) +
-            write_interleaved_roblox_float_array(sy) +
-            s_int32(ox) + s_int32(oy))
+            sx.append(0.0)
+            sy.append(0.0)
+            ox.append(0)
+            oy.append(0)
+    return (
+        write_interleaved_roblox_float_array(sx) + write_interleaved_roblox_float_array(sy) + s_int32(ox) + s_int32(oy)
+    )
+
 
 def s_ray(vals):
     buf = bytearray()
     for v in vals:
         if isinstance(v, dict):
-            origin = v.get('origin', [0,0,0])
-            direction = v.get('direction', [0,0,0])
-            buf.extend(struct.pack('<6f', 
-                float(origin[0]) if len(origin) > 0 else 0.0,
-                float(origin[1]) if len(origin) > 1 else 0.0,
-                float(origin[2]) if len(origin) > 2 else 0.0,
-                float(direction[0]) if len(direction) > 0 else 0.0,
-                float(direction[1]) if len(direction) > 1 else 0.0,
-                float(direction[2]) if len(direction) > 2 else 0.0
-            ))
+            origin = v.get('origin', [0, 0, 0])
+            direction = v.get('direction', [0, 0, 0])
+            buf.extend(
+                struct.pack(
+                    '<6f',
+                    float(origin[0]) if len(origin) > 0 else 0.0,
+                    float(origin[1]) if len(origin) > 1 else 0.0,
+                    float(origin[2]) if len(origin) > 2 else 0.0,
+                    float(direction[0]) if len(direction) > 0 else 0.0,
+                    float(direction[1]) if len(direction) > 1 else 0.0,
+                    float(direction[2]) if len(direction) > 2 else 0.0,
+                )
+            )
         else:
-            buf.extend(struct.pack('<6f', 0,0,0,0,0,0))
+            buf.extend(struct.pack('<6f', 0, 0, 0, 0, 0, 0))
     return bytes(buf)
+
 
 def s_faces(vals):
     return bytes([int(v) if v is not None else 0 for v in vals])
 
+
 def s_axes(vals):
     return bytes([int(v) if v is not None else 0 for v in vals])
 
+
 def s_brickcolor(vals):
     return write_interleaved_u32_array([int(v) if v is not None else 0 for v in vals])
+
 
 def s_color3(vals):
     r, g, b = [], [], []
@@ -763,10 +886,15 @@ def s_color3(vals):
             g.append(float(v.get('g', 0)))
             b.append(float(v.get('b', 0)))
         else:
-            r.append(0.0); g.append(0.0); b.append(0.0)
-    return (write_interleaved_roblox_float_array(r) +
-            write_interleaved_roblox_float_array(g) +
-            write_interleaved_roblox_float_array(b))
+            r.append(0.0)
+            g.append(0.0)
+            b.append(0.0)
+    return (
+        write_interleaved_roblox_float_array(r)
+        + write_interleaved_roblox_float_array(g)
+        + write_interleaved_roblox_float_array(b)
+    )
+
 
 def s_vector2(vals):
     x, y = [], []
@@ -775,9 +903,10 @@ def s_vector2(vals):
             x.append(float(v.get('x', 0)))
             y.append(float(v.get('y', 0)))
         else:
-            x.append(0.0); y.append(0.0)
-    return (write_interleaved_roblox_float_array(x) +
-            write_interleaved_roblox_float_array(y))
+            x.append(0.0)
+            y.append(0.0)
+    return write_interleaved_roblox_float_array(x) + write_interleaved_roblox_float_array(y)
+
 
 def s_vector3(vals):
     x, y, z = [], [], []
@@ -787,12 +916,18 @@ def s_vector3(vals):
             y.append(float(v.get('y', 0)))
             z.append(float(v.get('z', 0)))
         else:
-            x.append(0.0); y.append(0.0); z.append(0.0)
-    return (write_interleaved_roblox_float_array(x) +
-            write_interleaved_roblox_float_array(y) +
-            write_interleaved_roblox_float_array(z))
+            x.append(0.0)
+            y.append(0.0)
+            z.append(0.0)
+    return (
+        write_interleaved_roblox_float_array(x)
+        + write_interleaved_roblox_float_array(y)
+        + write_interleaved_roblox_float_array(z)
+    )
+
 
 _ANGLE_IDS_TO_CFRAME = {v: k for k, v in _CFRAME_ANGLE_IDS.items()}
+
 
 def s_cframe(vals):
     buf = bytearray()
@@ -810,15 +945,16 @@ def s_cframe(vals):
                 if len(mat) >= 9:
                     buf.extend(struct.pack('<9f', *[float(x) for x in mat[:9]]))
                 else:
-                    buf.extend(struct.pack('<9f', 1,0,0,0,1,0,0,0,1))
+                    buf.extend(struct.pack('<9f', 1, 0, 0, 0, 1, 0, 0, 0, 1))
             else:
                 buf.append(0x02)
-            positions.append(v.get('position', {'x':0,'y':0,'z':0}))
+            positions.append(v.get('position', {'x': 0, 'y': 0, 'z': 0}))
         else:
             buf.append(0x02)
-            positions.append({'x':0,'y':0,'z':0})
+            positions.append({'x': 0, 'y': 0, 'z': 0})
     buf.extend(s_vector3(positions))
     return bytes(buf)
+
 
 def s_optionalcframe(vals):
     ident = {'special_id': 0x02, 'position': {'x': 0.0, 'y': 0.0, 'z': 0.0}}
@@ -826,21 +962,24 @@ def s_optionalcframe(vals):
     flags = [isinstance(v, dict) for v in vals]
     return bytes([0x10]) + s_cframe(cfs) + bytes([0x02]) + s_bool(flags)
 
+
 def s_enum(vals):
     return write_interleaved_u32_array([int(v) if v is not None else 0 for v in vals])
 
+
 def s_referent(vals):
     return write_referents([int(v) if v is not None else 0 for v in vals])
+
 
 def s_vector3int16(vals):
     buf = bytearray()
     for v in vals:
         if isinstance(v, dict):
-            buf.extend(struct.pack('<3h', 
-                int(v.get('x', 0)), int(v.get('y', 0)), int(v.get('z', 0))))
+            buf.extend(struct.pack('<3h', int(v.get('x', 0)), int(v.get('y', 0)), int(v.get('z', 0))))
         else:
             buf.extend(struct.pack('<3h', 0, 0, 0))
     return bytes(buf)
+
 
 def _valid_numseq(v):
     """A NumberSequence in Roblox must have >= 2 keypoints (times 0 and 1).
@@ -852,11 +991,11 @@ def _valid_numseq(v):
     if kps:
         val = float(kps[0].get('value', 0))
     elif isinstance(v, (int, float)) and not isinstance(v, bool):
-        val = float(v)     # a number (for example from a properties field) = a constant sequence
+        val = float(v)  # a number (for example from a properties field) = a constant sequence
     else:
         val = 0.0
-    return [{'time': 0.0, 'value': val, 'envelope': 0.0},
-            {'time': 1.0, 'value': val, 'envelope': 0.0}]
+    return [{'time': 0.0, 'value': val, 'envelope': 0.0}, {'time': 1.0, 'value': val, 'envelope': 0.0}]
+
 
 def _valid_colorseq(v):
     """The same for ColorSequence (empty -> white)."""
@@ -866,6 +1005,7 @@ def _valid_colorseq(v):
     c = kps[0] if kps else {'r': 1.0, 'g': 1.0, 'b': 1.0}
     return [dict(c, time=0.0), dict(c, time=1.0)]
 
+
 def s_numbersequence(vals):
     buf = bytearray()
     for v in vals:
@@ -873,13 +1013,15 @@ def s_numbersequence(vals):
         buf.extend(struct.pack('<I', len(keypoints)))
         for kp in keypoints:
             if isinstance(kp, dict):
-                buf.extend(struct.pack('<3f', 
-                    float(kp.get('time', 0)),
-                    float(kp.get('value', 0)),
-                    float(kp.get('envelope', 0))))
+                buf.extend(
+                    struct.pack(
+                        '<3f', float(kp.get('time', 0)), float(kp.get('value', 0)), float(kp.get('envelope', 0))
+                    )
+                )
             else:
                 buf.extend(struct.pack('<3f', 0.0, 0.0, 0.0))
     return bytes(buf)
+
 
 def s_colorsequence(vals):
     buf = bytearray()
@@ -888,43 +1030,53 @@ def s_colorsequence(vals):
         buf.extend(struct.pack('<I', len(keypoints)))
         for kp in keypoints:
             if isinstance(kp, dict):
-                buf.extend(struct.pack('<5f',
-                    float(kp.get('time', 0)),
-                    float(kp.get('r', 0)),
-                    float(kp.get('g', 0)),
-                    float(kp.get('b', 0)),
-                    0.0))
+                buf.extend(
+                    struct.pack(
+                        '<5f',
+                        float(kp.get('time', 0)),
+                        float(kp.get('r', 0)),
+                        float(kp.get('g', 0)),
+                        float(kp.get('b', 0)),
+                        0.0,
+                    )
+                )
             else:
                 buf.extend(struct.pack('<5f', 0.0, 0.0, 0.0, 0.0, 0.0))
     return bytes(buf)
+
 
 def s_numberrange(vals):
     buf = bytearray()
     for v in vals:
         if isinstance(v, dict):
-            buf.extend(struct.pack('<2f', 
-                float(v.get('min', 0)), float(v.get('max', 0))))
+            buf.extend(struct.pack('<2f', float(v.get('min', 0)), float(v.get('max', 0))))
         else:
             buf.extend(struct.pack('<2f', 0.0, 0.0))
     return bytes(buf)
+
 
 def s_rect(vals):
     minx, miny, maxx, maxy = [], [], [], []
     for v in vals:
         if isinstance(v, dict):
-            mn = v.get('min', (0,0))
-            mx = v.get('max', (0,0))
+            mn = v.get('min', (0, 0))
+            mx = v.get('max', (0, 0))
             minx.append(float(mn[0]) if len(mn) > 0 else 0.0)
             miny.append(float(mn[1]) if len(mn) > 1 else 0.0)
             maxx.append(float(mx[0]) if len(mx) > 0 else 0.0)
             maxy.append(float(mx[1]) if len(mx) > 1 else 0.0)
         else:
-            minx.append(0.0); miny.append(0.0)
-            maxx.append(0.0); maxy.append(0.0)
-    return (write_interleaved_roblox_float_array(minx) +
-            write_interleaved_roblox_float_array(miny) +
-            write_interleaved_roblox_float_array(maxx) +
-            write_interleaved_roblox_float_array(maxy))
+            minx.append(0.0)
+            miny.append(0.0)
+            maxx.append(0.0)
+            maxy.append(0.0)
+    return (
+        write_interleaved_roblox_float_array(minx)
+        + write_interleaved_roblox_float_array(miny)
+        + write_interleaved_roblox_float_array(maxx)
+        + write_interleaved_roblox_float_array(maxy)
+    )
+
 
 def s_physicalproperties(vals):
     buf = bytearray()
@@ -942,6 +1094,7 @@ def s_physicalproperties(vals):
                 buf.extend(struct.pack('<f', float(v.get(k, 0)) if isinstance(v, dict) else 0.0))
     return bytes(buf)
 
+
 def s_color3uint8(vals):
     r, g, b = [], [], []
     for v in vals:
@@ -950,15 +1103,20 @@ def s_color3uint8(vals):
             g.append(int(v.get('g', 0)))
             b.append(int(v.get('b', 0)))
         else:
-            r.append(0); g.append(0); b.append(0)
+            r.append(0)
+            g.append(0)
+            b.append(0)
     return bytes(r + g + b)
+
 
 def s_int64(vals):
     raw = [transform_i64(int(v) if v is not None else 0) for v in vals]
     return write_interleaved_u64_array(raw)
 
+
 def s_sharedstring(vals):
     return write_interleaved_u32_array([int(v) if v is not None else 0 for v in vals])
+
 
 def s_uniqueid(vals):
     # The exact inverse of t_uniqueid: 16 bytes per value, interleaved.
@@ -972,6 +1130,7 @@ def s_uniqueid(vals):
             index = time_ = random = 0
         raw.append((index << 96) | (time_ << 64) | random)
     return write_interleaved_array(raw, 16)
+
 
 def s_capabilities(vals):
     raw = [transform_i64(int(v) if v is not None else 0) for v in vals]
@@ -1003,27 +1162,74 @@ def s_font(vals):
 # ====================== TYPE MAPS ======================
 
 TYPE_DECODERS = {
-    0x01: t_string, 0x02: t_bool, 0x03: t_int32, 0x04: t_float32,
-    0x05: t_float64, 0x06: t_udim, 0x07: t_udim2, 0x08: t_ray,
-    0x09: t_faces, 0x0a: t_axes, 0x0b: t_brickcolor, 0x0c: t_color3,
-    0x0d: t_vector2, 0x0e: t_vector3, 0x10: t_cframe, 0x12: t_enum,
-    0x13: t_referent, 0x14: t_vector3int16, 0x15: t_numbersequence,
-    0x16: t_colorsequence, 0x17: t_numberrange, 0x18: t_rect,
-    0x19: t_physicalproperties, 0x1a: t_color3uint8, 0x1b: t_int64,
-    0x1c: t_sharedstring, 0x1d: t_string, 0x1f: t_uniqueid, 0x20: t_font,
-    0x1e: t_optionalcframe, 0x21: t_capabilities, 0x22: t_content, 0x23: t_ignored,
+    0x01: t_string,
+    0x02: t_bool,
+    0x03: t_int32,
+    0x04: t_float32,
+    0x05: t_float64,
+    0x06: t_udim,
+    0x07: t_udim2,
+    0x08: t_ray,
+    0x09: t_faces,
+    0x0A: t_axes,
+    0x0B: t_brickcolor,
+    0x0C: t_color3,
+    0x0D: t_vector2,
+    0x0E: t_vector3,
+    0x10: t_cframe,
+    0x12: t_enum,
+    0x13: t_referent,
+    0x14: t_vector3int16,
+    0x15: t_numbersequence,
+    0x16: t_colorsequence,
+    0x17: t_numberrange,
+    0x18: t_rect,
+    0x19: t_physicalproperties,
+    0x1A: t_color3uint8,
+    0x1B: t_int64,
+    0x1C: t_sharedstring,
+    0x1D: t_string,
+    0x1F: t_uniqueid,
+    0x20: t_font,
+    0x1E: t_optionalcframe,
+    0x21: t_capabilities,
+    0x22: t_content,
+    0x23: t_ignored,
 }
 
 TYPE_SERIALIZERS = {
-    0x01: s_string, 0x02: s_bool, 0x03: s_int32, 0x04: s_float32,
-    0x05: s_float64, 0x06: s_udim, 0x07: s_udim2, 0x08: s_ray,
-    0x09: s_faces, 0x0a: s_axes, 0x0b: s_brickcolor, 0x0c: s_color3,
-    0x0d: s_vector2, 0x0e: s_vector3, 0x10: s_cframe, 0x12: s_enum,
-    0x13: s_referent, 0x14: s_vector3int16, 0x15: s_numbersequence,
-    0x16: s_colorsequence, 0x17: s_numberrange, 0x18: s_rect,
-    0x19: s_physicalproperties, 0x1a: s_color3uint8, 0x1b: s_int64,
-    0x1c: s_sharedstring, 0x1d: s_string, 0x1f: s_uniqueid, 0x20: s_font,
-    0x1e: s_optionalcframe, 0x21: s_capabilities, 0x22: s_content,
+    0x01: s_string,
+    0x02: s_bool,
+    0x03: s_int32,
+    0x04: s_float32,
+    0x05: s_float64,
+    0x06: s_udim,
+    0x07: s_udim2,
+    0x08: s_ray,
+    0x09: s_faces,
+    0x0A: s_axes,
+    0x0B: s_brickcolor,
+    0x0C: s_color3,
+    0x0D: s_vector2,
+    0x0E: s_vector3,
+    0x10: s_cframe,
+    0x12: s_enum,
+    0x13: s_referent,
+    0x14: s_vector3int16,
+    0x15: s_numbersequence,
+    0x16: s_colorsequence,
+    0x17: s_numberrange,
+    0x18: s_rect,
+    0x19: s_physicalproperties,
+    0x1A: s_color3uint8,
+    0x1B: s_int64,
+    0x1C: s_sharedstring,
+    0x1D: s_string,
+    0x1F: s_uniqueid,
+    0x20: s_font,
+    0x1E: s_optionalcframe,
+    0x21: s_capabilities,
+    0x22: s_content,
 }
 
 
@@ -1044,13 +1250,13 @@ def _infer_type_id(sample_value):
             if 'r' in sample_value and 'g' in sample_value and 'b' in sample_value:
                 r = sample_value.get('r', 0)
                 if isinstance(r, float) and r <= 1.0:
-                    type_id = 0x0c
+                    type_id = 0x0C
                 else:
-                    type_id = 0x1a
+                    type_id = 0x1A
             elif 'matrix' in sample_value or 'position' in sample_value:
                 type_id = 0x10
             elif 'x' in sample_value and 'y' in sample_value and 'z' in sample_value:
-                type_id = 0x0e
+                type_id = 0x0E
             elif 'x' in sample_value and 'y' in sample_value:
                 # We tell UDim2 (x/y — nested {scale, offset}) apart from
                 # Vector2 (x/y — bare numbers, for example GuiObject.
@@ -1065,11 +1271,11 @@ def _infer_type_id(sample_value):
                 if isinstance(xval, dict) and 'scale' in xval:
                     type_id = 0x07
                 else:
-                    type_id = 0x0d
+                    type_id = 0x0D
             elif 'scale' in sample_value and 'offset' in sample_value:
                 type_id = 0x06
             elif 'index' in sample_value and 'time' in sample_value:
-                type_id = 0x1f
+                type_id = 0x1F
             elif 'family' in sample_value:
                 type_id = 0x20
             elif 'min' in sample_value and 'max' in sample_value:
@@ -1081,7 +1287,7 @@ def _infer_type_id(sample_value):
 
 # ====================== Writing the binary format (rbxl / rbxm) ======================
 
-RBX_MAGIC = b'<roblox!\x89\xff\r\n\x1a\n\x00\x00'   # signature + format version (u16 = 0)
+RBX_MAGIC = b'<roblox!\x89\xff\r\n\x1a\n\x00\x00'  # signature + format version (u16 = 0)
 
 # Service keys that parse_rbxl adds for the editor's convenience — a
 # real file has no such properties, they must not be written.
@@ -1249,6 +1455,8 @@ _BINARY_TO_REFLECTION_NAME = {'Color3uint8': 'Color', 'size': 'Size', 'shape': '
 # ParticleEmitter defaults in Studio: size 1, transparency 0, squash 0, color white.
 def _ns_const(v):
     return [{'time': 0.0, 'value': float(v), 'envelope': 0.0}, {'time': 1.0, 'value': float(v), 'envelope': 0.0}]
+
+
 _WHITE_CS = [{'time': 0.0, 'r': 1.0, 'g': 1.0, 'b': 1.0}, {'time': 1.0, 'r': 1.0, 'g': 1.0, 'b': 1.0}]
 _SEQUENCE_DEFAULTS = {
     ('ParticleEmitter', 'Size'): _ns_const(1),
@@ -1262,10 +1470,9 @@ def _class_defaults(cls):
     global _defaults_cache
     if _defaults_cache is None:
         import zlib, base64, json
+
         _defaults_cache = json.loads(zlib.decompress(base64.b64decode(_DEFAULTS_B64)))
     return _defaults_cache.get(cls, {})
-
-
 
 
 def _norm_cframe(cf):
@@ -1301,8 +1508,7 @@ def _writable_props(cls, p, known):
     # Copies of *Content properties under old names (MeshId/TextureID/SkyboxBk…, see _alias_content_props) aren't
     # written to the file while the value equals the source Content property: otherwise extra PROPs would be added to the file.
     for new_name, old_name in _CONTENT_ALIASES.get(cls, {}).items():
-        if (old_name in out and old_name not in known and new_name in p
-                and str(p.get(old_name)) == str(p.get(new_name))):
+        if old_name in out and old_name not in known and new_name in p and str(p.get(old_name)) == str(p.get(new_name)):
             out.pop(old_name, None)
     # A part created in the editor: it has a CFrame and Size, but no real
     # size/Color3uint8. (Without a CFrame we don't touch it: the parser itself substitutes
@@ -1311,8 +1517,7 @@ def _writable_props(cls, p, known):
     if has_cframe and 'size' not in p and 'Size' not in known and isinstance(sz, dict) and 'z' in sz:
         out['size'] = sz
         col = p.get('Color')
-        if ('Color3uint8' not in p and 'Color' not in known
-                and isinstance(col, dict) and all(k in col for k in 'rgb')):
+        if 'Color3uint8' not in p and 'Color' not in known and isinstance(col, dict) and all(k in col for k in 'rgb'):
             out.pop('Color', None)
             scale = 255 if all(float(col[k]) <= 1.0 for k in 'rgb') else 1
             out['Color3uint8'] = {k: max(0, min(255, int(round(float(col[k]) * scale)))) for k in 'rgb'}
@@ -1328,10 +1533,19 @@ def _meta_payload(parsed):
     return None
 
 
-def build_rbx_binary(referent_to_class, parent_map, props, refs=None, prop_types=None,
-                     shared_strings=None, service_refs=None, renumber=True, meta=None):
+def build_rbx_binary(
+    referent_to_class,
+    parent_map,
+    props,
+    refs=None,
+    prop_types=None,
+    shared_strings=None,
+    service_refs=None,
+    renumber=True,
+    meta=None,
+):
     """Builds a binary .rbxl/.rbxm. Returns (bytes, warnings).
-    
+
     refs — which instances to write and in what order (all by default, in
     ascending referent order); a parent that isn't in refs becomes
     «no parent» (-1) — this is how rbxm gets roots. Referents in the file are
@@ -1346,7 +1560,7 @@ def build_rbx_binary(referent_to_class, parent_map, props, refs=None, prop_types
     shared_strings = shared_strings or []
     service_refs = service_refs or ()
     known = {}
-    for (c, n) in prop_types:
+    for c, n in prop_types:
         known.setdefault(c, set()).add(n)
 
     class_order, by_class = [], {}
@@ -1359,9 +1573,9 @@ def build_rbx_binary(referent_to_class, parent_map, props, refs=None, prop_types
     class_id = {c: i for i, c in enumerate(class_order)}
     if not renumber:
         for c in class_order:
-            by_class[c].sort()   # as in the source files: a class's referents in ascending order
+            by_class[c].sort()  # as in the source files: a class's referents in ascending order
 
-    sstr_new, sstr_map = [], {}   # the old SSTR index -> the new one
+    sstr_new, sstr_map = [], {}  # the old SSTR index -> the new one
 
     inst_chunks, prop_chunks = [], []
     for c in class_order:
@@ -1381,8 +1595,8 @@ def build_rbx_binary(referent_to_class, parent_map, props, refs=None, prop_types
             if None in vals:
                 cd = _class_defaults(c)
                 dv = cd.get(_BINARY_TO_REFLECTION_NAME.get(name, name))
-                if dv is None and type_id == 0x0b:
-                    dv = 194   # BrickColor 0 is invalid; 194 = Medium stone grey (the default gray)
+                if dv is None and type_id == 0x0B:
+                    dv = 194  # BrickColor 0 is invalid; 194 = Medium stone grey (the default gray)
                 if dv is None:
                     dv = _SEQUENCE_DEFAULTS.get((c, name))
                 if dv is not None:
@@ -1392,7 +1606,7 @@ def build_rbx_binary(referent_to_class, parent_map, props, refs=None, prop_types
                     vals = [_norm_cframe(v) for v in vals]
                 elif type_id == 0x13:
                     vals = [idx.get(v, -1) if v is not None else -1 for v in vals]
-                elif type_id == 0x1c:
+                elif type_id == 0x1C:
                     remapped = []
                     for v in vals:
                         if v is None or not (0 <= int(v) < len(shared_strings)):
@@ -1447,10 +1661,25 @@ def build_rbx_binary(referent_to_class, parent_map, props, refs=None, prop_types
 # indicator is the object_format flags from the file (parsed['service_refs']), this is a fallback
 # list for files that have no flags.
 _CORE_SERVICES = {
-    'DataModel', 'Workspace', 'Lighting', 'ReplicatedStorage', 'ReplicatedFirst',
-    'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack',
-    'StarterPlayer', 'SoundService', 'Players', 'Teams', 'Chat', 'TextChatService',
-    'MaterialService', 'TweenService', 'RunService', 'HttpService',
+    'DataModel',
+    'Workspace',
+    'Lighting',
+    'ReplicatedStorage',
+    'ReplicatedFirst',
+    'ServerScriptService',
+    'ServerStorage',
+    'StarterGui',
+    'StarterPack',
+    'StarterPlayer',
+    'SoundService',
+    'Players',
+    'Teams',
+    'Chat',
+    'TextChatService',
+    'MaterialService',
+    'TweenService',
+    'RunService',
+    'HttpService',
 }
 
 
@@ -1469,8 +1698,10 @@ def collect_subtree(parsed, root_refs):
         if r not in r2c:
             raise ValueError('Object %d not found' % r)
         if r in services or r2c[r] in _CORE_SERVICES:
-            raise ValueError('«%s» is a service, it cannot be exported as a model. '
-                             'Select objects inside it.' % parsed['props'].get(r, {}).get('Name', r2c[r]))
+            raise ValueError(
+                '«%s» is a service, it cannot be exported as a model. '
+                'Select objects inside it.' % parsed['props'].get(r, {}).get('Name', r2c[r])
+            )
         if r not in wanted:
             wanted.append(r)
     if not wanted:
@@ -1489,7 +1720,7 @@ def collect_subtree(parsed, root_refs):
             roots.append(r)
 
     children_of = {}
-    for child, parent in pmap.items():          # dict order = children's order (PRNT)
+    for child, parent in pmap.items():  # dict order = children's order (PRNT)
         if child in r2c:
             children_of.setdefault(parent, []).append(child)
 
@@ -1510,25 +1741,41 @@ def export_rbxm(parsed, root_refs):
     Returns (bytes, count, warnings)."""
     roots, refs = collect_subtree(parsed, root_refs)
     data, warnings = build_rbx_binary(
-        parsed['referent_to_class'], parsed['parent_map'], parsed['props'], refs=refs,
-        prop_types=parsed.get('prop_types'), shared_strings=parsed.get('shared_strings'),
-        renumber=True, meta=_meta_payload(parsed),
+        parsed['referent_to_class'],
+        parsed['parent_map'],
+        parsed['props'],
+        refs=refs,
+        prop_types=parsed.get('prop_types'),
+        shared_strings=parsed.get('shared_strings'),
+        renumber=True,
+        meta=_meta_payload(parsed),
     )
     # Properties the parser can't read were
     # lost when the file was opened — we honestly say so rather than stay silent.
     classes = {parsed['referent_to_class'][r] for r in refs}
     lost = sorted({'%s.%s' % (c, n) for (c, n, _t) in parsed.get('skipped_props', []) if c in classes})
     if lost:
-        warnings.append('could not be read when the file was opened and therefore didn\'t make it into the rbxm: ' + ', '.join(lost[:8])
-                        + (' …' if len(lost) > 8 else ''))
+        warnings.append(
+            'could not be read when the file was opened and therefore didn\'t make it into the rbxm: '
+            + ', '.join(lost[:8])
+            + (' …' if len(lost) > 8 else '')
+        )
     return data, len(refs), warnings
 
 
 # --- Import safety: what scripts lie in the model --------------------------------------------------------------
 _SCRIPT_CLASSES = ('Script', 'LocalScript', 'ModuleScript')
 # Sky/lighting objects: in a scene one Sky/Atmosphere/Clouds and one effect of each class make sense.
-LIGHTING_CLASSES = ('Sky', 'Atmosphere', 'Clouds', 'BloomEffect', 'BlurEffect', 'ColorCorrectionEffect',
-                    'DepthOfFieldEffect', 'SunRaysEffect')
+LIGHTING_CLASSES = (
+    'Sky',
+    'Atmosphere',
+    'Clouds',
+    'BloomEffect',
+    'BlurEffect',
+    'ColorCorrectionEffect',
+    'DepthOfFieldEffect',
+    'SunRaysEffect',
+)
 # (rule id, a regexp over code without comments). Any match makes the client show a confirmation window,
 # even if the user ticked «don't show again».
 _DANGER_RULES = [
@@ -1575,8 +1822,12 @@ def scan_lua_source(src):
         add(rid, code.count('\n', 0, m.start()) + 1)
     # obfuscation: a string with lots of \ddd / \xHH, a long base64-like literal, many string.char
     for i, ln in enumerate(code.split('\n'), 1):
-        if (len(re.findall(r'\\\d{1,3}', ln)) >= 25 or len(re.findall(r'\\x[0-9a-fA-F]{2}', ln)) >= 25
-                or re.search(r'["\'][A-Za-z0-9+/=]{300,}["\']', ln) or ln.count('string.char') >= 5):
+        if (
+            len(re.findall(r'\\\d{1,3}', ln)) >= 25
+            or len(re.findall(r'\\x[0-9a-fA-F]{2}', ln)) >= 25
+            or re.search(r'["\'][A-Za-z0-9+/=]{300,}["\']', ln)
+            or ln.count('string.char') >= 5
+        ):
             add('obf', i)
             break
     return found
@@ -1609,8 +1860,16 @@ def scan_rbxm(path):
         out['scripts'][cls] += 1
         for rid, line, snippet in scan_lua_source(props.get(r, {}).get('Source')):
             if len(out['findings']) < 24:
-                out['findings'].append({'script': str(props.get(r, {}).get('Name', cls)), 'path': full_path(r), 'cls': cls,
-                                        'rule': rid, 'line': line, 'snippet': snippet})
+                out['findings'].append(
+                    {
+                        'script': str(props.get(r, {}).get('Name', cls)),
+                        'path': full_path(r),
+                        'cls': cls,
+                        'rule': rid,
+                        'line': line,
+                        'snippet': snippet,
+                    }
+                )
     out['danger'] = bool(out['findings'])
     return out
 
@@ -1670,6 +1929,7 @@ def import_rbxm(parsed, path, parent=None, info=None):
     sstr.extend(other.get('shared_strings', []))
 
     import copy
+
     for old in old_refs:
         new = mapping[old]
         cls = other['referent_to_class'][old]
@@ -1677,16 +1937,15 @@ def import_rbxm(parsed, path, parent=None, info=None):
         pr = copy.deepcopy(other['props'].get(old, {}))
         for name in list(pr):
             tid = other['prop_types'].get((cls, name))
-            if tid == 0x13:            # a reference to another instance of the model
+            if tid == 0x13:  # a reference to another instance of the model
                 pr[name] = mapping.get(pr[name], -1)
-            elif tid == 0x1c and pr[name] is not None:   # an index into SSTR
+            elif tid == 0x1C and pr[name] is not None:  # an index into SSTR
                 pr[name] = pr[name] + sstr_offset
         props[new] = pr
 
     roots = []
     # children's order = the order of the PRNT records of the source file
-    for old in [r for r in other['parent_map'] if r in mapping] + \
-               [r for r in old_refs if r not in other['parent_map']]:
+    for old in [r for r in other['parent_map'] if r in mapping] + [r for r in old_refs if r not in other['parent_map']]:
         par = other['parent_map'].get(old, -1)
         if par in mapping:
             pmap[mapping[old]] = mapping[par]
@@ -1720,8 +1979,9 @@ def import_rbxm(parsed, path, parent=None, info=None):
                 roots.remove(n)
             if old_par in new_refs:
                 wrappers.add(old_par)
-            lighting_info.append({'cls': r2c[n], 'name': str(props.get(n, {}).get('Name', r2c[n])),
-                                  'replaced': r2c[n] in replaced_cls})
+            lighting_info.append(
+                {'cls': r2c[n], 'name': str(props.get(n, {}).get('Name', r2c[n])), 'replaced': r2c[n] in replaced_cls}
+            )
         # emptied wrappers (a Model/Folder that held only sky/lighting) are removed
         for w in sorted(wrappers, reverse=True):
             g = 0
@@ -1760,9 +2020,16 @@ _CONTENT_ALIASES = {
     'Beam': {'TextureContent': 'Texture'},
     'ImageLabel': {'ImageContent': 'Image'},
     'ImageButton': {'ImageContent': 'Image'},
-    'Sky': {'SkyboxBackContent': 'SkyboxBk', 'SkyboxDownContent': 'SkyboxDn', 'SkyboxFrontContent': 'SkyboxFt',
-            'SkyboxLeftContent': 'SkyboxLf', 'SkyboxRightContent': 'SkyboxRt', 'SkyboxUpContent': 'SkyboxUp',
-            'SunTextureContent': 'SunTextureId', 'MoonTextureContent': 'MoonTextureId'},
+    'Sky': {
+        'SkyboxBackContent': 'SkyboxBk',
+        'SkyboxDownContent': 'SkyboxDn',
+        'SkyboxFrontContent': 'SkyboxFt',
+        'SkyboxLeftContent': 'SkyboxLf',
+        'SkyboxRightContent': 'SkyboxRt',
+        'SkyboxUpContent': 'SkyboxUp',
+        'SunTextureContent': 'SunTextureId',
+        'MoonTextureContent': 'MoonTextureId',
+    },
     'Shirt': {'ShirtContent': 'ShirtTemplate'},
     'Pants': {'PantsContent': 'PantsTemplate'},
     'ShirtGraphic': {'GraphicContent': 'Graphic'},
@@ -1782,9 +2049,9 @@ def parse_rbxl(path):
     class_id_to_referents = {}
     class_id_to_name = {}
     referent_to_class = {}
-    service_refs = set()   # service instances (Workspace etc.) — needed when writing
-    shared_strings = []    # SSTR: the values of SharedString properties are indexes into this
-    
+    service_refs = set()  # service instances (Workspace etc.) — needed when writing
+    shared_strings = []  # SSTR: the values of SharedString properties are indexes into this
+
     for chunk in chunks:
         if chunk['name'] == b'INST':
             class_id, class_name, obj_fmt, referents = parse_inst(chunk['payload'])
@@ -1812,7 +2079,7 @@ def parse_rbxl(path):
     # (class, property) -> the type_id from the file. Needed when writing: the type can't be
     # reliably guessed from the value (an enum and a referent look like an ordinary int).
     prop_types = {}
-    skipped_props = []   # (class, property, type_id) that could not be parsed
+    skipped_props = []  # (class, property, type_id) that could not be parsed
     for chunk in chunks:
         if chunk['name'] == b'PROP':
             class_name = prop_name = type_id = None
@@ -1841,15 +2108,22 @@ def parse_rbxl(path):
         _alias_content_props(referent_to_class.get(ref), obj_props)
         if 'CFrame' in obj_props:
             cf = obj_props['CFrame']
-            
+
             if isinstance(cf, dict) and 'matrix' in cf:
                 matrix = cf['matrix']
                 # The canonical form (written by saving and the transform tools): 9 rotation numbers + a separate
                 # 'position'. We convert to the 12-element layout below, otherwise Position/Rotation were read as zeros.
                 if len(matrix) == 9 and isinstance(cf.get('position'), dict):
                     _pp = cf['position']
-                    matrix = [*matrix[0:3], _pp.get('x', 0.0), *matrix[3:6], _pp.get('y', 0.0), *matrix[6:9], _pp.get('z', 0.0)]
-                
+                    matrix = [
+                        *matrix[0:3],
+                        _pp.get('x', 0.0),
+                        *matrix[3:6],
+                        _pp.get('y', 0.0),
+                        *matrix[6:9],
+                        _pp.get('z', 0.0),
+                    ]
+
                 # Safely extract the position
                 position = {'x': 0.0, 'y': 0.0, 'z': 0.0}
                 if len(matrix) > 3:
@@ -1858,9 +2132,9 @@ def parse_rbxl(path):
                     position['y'] = float(matrix[7])
                 if len(matrix) > 11:
                     position['z'] = float(matrix[11])
-                
+
                 obj_props['Position'] = position
-                
+
                 # Safely extract the rotation
                 if len(matrix) >= 12:
                     m00 = float(matrix[0]) if len(matrix) > 0 else 1.0
@@ -1872,12 +2146,12 @@ def parse_rbxl(path):
                     m20 = float(matrix[8]) if len(matrix) > 8 else 0.0
                     m21 = float(matrix[9]) if len(matrix) > 9 else 0.0
                     m22 = float(matrix[10]) if len(matrix) > 10 else 1.0
-                    
+
                     # The matrix is assembled as R = Rx(rx) * Ry(ry) * Rz(rz)
                     # (see app.py: rot_matrix), so we decompose in the same axes.
-                    cy = math.sqrt(m00*m00 + m01*m01)
+                    cy = math.sqrt(m00 * m00 + m01 * m01)
                     singular = cy < 1e-6
-                    
+
                     if not singular:
                         rx = math.atan2(-m12, m22)
                         ry = math.atan2(m02, cy)
@@ -1887,64 +2161,69 @@ def parse_rbxl(path):
                         ry = math.pi / 2 if m02 > 0 else -math.pi / 2
                         rx = math.atan2(m10, m11) if m02 > 0 else -math.atan2(m10, m11)
                         rz = 0
-                    
+
                     rotation = {
                         'x': round(math.degrees(rx), 2),
                         'y': round(math.degrees(ry), 2),
-                        'z': round(math.degrees(rz), 2)
+                        'z': round(math.degrees(rz), 2),
                     }
                 else:
                     rotation = {'x': 0.0, 'y': 0.0, 'z': 0.0}
-                
+
                 obj_props['Rotation'] = rotation
-                
+
             elif isinstance(cf, dict) and 'position' in cf:
                 obj_props['Position'] = cf['position']
-                
+
                 if 'angles_deg' in cf and cf['angles_deg']:
                     angles = cf['angles_deg']
                     obj_props['Rotation'] = {
                         'x': float(angles[0]) if len(angles) > 0 else 0.0,
                         'y': float(angles[1]) if len(angles) > 1 else 0.0,
-                        'z': float(angles[2]) if len(angles) > 2 else 0.0
+                        'z': float(angles[2]) if len(angles) > 2 else 0.0,
                     }
                 else:
                     obj_props['Rotation'] = {'x': 0.0, 'y': 0.0, 'z': 0.0}
             else:
                 obj_props['Position'] = {'x': 0.0, 'y': 0.0, 'z': 0.0}
                 obj_props['Rotation'] = {'x': 0.0, 'y': 0.0, 'z': 0.0}
-        
+
         # Size handling
         cls = referent_to_class.get(ref, '')
-        if cls in ('Part', 'WedgePart', 'SpherePart', 'MeshPart', 'TrussPart', 
-                    'CornerWedgePart', 'SpawnLocation', 'Seat', 'VehicleSeat'):
-            
+        if cls in (
+            'Part',
+            'WedgePart',
+            'SpherePart',
+            'MeshPart',
+            'TrussPart',
+            'CornerWedgePart',
+            'SpawnLocation',
+            'Seat',
+            'VehicleSeat',
+        ):
             if 'size' in obj_props and 'Size' not in obj_props:
                 obj_props['Size'] = obj_props['size']
-            
+
             size = obj_props.get('Size', obj_props.get('size', {}))
-            
+
             if isinstance(size, dict):
                 obj_props['Size'] = {
                     'x': float(size.get('x', size.get('X', 4.0))),
                     'y': float(size.get('y', size.get('Y', 1.2))),
-                    'z': float(size.get('z', size.get('Z', 2.0)))
+                    'z': float(size.get('z', size.get('Z', 2.0))),
                 }
             elif isinstance(size, (list, tuple)) and len(size) >= 3:
-                obj_props['Size'] = {
-                    'x': float(size[0]),
-                    'y': float(size[1]),
-                    'z': float(size[2])
-                }
+                obj_props['Size'] = {'x': float(size[0]), 'y': float(size[1]), 'z': float(size[2])}
             else:
                 obj_props['Size'] = {'x': 4.0, 'y': 1.2, 'z': 2.0}
-        
+
         # Color handling
         # Color3 is a derived name (from Color3uint8/BrickColor). But for Texture, Decal,
         # Shirt, Pants it is a REAL property: recomputing with round(…, 3) corrupted the value
         # (0.529412 -> 0.529) and on save it went into the file already distorted.
         if (cls, 'Color3') not in prop_types and (
-                'Color3' in obj_props or 'Color' in obj_props or 'BrickColor' in obj_props):
+            'Color3' in obj_props or 'Color' in obj_props or 'BrickColor' in obj_props
+        ):
             color = obj_props.get('Color3') or obj_props.get('Color') or obj_props.get('BrickColor')
             if isinstance(color, dict) and 'r' in color and 'g' in color and 'b' in color:
                 r = color['r']
@@ -1985,7 +2264,7 @@ def parse_rbxl(path):
                 obj_props['Color3'] = color_obj
             else:
                 obj_props['Color3'] = {'r': 0.6, 'g': 0.6, 'b': 0.6}
-        
+
         # Transparency handling
         if 'Transparency' in obj_props:
             trans = obj_props['Transparency']
@@ -2000,7 +2279,7 @@ def parse_rbxl(path):
                 obj_props['Transparency'] = 0.0
         else:
             obj_props['Transparency'] = 0.0
-        
+
         # Texture handling
         if 'Texture' in obj_props or 'TextureID' in obj_props:
             texture = obj_props.get('Texture') or obj_props.get('TextureID')
@@ -2011,7 +2290,7 @@ def parse_rbxl(path):
                     obj_props['Texture'] = texture.decode('utf-8')
                 except:
                     obj_props['Texture'] = ''
-        
+
         if 'Decal' in obj_props:
             decal = obj_props['Decal']
             if isinstance(decal, str):
@@ -2021,21 +2300,21 @@ def parse_rbxl(path):
                     obj_props['Decal'] = decal.decode('utf-8')
                 except:
                     pass
-        
+
         # Collect the asset paths
         asset_paths = []
         for key in ['Texture', 'TextureID', 'Decal', 'MeshId', 'Image', 'SoundId']:
             val = obj_props.get(key)
             if isinstance(val, str) and val:
                 asset_paths.append(val)
-        
+
         if asset_paths:
             obj_props['_assets'] = asset_paths
 
     # Save the raw data
     raw_data = open(path, 'rb').read()
     file_size = os.path.getsize(path)
-    
+
     return {
         'referent_to_class': referent_to_class,
         'parent_map': parent_map,
@@ -2056,29 +2335,29 @@ def parse_rbxl(path):
 
 def save_rbxl(parsed: dict, path: str):
     """Save to the binary RBXL format"""
-    
+
     if not parsed.get('_modified', False) and '_raw_data' in parsed:
         with open(path, 'wb') as f:
             f.write(parsed['_raw_data'])
         return True
-    
+
     raw_chunks = parsed.get('_raw_chunks', [])
     if raw_chunks and not parsed.get('_modified', False):
         file_data = bytearray()
         if '_raw_data' in parsed:
             file_data.extend(parsed['_raw_data'][:32])
-        
+
         for chunk in raw_chunks:
             if chunk['name'] == b'END\x00':
                 continue
             file_data.extend(write_chunk_raw(chunk))
-        
+
         file_data.extend(write_chunk(b'END\x00', b''))
-        
+
         with open(path, 'wb') as f:
             f.write(bytes(file_data))
         return True
-    
+
     r2c = parsed['referent_to_class']
     pmap = parsed['parent_map']
     # The order of children in Roblox = the order of PRNT records, and parent_map (a dict)
@@ -2086,10 +2365,14 @@ def save_rbxl(parsed: dict, path: str):
     refs = [r for r in pmap if r in r2c] + [r for r in sorted(r2c) if r not in pmap]
 
     data, warnings = build_rbx_binary(
-        r2c, pmap, parsed['props'], refs=refs,
+        r2c,
+        pmap,
+        parsed['props'],
+        refs=refs,
         prop_types=parsed.get('prop_types'),
         shared_strings=parsed.get('shared_strings'),
-        service_refs=parsed.get('service_refs'), renumber=False,
+        service_refs=parsed.get('service_refs'),
+        renumber=False,
         meta=_meta_payload(parsed),
     )
     for w in warnings:
@@ -2110,10 +2393,12 @@ def publish_place(rbxl_path, universe_id, place_id, api_key, version_type="Publi
         data = f.read()
     try:
         import requests
+
         resp = requests.post(url, params=params, headers=headers, data=data, timeout=300)
         return resp.status_code, resp.text
     except ImportError:
         import urllib.request, urllib.parse
+
         full_url = url + "?" + urllib.parse.urlencode(params)
         req = urllib.request.Request(full_url, data=data, headers=headers, method="POST")
         try:
@@ -2121,6 +2406,7 @@ def publish_place(rbxl_path, universe_id, place_id, api_key, version_type="Publi
                 return resp.status, resp.read().decode()
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode()
+
 
 # ====================== UnionOperation: SolidMeshHolder ======================
 # A union's shape (a part with NegateOperations already subtracted) lies in the
@@ -2138,6 +2424,7 @@ def publish_place(rbxl_path, universe_id, place_id, api_key, version_type="Publi
 #     8) index_x      3*N values (not needed for rendering)
 # Checked on real unions: the mesh volume == UnscaledVolume, the face normals
 # match the geometric ones.
+
 
 def _sleb128(buf, pos):
     result = shift = 0
@@ -2172,7 +2459,7 @@ def decode_solid_mesh(blob):
         nonlocal pos
         a = struct.unpack_from('<%df' % (3 * n), blob, pos)
         pos += 12 * n
-        return [tuple(a[i:i + 3]) for i in range(0, 3 * n, 3)]
+        return [tuple(a[i : i + 3]) for i in range(0, 3 * n, 3)]
 
     def idx(n):
         nonlocal pos
@@ -2199,10 +2486,9 @@ def decode_solid_mesh(blob):
         normal_index = idx(hdr())
     except (struct.error, IndexError):
         raise ValueError('SolidMesh is truncated')
-    if (not index or len(index) % 3 or max(index) >= len(positions) or min(index) < 0):
+    if not index or len(index) % 3 or max(index) >= len(positions) or min(index) < 0:
         raise ValueError('SolidMesh indexes are out of range')
-    if (len(normal_index) != len(index)
-            or max(normal_index) >= len(normals) or min(normal_index) < 0):
+    if len(normal_index) != len(index) or max(normal_index) >= len(normals) or min(normal_index) < 0:
         # The normal index channel of some unions (with rounded edges) is encoded differently than in the
         # decoded samples. The geometry (positions + index) is correct though — we compute
         # the normals ourselves: flat, per face.
@@ -2215,8 +2501,13 @@ def decode_solid_mesh(blob):
             ln = (nx * nx + ny * ny + nz * nz) ** 0.5 or 1.0
             normals.append((nx / ln, ny / ln, nz / ln))
             normal_index.extend((len(normals) - 1,) * 3)
-    return {'positions': positions, 'normals': normals, 'index': index,
-            'normal_index': normal_index, 'triangles': len(index) // 3}
+    return {
+        'positions': positions,
+        'normals': normals,
+        'index': index,
+        'normal_index': normal_index,
+        'triangles': len(index) // 3,
+    }
 
 
 def union_mesh_from_parsed(parsed, ref):

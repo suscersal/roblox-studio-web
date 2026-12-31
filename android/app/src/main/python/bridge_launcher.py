@@ -183,6 +183,7 @@ def _build_report(exc, ring, port, data_dir, hotpatch_dir):
     out.append("hotpatch_dir: %s" % (hotpatch_dir or "-"))
     try:
         from importlib import metadata as _md
+
         vers = []
         for pkg in ("flask", "werkzeug"):
             try:

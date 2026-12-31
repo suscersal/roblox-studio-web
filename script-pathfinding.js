@@ -19,7 +19,9 @@
     var MAX_CELLS = 300000;
     var EMPTY = [];
 
-    function finite(v) { return typeof v === 'number' && isFinite(v); }
+    function finite(v) {
+        return typeof v === 'number' && isFinite(v);
+    }
 
     function normalizeColliders(list) {
         var out = [];
@@ -27,10 +29,14 @@
         for (var i = 0; i < list.length; i++) {
             var c = list[i];
             if (!c) continue;
-            var minX = Math.min(c.minX, c.maxX), maxX = Math.max(c.minX, c.maxX);
-            var minY = Math.min(c.minY, c.maxY), maxY = Math.max(c.minY, c.maxY);
-            var minZ = Math.min(c.minZ, c.maxZ), maxZ = Math.max(c.minZ, c.maxZ);
-            if (!finite(minX) || !finite(maxX) || !finite(minY) || !finite(maxY) || !finite(minZ) || !finite(maxZ)) continue;
+            var minX = Math.min(c.minX, c.maxX),
+                maxX = Math.max(c.minX, c.maxX);
+            var minY = Math.min(c.minY, c.maxY),
+                maxY = Math.max(c.minY, c.maxY);
+            var minZ = Math.min(c.minZ, c.maxZ),
+                maxZ = Math.max(c.minZ, c.maxZ);
+            if (!finite(minX) || !finite(maxX) || !finite(minY) || !finite(maxY) || !finite(minZ) || !finite(maxZ))
+                continue;
             out.push({ minX: minX, minY: minY, minZ: minZ, maxX: maxX, maxY: maxY, maxZ: maxZ });
         }
         return out;
@@ -38,7 +44,8 @@
 
     // Highest collider top at (x,z) that is not above refY + 0.8 (the floor under refY).
     function bruteFloor(cols, x, z, refY) {
-        var limit = refY + FLOOR_PROBE_UP, best = -Infinity;
+        var limit = refY + FLOOR_PROBE_UP,
+            best = -Infinity;
         for (var i = 0; i < cols.length; i++) {
             var c = cols[i];
             if (c.maxY > limit) continue;
@@ -49,7 +56,8 @@
     }
 
     function floorIn(list, x, z, refY) {
-        var limit = refY + FLOOR_PROBE_UP, best = -Infinity;
+        var limit = refY + FLOOR_PROBE_UP,
+            best = -Infinity;
         for (var i = 0; i < list.length; i++) {
             var c = list[i];
             if (c.maxY > limit) continue;
@@ -68,8 +76,8 @@
         for (var i = 0; i < list.length; i++) {
             var c = list[i];
             if (c.maxY <= y0 || c.minY >= y1) continue;
-            var dx = x < c.minX ? c.minX - x : (x > c.maxX ? x - c.maxX : 0);
-            var dz = z < c.minZ ? c.minZ - z : (z > c.maxZ ? z - c.maxZ : 0);
+            var dx = x < c.minX ? c.minX - x : x > c.maxX ? x - c.maxX : 0;
+            var dz = z < c.minZ ? c.minZ - z : z > c.maxZ ? z - c.maxZ : 0;
             if (dx * dx + dz * dz <= r2) return true;
         }
         return false;
@@ -88,10 +96,22 @@
 
     function findPath(opts) {
         opts = opts || {};
-        var start = opts.start, finish = opts.finish;
-        function fail(reason) { return { status: 'NoPath', reason: reason, waypoints: [] }; }
-        if (!start || !finish || !finite(start.x) || !finite(start.y) || !finite(start.z) ||
-            !finite(finish.x) || !finite(finish.y) || !finite(finish.z)) return fail('bad-input');
+        var start = opts.start,
+            finish = opts.finish;
+        function fail(reason) {
+            return { status: 'NoPath', reason: reason, waypoints: [] };
+        }
+        if (
+            !start ||
+            !finish ||
+            !finite(start.x) ||
+            !finite(start.y) ||
+            !finite(start.z) ||
+            !finite(finish.x) ||
+            !finite(finish.y) ||
+            !finite(finish.z)
+        )
+            return fail('bad-input');
 
         var radius = Number(opts.agentRadius);
         if (!(radius > 0)) radius = DEFAULT_AGENT_RADIUS;
@@ -149,8 +169,10 @@
             var bz0 = Math.floor((bc.minZ - radius - minZ) / bucketSize);
             var bz1 = Math.floor((bc.maxZ + radius - minZ) / bucketSize);
             if (bx1 < 0 || bx0 >= nbw || bz1 < 0 || bz0 >= nbh) continue;
-            if (bx0 < 0) bx0 = 0; if (bx1 >= nbw) bx1 = nbw - 1;
-            if (bz0 < 0) bz0 = 0; if (bz1 >= nbh) bz1 = nbh - 1;
+            if (bx0 < 0) bx0 = 0;
+            if (bx1 >= nbw) bx1 = nbw - 1;
+            if (bz0 < 0) bz0 = 0;
+            if (bz1 >= nbh) bz1 = nbh - 1;
             for (var bz = bz0; bz <= bz1; bz++) {
                 for (var bx = bx0; bx <= bx1; bx++) {
                     var key = bz * nbw + bx;
@@ -195,24 +217,39 @@
 
         function cellIx(x) {
             var v = Math.floor((x - minX) / cell);
-            return v < 0 ? 0 : (v >= w ? w - 1 : v);
+            return v < 0 ? 0 : v >= w ? w - 1 : v;
         }
         function cellIz(z) {
             var v = Math.floor((z - minZ) / cell);
-            return v < 0 ? 0 : (v >= h ? h - 1 : v);
+            return v < 0 ? 0 : v >= h ? h - 1 : v;
         }
-        function cellCenterX(ix) { return minX + (ix + 0.5) * cell; }
-        function cellCenterZ(iz) { return minZ + (iz + 0.5) * cell; }
+        function cellCenterX(ix) {
+            return minX + (ix + 0.5) * cell;
+        }
+        function cellCenterZ(iz) {
+            return minZ + (iz + 0.5) * cell;
+        }
 
-        var sIx = cellIx(start.x), sIz = cellIz(start.z);
-        var fIx = cellIx(finish.x), fIz = cellIz(finish.z);
-        var sIdx = sIz * w + sIx, fIdx = fIz * w + fIx;
+        var sIx = cellIx(start.x),
+            sIz = cellIz(start.z);
+        var fIx = cellIx(finish.x),
+            fIz = cellIz(finish.z);
+        var sIdx = sIz * w + sIx,
+            fIdx = fIz * w + fIx;
         // A point standing next to geometry can be inside the inflated start/finish cell:
         // both exact points were validated above, so allow their cells as route endpoints.
-        if (cellState[sIdx] !== 2) { cellState[sIdx] = 2; cellFloor[sIdx] = startFloor; }
-        if (cellState[fIdx] !== 2) { cellState[fIdx] = 2; cellFloor[fIdx] = finishFloor; }
+        if (cellState[sIdx] !== 2) {
+            cellState[sIdx] = 2;
+            cellFloor[sIdx] = startFloor;
+        }
+        if (cellState[fIdx] !== 2) {
+            cellState[fIdx] = 2;
+            cellFloor[fIdx] = finishFloor;
+        }
 
-        function passable(ix, iz) { return getCell(ix, iz) === 2; }
+        function passable(ix, iz) {
+            return getCell(ix, iz) === 2;
+        }
 
         // A* 8-neighbour search (no diagonal corner cutting).
         var gScore = new Float32Array(total);
@@ -220,39 +257,56 @@
         var cameFrom = new Int32Array(total);
         for (var pi = 0; pi < total; pi++) cameFrom[pi] = -1;
         var closed = new Uint8Array(total);
-        var heapIdx = [], heapF = [];
+        var heapIdx = [],
+            heapF = [];
         function heapPush(idx, f) {
             var i = heapIdx.length;
-            heapIdx.push(idx); heapF.push(f);
+            heapIdx.push(idx);
+            heapF.push(f);
             while (i > 0) {
                 var p = (i - 1) >> 1;
                 if (heapF[p] <= f) break;
-                heapIdx[i] = heapIdx[p]; heapF[i] = heapF[p];
+                heapIdx[i] = heapIdx[p];
+                heapF[i] = heapF[p];
                 i = p;
             }
-            heapIdx[i] = idx; heapF[i] = f;
+            heapIdx[i] = idx;
+            heapF[i] = f;
         }
         function heapPop() {
             var top = heapIdx[0];
-            var lastIdx = heapIdx.pop(), lastF = heapF.pop();
+            var lastIdx = heapIdx.pop(),
+                lastF = heapF.pop();
             if (heapIdx.length) {
-                var i = 0, n = heapIdx.length;
+                var i = 0,
+                    n = heapIdx.length;
                 while (true) {
-                    var l = i * 2 + 1, r = l + 1, m = i;
+                    var l = i * 2 + 1,
+                        r = l + 1,
+                        m = i;
                     var mf = lastF;
-                    if (l < n && heapF[l] < mf) { m = l; mf = heapF[l]; }
-                    if (r < n && heapF[r] < mf) { m = r; mf = heapF[r]; }
+                    if (l < n && heapF[l] < mf) {
+                        m = l;
+                        mf = heapF[l];
+                    }
+                    if (r < n && heapF[r] < mf) {
+                        m = r;
+                        mf = heapF[r];
+                    }
                     if (m === i) break;
-                    heapIdx[i] = heapIdx[m]; heapF[i] = heapF[m];
+                    heapIdx[i] = heapIdx[m];
+                    heapF[i] = heapF[m];
                     i = m;
                 }
-                heapIdx[i] = lastIdx; heapF[i] = lastF;
+                heapIdx[i] = lastIdx;
+                heapF[i] = lastF;
             }
             return top;
         }
         function heuristic(ix, iz) {
-            var dx = Math.abs(ix - fIx), dz = Math.abs(iz - fIz);
-            return (dx + dz) + (Math.SQRT2 - 2) * Math.min(dx, dz);
+            var dx = Math.abs(ix - fIx),
+                dz = Math.abs(iz - fIz);
+            return dx + dz + (Math.SQRT2 - 2) * Math.min(dx, dz);
         }
 
         var found = false;
@@ -261,18 +315,33 @@
         } else {
             gScore[sIdx] = 0;
             heapPush(sIdx, heuristic(sIx, sIz));
-            var DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
-                        [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+            var DIRS = [
+                [1, 0, 1],
+                [-1, 0, 1],
+                [0, 1, 1],
+                [0, -1, 1],
+                [1, 1, Math.SQRT2],
+                [1, -1, Math.SQRT2],
+                [-1, 1, Math.SQRT2],
+                [-1, -1, Math.SQRT2],
+            ];
             while (heapIdx.length) {
                 var cur = heapPop();
                 if (closed[cur]) continue;
                 closed[cur] = 1;
-                if (cur === fIdx) { found = true; break; }
-                var cix = cur % w, ciz = (cur / w) | 0;
+                if (cur === fIdx) {
+                    found = true;
+                    break;
+                }
+                var cix = cur % w,
+                    ciz = (cur / w) | 0;
                 var cg = gScore[cur];
                 for (var di = 0; di < 8; di++) {
-                    var dx = DIRS[di][0], dz = DIRS[di][1], cost = DIRS[di][2];
-                    var nix = cix + dx, niz = ciz + dz;
+                    var dx = DIRS[di][0],
+                        dz = DIRS[di][1],
+                        cost = DIRS[di][2];
+                    var nix = cix + dx,
+                        niz = ciz + dz;
                     if (nix < 0 || niz < 0 || nix >= w || niz >= h) continue;
                     var nidx = niz * w + nix;
                     if (closed[nidx]) continue;
@@ -296,7 +365,8 @@
         if (sIdx === fIdx) {
             cells.push(sIdx);
         } else {
-            var walk = fIdx, guard = 0;
+            var walk = fIdx,
+                guard = 0;
             while (walk !== -1 && guard++ < total + 2) {
                 cells.push(walk);
                 if (walk === sIdx) break;
@@ -309,8 +379,10 @@
         var raw = [{ x: start.x, y: startFloor, z: start.z }];
         for (var ri = 0; ri < cells.length; ri++) {
             var ridx = cells[ri];
-            var rix = ridx % w, riz = (ridx / w) | 0;
-            var cx = cellCenterX(rix), cz = cellCenterZ(riz);
+            var rix = ridx % w,
+                riz = (ridx / w) | 0;
+            var cx = cellCenterX(rix),
+                cz = cellCenterZ(riz);
             var cy = cellFloor[ridx];
             if (!finite(cy)) cy = startFloor;
             var prev = raw[raw.length - 1];
@@ -320,18 +392,22 @@
         if (Math.hypot(finish.x - lastRaw.x, finish.z - lastRaw.z) > 1e-4) {
             raw.push({ x: finish.x, y: finishFloor, z: finish.z });
         } else {
-            lastRaw.x = finish.x; lastRaw.y = finishFloor; lastRaw.z = finish.z;
+            lastRaw.x = finish.x;
+            lastRaw.y = finishFloor;
+            lastRaw.z = finish.z;
         }
 
         var losStep = Math.min(0.3, Math.max(0.12, radius * 0.25));
         function lineWalkable(a, b) {
-            var dx = b.x - a.x, dz = b.z - a.z;
+            var dx = b.x - a.x,
+                dz = b.z - a.z;
             var dist = Math.hypot(dx, dz);
             if (dist < 1e-6) return true;
             var n = Math.max(1, Math.ceil(dist / losStep));
             for (var k = 1; k < n; k++) {
                 var t = k / n;
-                var x = a.x + dx * t, z = a.z + dz * t;
+                var x = a.x + dx * t,
+                    z = a.z + dz * t;
                 var list = pointCols(x, z);
                 var f = floorIn(list, x, z, cellFloorProbe);
                 if (f === null || Math.abs(f - startFloor) > floorTol + 1e-6) return false;
@@ -347,7 +423,8 @@
             var sj = raw.length - 1;
             while (sj > si + 1 && !lineWalkable(raw[si], raw[sj])) sj--;
             // Validate the chosen hop too (when sj === si + 1 it is a direct cell step).
-            if (sj > si + 1 && !lineWalkable(raw[si], raw[sj])) { // defensive: shouldn't happen
+            if (sj > si + 1 && !lineWalkable(raw[si], raw[sj])) {
+                // defensive: shouldn't happen
                 sj = si + 1;
             }
             smoothed.push(raw[sj]);
@@ -357,13 +434,21 @@
         var wps = [];
         function pushWp(x, y, z) {
             var lp = wps[wps.length - 1];
-            if (lp && Math.hypot(lp.x - x, lp.z - z) < 1e-4) { lp.x = x; lp.y = y; lp.z = z; return; }
+            if (lp && Math.hypot(lp.x - x, lp.z - z) < 1e-4) {
+                lp.x = x;
+                lp.y = y;
+                lp.z = z;
+                return;
+            }
             wps.push({ x: x, y: y, z: z });
         }
         pushWp(smoothed[0].x, smoothed[0].y, smoothed[0].z);
         for (var wi = 0; wi < smoothed.length - 1; wi++) {
-            var wa = smoothed[wi], wb = smoothed[wi + 1];
-            var wdx = wb.x - wa.x, wdy = wb.y - wa.y, wdz = wb.z - wa.z;
+            var wa = smoothed[wi],
+                wb = smoothed[wi + 1];
+            var wdx = wb.x - wa.x,
+                wdy = wb.y - wa.y,
+                wdz = wb.z - wa.z;
             var wlen = Math.hypot(wdx, wdz);
             if (wlen > 1e-6) {
                 var count = Math.floor(wlen / spacing);
@@ -377,7 +462,9 @@
             pushWp(wb.x, wb.y, wb.z);
         }
         var lastWp = wps[wps.length - 1];
-        lastWp.x = finish.x; lastWp.y = finishFloor; lastWp.z = finish.z;
+        lastWp.x = finish.x;
+        lastWp.y = finishFloor;
+        lastWp.z = finish.z;
         return { status: 'Success', waypoints: wps };
     }
 

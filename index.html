@@ -1,462 +1,593 @@
 <!DOCTYPE html>
 <html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no" />
+        <title>Roblox Studio Mobile</title>
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-    <title>Roblox Studio Mobile</title>
+        <script>
+            // TEMPORARY DIAGNOSTICS (no access to the developer console) —
+            // catch ANY unhandled JS error anywhere on the page.
+            // If something fails while the script first loads, it can quietly
+            // stop the rest of the code from running (including preventing
+            // the openFileBrowser function from being defined) — and then a click on the button
+            // would do nothing at all, without a single alert from the
+            // function itself. This handler will show such an error.
+            window.addEventListener('error', function (e) {
+                console.error('GLOBAL ERROR:', e.message, (e.filename || '') + ':' + e.lineno + ':' + e.colno);
+            });
+        </script>
 
-    <script>
-        // TEMPORARY DIAGNOSTICS (no access to the developer console) —
-        // catch ANY unhandled JS error anywhere on the page.
-        // If something fails while the script first loads, it can quietly
-        // stop the rest of the code from running (including preventing
-        // the openFileBrowser function from being defined) — and then a click on the button
-        // would do nothing at all, without a single alert from the
-        // function itself. This handler will show such an error.
-        window.addEventListener('error', function (e) {
-            console.error('GLOBAL ERROR:', e.message, (e.filename || '') + ':' + e.lineno + ':' + e.colno);
-        });
-    </script>
-
-    <!-- vendor/*.css — local copies downloaded once by setup_termux.sh
+        <!-- vendor/*.css — local copies downloaded once by setup_termux.sh
          (see the project root). After setup.sh the app works without a network
          at all; if run without setup.sh (for example, straight from a PC), these
          files can be swapped back to CDN links. -->
-    <!-- CodeMirror 5 CSS is no longer needed — CM6 sets its theme entirely through
+        <!-- CodeMirror 5 CSS is no longer needed — CM6 sets its theme entirely through
          JS (EditorView.theme(...) in entry.mjs), no separate .css files
          need to be included. -->
 
+        <link rel="stylesheet" href="style.css" />
+    </head>
 
+    <body>
+        <div id="toolbar-top">
+            <span class="title">🎮 RbxStudio</span>
+            <div class="sep"></div>
+            <button id="file-menu-btn" onclick="toggleFileMenu(event)" aria-haspopup="true">
+                <span data-i18n="menu_file">📁 File</span>
+            </button>
+            <button class="green" onclick="saveFile()" data-i18n-title="tb_save_title" title="Save (Ctrl+S)">
+                <span data-i18n="tb_save">💾 Save</span>
+            </button>
+            <div class="sep"></div>
+            <button onclick="showAddDialog()" data-i18n-title="tb_addobj_title" title="Add object">
+                <span data-i18n="tb_add">➕ Add</span>
+            </button>
+            <button class="red" onclick="deleteSelected()" data-i18n-title="tb_delete_title" title="Delete (Delete)">
+                <span data-i18n="tb_delete">🗑 Delete</span>
+            </button>
+            <div class="sep"></div>
+            <button onclick="reloadScene()" data-i18n-title="tb_refresh_title" title="Refresh scene (F5)">
+                <span data-i18n="tb_refresh">🔄 Refresh</span>
+            </button>
+            <button
+                id="places-btn"
+                onclick="showPlacesDialog()"
+                data-i18n-title="tb_places_title"
+                title="Places of this experience"
+            >
+                <span data-i18n="tb_places">🌍 Places</span>
+            </button>
+            <button class="blue" onclick="showPublishDialog()" data-i18n-title="tb_publish_title" title="Publish">
+                <span data-i18n="tb_publish">☁ Publish</span>
+            </button>
+            <button
+                class="purple"
+                id="account-btn"
+                onclick="showAccountDialog()"
+                data-i18n-title="tb_account_title"
+                title="Roblox account and Open Cloud API key"
+            >
+                <span data-i18n="tb_account">👤 Account</span>
+            </button>
+            <button onclick="toggleLang()" data-i18n-title="tb_lang_title" title="Switch language" id="lang-btn">
+                🌐 EN
+            </button>
+            <div class="sep"></div>
+            <button
+                class="green"
+                id="play-btn"
+                onclick="togglePlay()"
+                data-i18n-title="tb_play_title"
+                title="Run physics simulation"
+            >
+                <span data-i18n="tb_play">▶ Play</span>
+            </button>
+            <button onclick="toggleThirdPerson()" data-i18n-title="tb_view_title" title="First / third person">
+                <span data-i18n="tb_view">👤 View</span>
+            </button>
+            <div class="sep"></div>
+            <button onclick="resetCamera()" data-i18n-title="tb_resetcam_title" title="Reset camera">
+                <span data-i18n="tb_resetcam">🏠 Reset</span>
+            </button>
+            <button onclick="topView()" data-i18n-title="tb_topview_title" title="Top view">
+                <span data-i18n="tb_topview">⬆ Top</span>
+            </button>
+            <button onclick="frontView()" data-i18n-title="tb_frontview_title" title="Front view">
+                <span data-i18n="tb_frontview">📷 Front</span>
+            </button>
+            <button onclick="rightView()" data-i18n-title="tb_rightview_title" title="Right view">
+                <span data-i18n="tb_rightview">➡ Right</span>
+            </button>
+            <button
+                onclick="teleportCameraToSelected()"
+                data-i18n-title="tb_teleport_title"
+                title="Teleport camera to selected object"
+            >
+                <span data-i18n="tb_teleport">🎯 Go to</span>
+            </button>
+            <div class="sep"></div>
+            <button onclick="toggleHelpers()" data-i18n-title="tb_helpers_title" title="Grid and axes">
+                <span data-i18n="tb_grid">📏 Grid</span>
+            </button>
+            <button onclick="resetLayout()" data-i18n-title="tb_resetlayout_title" title="Reset panel sizes">
+                <span data-i18n="tb_panels">📐 Panels</span>
+            </button>
+        </div>
 
-
-
-    <link rel="stylesheet" href="style.css">
-</head>
-
-<body>
-    <div id="toolbar-top">
-        <span class="title">🎮 RbxStudio</span>
-        <div class="sep"></div>
-        <button id="file-menu-btn" onclick="toggleFileMenu(event)" aria-haspopup="true"><span
-                data-i18n="menu_file">📁 File</span></button>
-        <button class="green" onclick="saveFile()" data-i18n-title="tb_save_title" title="Save (Ctrl+S)"><span
-                data-i18n="tb_save">💾 Save</span></button>
-        <div class="sep"></div>
-        <button onclick="showAddDialog()" data-i18n-title="tb_addobj_title" title="Add object"><span
-                data-i18n="tb_add">➕ Add</span></button>
-        <button class="red" onclick="deleteSelected()" data-i18n-title="tb_delete_title" title="Delete (Delete)"><span
-                data-i18n="tb_delete">🗑 Delete</span></button>
-        <div class="sep"></div>
-        <button onclick="reloadScene()" data-i18n-title="tb_refresh_title" title="Refresh scene (F5)"><span
-                data-i18n="tb_refresh">🔄 Refresh</span></button>
-        <button id="places-btn" onclick="showPlacesDialog()" data-i18n-title="tb_places_title" title="Places of this experience"><span
-                data-i18n="tb_places">🌍 Places</span></button>
-        <button class="blue" onclick="showPublishDialog()" data-i18n-title="tb_publish_title" title="Publish"><span
-                data-i18n="tb_publish">☁ Publish</span></button>
-        <button class="purple" id="account-btn" onclick="showAccountDialog()"
-            data-i18n-title="tb_account_title" title="Roblox account and Open Cloud API key">
-            <span data-i18n="tb_account">👤 Account</span></button>
-        <button onclick="toggleLang()" data-i18n-title="tb_lang_title" title="Switch language" id="lang-btn">🌐 EN</button>
-        <div class="sep"></div>
-        <button class="green" id="play-btn" onclick="togglePlay()" data-i18n-title="tb_play_title"
-            title="Run physics simulation"><span data-i18n="tb_play">▶ Play</span></button>
-        <button onclick="toggleThirdPerson()" data-i18n-title="tb_view_title" title="First / third person"><span data-i18n="tb_view">👤 View</span></button>
-        <div class="sep"></div>
-        <button onclick="resetCamera()" data-i18n-title="tb_resetcam_title" title="Reset camera"><span
-                data-i18n="tb_resetcam">🏠 Reset</span></button>
-        <button onclick="topView()" data-i18n-title="tb_topview_title" title="Top view"><span data-i18n="tb_topview">⬆
-                Top</span></button>
-        <button onclick="frontView()" data-i18n-title="tb_frontview_title" title="Front view"><span
-                data-i18n="tb_frontview">📷 Front</span></button>
-        <button onclick="rightView()" data-i18n-title="tb_rightview_title" title="Right view"><span
-                data-i18n="tb_rightview">➡ Right</span></button>
-        <button onclick="teleportCameraToSelected()" data-i18n-title="tb_teleport_title" title="Teleport camera to selected object"><span
-                data-i18n="tb_teleport">🎯 Go to</span></button>
-        <div class="sep"></div>
-        <button onclick="toggleHelpers()" data-i18n-title="tb_helpers_title" title="Grid and axes"><span data-i18n="tb_grid">📏 Grid</span></button>
-        <button onclick="resetLayout()" data-i18n-title="tb_resetlayout_title" title="Reset panel sizes"><span data-i18n="tb_panels">📐 Panels</span></button>
-    </div>
-
-    <div id="main">
-        <div id="explorer">
-            <div id="explorer-header">
-                <span id="explorer-title" data-i18n="ui_explorer">Explorer</span>
-                <div>
-                    <button id="multisel-btn" onclick="toggleMultiSelect()" data-i18n-title="exp_multisel_title"
-                        title="Multi-select mode">☑</button>
-                    <button onclick="collapseAll()" data-i18n-title="exp_collapse_title" title="Collapse all">◢</button>
-                    <button onclick="expandAllVisible()" data-i18n-title="exp_expand_title"
-                        title="Expand all">◣</button>
+        <div id="main">
+            <div id="explorer">
+                <div id="explorer-header">
+                    <span id="explorer-title" data-i18n="ui_explorer">Explorer</span>
+                    <div>
+                        <button
+                            id="multisel-btn"
+                            onclick="toggleMultiSelect()"
+                            data-i18n-title="exp_multisel_title"
+                            title="Multi-select mode"
+                        >
+                            ☑
+                        </button>
+                        <button onclick="collapseAll()" data-i18n-title="exp_collapse_title" title="Collapse all">
+                            ◢
+                        </button>
+                        <button onclick="expandAllVisible()" data-i18n-title="exp_expand_title" title="Expand all">
+                            ◣
+                        </button>
+                    </div>
+                </div>
+                <input
+                    id="search-box"
+                    data-i18n-placeholder="exp_search_ph"
+                    placeholder="🔍 Search..."
+                    oninput="onSearch(this.value)"
+                />
+                <div id="tree-scroll">
+                    <div id="tree"></div>
                 </div>
             </div>
-            <input id="search-box" data-i18n-placeholder="exp_search_ph" placeholder="🔍 Search..."
-                oninput="onSearch(this.value)">
-            <div id="tree-scroll">
-                <div id="tree"></div>
+            <div class="resizer" id="resizer-1"></div>
+            <div id="viewport" tabindex="0">
+                <div id="gui-overlay"></div>
+                <button id="play-stop-fab" onclick="togglePlay()" data-i18n-title="stop_title" title="Stop">⏸</button>
+                <div id="fps-counter">FPS: --</div>
+                <div id="speed-indicator">🚀 x1.0</div>
+                <div id="quality-selector">
+                    <button onclick="setQuality('low')" class="active" id="q-low" data-i18n="q_low">Low</button>
+                    <button onclick="setQuality('medium')" id="q-medium" data-i18n="q_med">Med</button>
+                    <button onclick="setQuality('high')" id="q-high" data-i18n="q_high">High</button>
+                </div>
+                <!-- The old floating Lua Output block has been removed -->
+                <div id="vp-label" data-i18n-html="vp_hint">
+                    🖱️ LMB — rotate | 🖱️ RMB — pan | 🖱️ Wheel — render distance<br />
+                    ⌨️ WASD — move | F — focus | Esc — deselect
+                </div>
+                <div id="proximity-prompt" style="display: none">
+                    <div id="proximity-prompt-ring">
+                        <div id="proximity-prompt-fill"></div>
+                        <span id="proximity-prompt-key">E</span>
+                    </div>
+                    <div id="proximity-prompt-text">
+                        <div id="proximity-prompt-action"></div>
+                        <div id="proximity-prompt-object"></div>
+                    </div>
+                </div>
+                <div id="mobile-pad">
+                    <div id="joy-zone"></div>
+                    <div id="joy-base">
+                        <div id="joy-thumb"></div>
+                    </div>
+                    <div class="pad-col">
+                        <button class="pad-btn" id="pad-e" data-key="e" data-i18n-title="pad_up_title" title="Up">
+                            ⬆
+                        </button>
+                        <button class="pad-btn" id="pad-q" data-key="q" data-i18n-title="pad_down_title" title="Down">
+                            ⬇
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="resizer" id="resizer-2"></div>
+            <div id="rightpanel">
+                <div id="tabs">
+                    <div class="tab active" onclick="switchTab('props')" data-i18n="ui_properties">Properties</div>
+                    <div class="tab" onclick="switchTab('script')" data-i18n="ui_script_tab">Script</div>
+                    <!-- The Output tab has been removed, it is now at the bottom -->
+                </div>
+                <div id="tab-props">
+                    <p style="color: #6b7280; font-size: 12px; padding: 8px" data-i18n="props_placeholder">
+                        ← Select an object
+                    </p>
+                </div>
+                <div id="tab-script" style="display: none; flex: 1; flex-direction: column">
+                    <div id="script-name" data-i18n="script_none_selected">No script selected</div>
+                    <div id="script-editor-container">
+                        <textarea id="script-editor" spellcheck="false"></textarea>
+                    </div>
+                    <button id="script-save-btn" onclick="saveScript()" data-i18n="script_save_btn">
+                        💾 Save script
+                    </button>
+                </div>
             </div>
         </div>
-        <div class="resizer" id="resizer-1"></div>
-        <div id="viewport" tabindex="0">
-            <div id="gui-overlay"></div>
-            <button id="play-stop-fab" onclick="togglePlay()" data-i18n-title="stop_title" title="Stop">⏸</button>
-            <div id="fps-counter">FPS: --</div>
-            <div id="speed-indicator">🚀 x1.0</div>
-            <div id="quality-selector">
-                <button onclick="setQuality('low')" class="active" id="q-low" data-i18n="q_low">Low</button>
-                <button onclick="setQuality('medium')" id="q-medium" data-i18n="q_med">Med</button>
-                <button onclick="setQuality('high')" id="q-high" data-i18n="q_high">High</button>
-                </div>
-            <!-- The old floating Lua Output block has been removed -->
-            <div id="vp-label" data-i18n-html="vp_hint">
-                🖱️ LMB — rotate | 🖱️ RMB — pan | 🖱️ Wheel — render distance<br>
-                ⌨️ WASD — move | F — focus | Esc — deselect
+
+        <!-- Horizontal resizer and the bottom Output panel (after main) -->
+        <div class="resizer-h" id="resizer-h"></div>
+        <div id="bottom-panel">
+            <div id="output-header">
+                <span data-i18n="ui_output">Output</span>
+                <select
+                    id="output-filter"
+                    onchange="renderLuaOutput()"
+                    data-i18n-title="ui_out_filter_title"
+                    title="Filter by runtime"
+                >
+                    <option value="all" data-i18n="ui_out_all">All</option>
+                    <option value="Script" data-i18n="ui_out_server">🖥️ Server</option>
+                    <option value="LocalScript" data-i18n="ui_out_client">💻 Client</option>
+                </select>
+                <button onclick="clearLuaOutput()" data-i18n-title="ui_out_clear" title="Clear">🗑</button>
             </div>
-            <div id="proximity-prompt" style="display:none">
-                <div id="proximity-prompt-ring"><div id="proximity-prompt-fill"></div><span id="proximity-prompt-key">E</span></div>
-                <div id="proximity-prompt-text">
-                    <div id="proximity-prompt-action"></div>
-                    <div id="proximity-prompt-object"></div>
-                </div>
-            </div>
-            <div id="mobile-pad">
-                <div id="joy-zone"></div>
-                <div id="joy-base">
-                    <div id="joy-thumb"></div>
-                </div>
-                <div class="pad-col">
-                    <button class="pad-btn" id="pad-e" data-key="e" data-i18n-title="pad_up_title" title="Up">⬆</button>
-                    <button class="pad-btn" id="pad-q" data-key="q" data-i18n-title="pad_down_title"
-                        title="Down">⬇</button>
-                </div>
-            </div>
+            <div id="output-content"></div>
         </div>
-        <div class="resizer" id="resizer-2"></div>
-        <div id="rightpanel">
-            <div id="tabs">
-                <div class="tab active" onclick="switchTab('props')" data-i18n="ui_properties">Properties</div>
-                <div class="tab" onclick="switchTab('script')" data-i18n="ui_script_tab">Script</div>
-                <!-- The Output tab has been removed, it is now at the bottom -->
-            </div>
-            <div id="tab-props">
-                <p style="color:#6b7280;font-size:12px;padding:8px" data-i18n="props_placeholder">← Select an object</p>
-            </div>
-            <div id="tab-script" style="display:none;flex:1;flex-direction:column">
-                <div id="script-name" data-i18n="script_none_selected">No script selected</div>
-                <div id="script-editor-container">
-                    <textarea id="script-editor" spellcheck="false"></textarea>
-                </div>
-                <button id="script-save-btn" onclick="saveScript()" data-i18n="script_save_btn">💾 Save script</button>
-            </div>
+
+        <div id="modal-overlay">
+            <div id="modal-content" class="modal"></div>
         </div>
-    </div>
+        <div id="notify"></div>
 
-    <!-- Horizontal resizer and the bottom Output panel (after main) -->
-    <div class="resizer-h" id="resizer-h"></div>
-    <div id="bottom-panel">
-        <div id="output-header">
-            <span data-i18n="ui_output">Output</span>
-            <select id="output-filter" onchange="renderLuaOutput()" data-i18n-title="ui_out_filter_title" title="Filter by runtime">
-                <option value="all" data-i18n="ui_out_all">All</option>
-                <option value="Script" data-i18n="ui_out_server">🖥️ Server</option>
-                <option value="LocalScript" data-i18n="ui_out_client">💻 Client</option>
-            </select>
-            <button onclick="clearLuaOutput()" data-i18n-title="ui_out_clear" title="Clear">🗑</button>
-        </div>
-        <div id="output-content"></div>
-    </div>
-
-    <div id="modal-overlay">
-        <div id="modal-content" class="modal"></div>
-    </div>
-    <div id="notify"></div>
-
-
-    <!-- CodeMirror 6, as a single offline bundle (see entry.mjs/rollup.config.mjs
+        <!-- CodeMirror 6, as a single offline bundle (see entry.mjs/rollup.config.mjs
          in the repository — built with rollup from the official
          @codemirror/* packages, instead of a CDN dependency). There used to be 4 separate
          CM5 files here (core + Lua mode + two addons) — CM6 is the same blocking
          <script>, but a single one: cmEditor is created in the DOMContentLoaded callback a bit
          below, so it is enough for the bundle to finish running before that
          event (an ordinary in-order <script> guarantees this anyway). -->
-<!-- ==== TEMPORARY DEBUG CONSOLE ==== -->
-    <script>
-        (function () {
-            var maxLines = 300;
-            var MIN_HEIGHT = 120;
-            var MAX_HEIGHT_RATIO = 0.85;
-            var consoleHeight = Math.round(window.innerHeight * 0.32);
-            try {
-                var savedHeight = parseInt(localStorage.getItem('rsw_debug_height'), 10);
-                if (!isNaN(savedHeight)) consoleHeight = savedHeight;
-            } catch (e) { }
-
-            var box = document.createElement('div');
-            box.id = 'debugConsole';
-            box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;background:rgba(0,0,0,0.92);' +
-                'color:#0f0;font:11px/1.4 monospace;overflow-y:scroll;-webkit-overflow-scrolling:touch;' +
-                'touch-action:pan-y;overscroll-behavior:contain;z-index:999999;padding:18px 8px 6px 8px;' +
-                'box-sizing:border-box;white-space:pre-wrap;word-break:break-all;border-top:2px solid #0f0;' +
-                'display:none;height:' + consoleHeight + 'px;';
-
-            // A grab strip on top of the console — dragging it up/down
-            // changes its height (like a draggable bottom sheet).
-            // position:absolute inside a position:fixed parent doesn't scroll
-            // with the log content — it stays glued to the top edge.
-            var handle = document.createElement('div');
-            handle.id = 'debugConsoleHandle';
-            handle.style.cssText = 'position:absolute;top:0;left:0;right:0;height:16px;cursor:ns-resize;' +
-                'display:flex;align-items:center;justify-content:center;touch-action:none;' +
-                'background:rgba(0,0,0,0.92);z-index:1;';
-            handle.innerHTML = '<div style="width:36px;height:4px;border-radius:2px;background:#0f0;opacity:0.6;"></div>';
-
-            var toggle = document.createElement('button');
-            toggle.textContent = '🐞';
-            toggle.style.cssText = 'position:fixed;right:8px;z-index:1000000;width:36px;' +
-                'height:36px;border-radius:50%;background:#222;color:#0f0;border:1px solid #0f0;font-size:16px;' +
-                'touch-action:none;';
-
-            // Buttons for quickly scrolling the log up/down — visible only while the console is open.
-            var btnStyle = 'position:fixed;right:8px;z-index:1000001;width:36px;height:36px;border-radius:50%;' +
-                'background:#222;color:#0f0;border:1px solid #0f0;font-size:16px;display:none;';
-            var btnTop = document.createElement('button');
-            btnTop.textContent = '⬆';
-            btnTop.style.cssText = btnStyle;
-            btnTop.onclick = function () { box.scrollTop = 0; };
-            var btnBottom = document.createElement('button');
-            btnBottom.textContent = '⬇';
-            btnBottom.style.cssText = btnStyle;
-            btnBottom.onclick = function () { box.scrollTop = box.scrollHeight; };
-
-            // The console height determines where the toggle button and
-            // the scroll buttons hang above it — recomputed on every height change.
-            // All three buttons are placed ABOVE the console (bottom = consoleHeight + 8),
-            // in one row, so that the console doesn't cover them.
-            function layoutForHeight() {
-                box.style.height = consoleHeight + 'px';
-                btnTop.style.bottom = (consoleHeight + 8) + 'px';
-                btnTop.style.right = '52px';
-                btnBottom.style.bottom = (consoleHeight + 8) + 'px';
-                btnBottom.style.right = '96px';
-                if (!toggleHasCustomPos) {
-                    toggle.style.left = 'auto';
-                    toggle.style.top = 'auto';
-                    toggle.style.bottom = (consoleHeight + 8) + 'px';
-                }
-            }
-
-            function saveHeight() {
-                try { localStorage.setItem('rsw_debug_height', String(consoleHeight)); } catch (e) { }
-            }
-
-            // --- Dragging the grab strip: changing the console height ---
+        <!-- ==== TEMPORARY DEBUG CONSOLE ==== -->
+        <script>
             (function () {
-                var dragging = false;
-                var startY = 0;
-                var startHeight = 0;
-                handle.addEventListener('pointerdown', function (e) {
-                    dragging = true;
-                    startY = e.clientY;
-                    startHeight = consoleHeight;
-                    try { handle.setPointerCapture(e.pointerId); } catch (err) { }
-                });
-                handle.addEventListener('pointermove', function (e) {
-                    if (!dragging) return;
-                    var dy = e.clientY - startY;
-                    var maxHeight = Math.round(window.innerHeight * MAX_HEIGHT_RATIO);
-                    consoleHeight = Math.max(MIN_HEIGHT, Math.min(startHeight - dy, maxHeight));
-                    layoutForHeight();
-                });
-                function endHandleDrag() {
-                    if (!dragging) return;
-                    dragging = false;
-                    saveHeight();
-                }
-                handle.addEventListener('pointerup', endHandleDrag);
-                handle.addEventListener('pointercancel', endHandleDrag);
-            })();
-
-            // --- Dragging the 🐞 button anywhere on the screen (like a mod-menu icon) ---
-            var toggleHasCustomPos = false;
-            (function () {
-                var DRAG_THRESHOLD = 6;
-                var dragging = false;
-                var moved = false;
-                var startX = 0, startY = 0;
-                var startRight = 0, startBottom = 0;
-
+                var maxLines = 300;
+                var MIN_HEIGHT = 120;
+                var MAX_HEIGHT_RATIO = 0.85;
+                var consoleHeight = Math.round(window.innerHeight * 0.32);
                 try {
-                    var saved = JSON.parse(localStorage.getItem('rsw_debug_btn_pos') || 'null');
-                    if (saved && typeof saved.right === 'number' && typeof saved.bottom === 'number') {
-                        toggleHasCustomPos = true;
-                        applyTogglePos(saved.right, saved.bottom);
-                    }
-                } catch (e) { }
+                    var savedHeight = parseInt(localStorage.getItem('rsw_debug_height'), 10);
+                    if (!isNaN(savedHeight)) consoleHeight = savedHeight;
+                } catch (e) {}
 
-                function applyTogglePos(right, bottom) {
-                    var maxRight = window.innerWidth - 36 - 4;
-                    var maxBottom = window.innerHeight - 36 - 4;
-                    right = Math.max(4, Math.min(right, maxRight));
-                    bottom = Math.max(4, Math.min(bottom, maxBottom));
-                    toggle.style.left = 'auto';
-                    toggle.style.top = 'auto';
-                    toggle.style.right = right + 'px';
-                    toggle.style.bottom = bottom + 'px';
-                    return { right: right, bottom: bottom };
-                }
+                var box = document.createElement('div');
+                box.id = 'debugConsole';
+                box.style.cssText =
+                    'position:fixed;left:0;right:0;bottom:0;background:rgba(0,0,0,0.92);' +
+                    'color:#0f0;font:11px/1.4 monospace;overflow-y:scroll;-webkit-overflow-scrolling:touch;' +
+                    'touch-action:pan-y;overscroll-behavior:contain;z-index:999999;padding:18px 8px 6px 8px;' +
+                    'box-sizing:border-box;white-space:pre-wrap;word-break:break-all;border-top:2px solid #0f0;' +
+                    'display:none;height:' +
+                    consoleHeight +
+                    'px;';
 
-                toggle.addEventListener('pointerdown', function (e) {
-                    dragging = true;
-                    moved = false;
-                    startX = e.clientX;
-                    startY = e.clientY;
-                    var rect = toggle.getBoundingClientRect();
-                    startRight = window.innerWidth - rect.right;
-                    startBottom = window.innerHeight - rect.bottom;
-                    try { toggle.setPointerCapture(e.pointerId); } catch (err) { }
-                });
+                // A grab strip on top of the console — dragging it up/down
+                // changes its height (like a draggable bottom sheet).
+                // position:absolute inside a position:fixed parent doesn't scroll
+                // with the log content — it stays glued to the top edge.
+                var handle = document.createElement('div');
+                handle.id = 'debugConsoleHandle';
+                handle.style.cssText =
+                    'position:absolute;top:0;left:0;right:0;height:16px;cursor:ns-resize;' +
+                    'display:flex;align-items:center;justify-content:center;touch-action:none;' +
+                    'background:rgba(0,0,0,0.92);z-index:1;';
+                handle.innerHTML =
+                    '<div style="width:36px;height:4px;border-radius:2px;background:#0f0;opacity:0.6;"></div>';
 
-                toggle.addEventListener('pointermove', function (e) {
-                    if (!dragging) return;
-                    var dx = e.clientX - startX;
-                    var dy = e.clientY - startY;
-                    if (!moved && (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD)) moved = true;
-                    if (moved) {
-                        toggleHasCustomPos = true;
-                        applyTogglePos(startRight - dx, startBottom - dy);
-                    }
-                });
-
-                function endToggleDrag(e) {
-                    if (!dragging) return;
-                    dragging = false;
-                    if (moved) {
-                        var rect = toggle.getBoundingClientRect();
-                        var pos = { right: window.innerWidth - rect.right, bottom: window.innerHeight - rect.bottom };
-                        try { localStorage.setItem('rsw_debug_btn_pos', JSON.stringify(pos)); } catch (err) { }
-                        // Don't let the same gesture also fire as a click (open/close the console).
-                        var suppressClick = function (ev) { ev.stopPropagation(); ev.preventDefault(); };
-                        toggle.addEventListener('click', suppressClick, { capture: true, once: true });
-                    }
-                }
-                toggle.addEventListener('pointerup', endToggleDrag);
-                toggle.addEventListener('pointercancel', endToggleDrag);
-                // In the debug console initialization code:
-                toggle.style.cssText = 'position:fixed;right:8px;z-index:10000000;width:36px;' +
+                var toggle = document.createElement('button');
+                toggle.textContent = '🐞';
+                toggle.style.cssText =
+                    'position:fixed;right:8px;z-index:1000000;width:36px;' +
                     'height:36px;border-radius:50%;background:#222;color:#0f0;border:1px solid #0f0;font-size:16px;' +
-                    'touch-action:none;cursor:pointer;';
-            })();
+                    'touch-action:none;';
 
-            toggle.onclick = function () {
-                var show = box.style.display === 'none';
-                box.style.display = show ? 'block' : 'none';
-                btnTop.style.display = show ? 'block' : 'none';
-                btnBottom.style.display = show ? 'block' : 'none';
-                if (show) box.scrollTop = box.scrollHeight;
-            };
-
-            function addLine(text, color) {
-                // Auto-scroll down only if the user was already at the bottom —
-                // otherwise they couldn't scroll the log up by hand during a stream
-                // of new messages (as it normally works on a page/in chats).
-                var wasAtBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-                var line = document.createElement('div');
-                if (color) line.style.color = color;
-                line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + text;
-                box.appendChild(line);
-                while (box.children.length > maxLines) box.removeChild(box.firstChild);
-                if (wasAtBottom) box.scrollTop = box.scrollHeight;
-            }
-
-            function toText(a) {
-                try {
-                    if (typeof a === 'string') return a;
-                    if (a instanceof Error) return a.stack || a.message;
-                    return JSON.stringify(a);
-                } catch (e) { return String(a); }
-            }
-
-            ['log', 'info', 'warn', 'error', 'debug'].forEach(function (level) {
-                var orig = console[level];
-                console[level] = function () {
-                    var args = Array.prototype.slice.call(arguments).map(toText).join(' ');
-                    var prefix = level === 'error' ? '❌ ' : (level === 'warn' ? '⚠️ ' : '');
-                    var color = level === 'error' ? '#f66' : (level === 'warn' ? '#fd6' : (level === 'debug' ? '#6cf' : '#0f0'));
-                    addLine(prefix + args, color);
-                    orig.apply(console, arguments);
+                // Buttons for quickly scrolling the log up/down — visible only while the console is open.
+                var btnStyle =
+                    'position:fixed;right:8px;z-index:1000001;width:36px;height:36px;border-radius:50%;' +
+                    'background:#222;color:#0f0;border:1px solid #0f0;font-size:16px;display:none;';
+                var btnTop = document.createElement('button');
+                btnTop.textContent = '⬆';
+                btnTop.style.cssText = btnStyle;
+                btnTop.onclick = function () {
+                    box.scrollTop = 0;
                 };
-            });
+                var btnBottom = document.createElement('button');
+                btnBottom.textContent = '⬇';
+                btnBottom.style.cssText = btnStyle;
+                btnBottom.onclick = function () {
+                    box.scrollTop = box.scrollHeight;
+                };
 
-            // Also catch resource load errors (broken <script src>/<link>/<img>) —
-            // exactly this is needed for diagnosing an offline launch.
-            window.addEventListener('error', function (e) {
-                var t = e.target;
-                if (t && t !== window && t.getAttribute && t.getAttribute('data-nolog')) {
-                    return;   // Toolbox thumbnails etc.: the error must not clutter Output
+                // The console height determines where the toggle button and
+                // the scroll buttons hang above it — recomputed on every height change.
+                // All three buttons are placed ABOVE the console (bottom = consoleHeight + 8),
+                // in one row, so that the console doesn't cover them.
+                function layoutForHeight() {
+                    box.style.height = consoleHeight + 'px';
+                    btnTop.style.bottom = consoleHeight + 8 + 'px';
+                    btnTop.style.right = '52px';
+                    btnBottom.style.bottom = consoleHeight + 8 + 'px';
+                    btnBottom.style.right = '96px';
+                    if (!toggleHasCustomPos) {
+                        toggle.style.left = 'auto';
+                        toggle.style.top = 'auto';
+                        toggle.style.bottom = consoleHeight + 8 + 'px';
+                    }
                 }
-                if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK' || t.tagName === 'IMG')) {
-                    addLine('❌ Failed to load resource: ' + (t.src || t.href), '#f66');
-                } else if (t && t !== window && (t.tagName === 'VIDEO' || t.tagName === 'AUDIO' || t.tagName === 'SOURCE')) {
-                    // A <video>/<audio> load error (a broken source) — this is
-                    // an ordinary Event, not an ErrorEvent: it has no message/
-                    // filename/lineno, so previously it fell through into the branch
-                    // below and turned into a useless "JS error @ :". We take the
-                    // error code from el.error (MediaError) so it is visible
-                    // what is really wrong with the media.
-                    var mediaErr = t.error;
-                    var mediaErrNames = { 1: 'ABORTED', 2: 'NETWORK', 3: 'DECODE', 4: 'SRC_NOT_SUPPORTED' };
-                    var code = mediaErr ? (mediaErr.code + ' ' + (mediaErrNames[mediaErr.code] || '')) : '?';
-                    addLine('❌ Media load error (' + t.tagName.toLowerCase() + ', code ' + code + '): ' + (t.currentSrc || t.src || ''), '#f66');
-                } else {
-                    addLine('❌ ' + (e.message || 'JS error') + ' @ ' + (e.filename || '') + ':' + (e.lineno || ''), '#f66');
+
+                function saveHeight() {
+                    try {
+                        localStorage.setItem('rsw_debug_height', String(consoleHeight));
+                    } catch (e) {}
                 }
-            }, true);
 
-            window.addEventListener('unhandledrejection', function (e) {
-                addLine('❌ Unhandled promise rejection: ' + toText(e.reason), '#f66');
-            });
+                // --- Dragging the grab strip: changing the console height ---
+                (function () {
+                    var dragging = false;
+                    var startY = 0;
+                    var startHeight = 0;
+                    handle.addEventListener('pointerdown', function (e) {
+                        dragging = true;
+                        startY = e.clientY;
+                        startHeight = consoleHeight;
+                        try {
+                            handle.setPointerCapture(e.pointerId);
+                        } catch (err) {}
+                    });
+                    handle.addEventListener('pointermove', function (e) {
+                        if (!dragging) return;
+                        var dy = e.clientY - startY;
+                        var maxHeight = Math.round(window.innerHeight * MAX_HEIGHT_RATIO);
+                        consoleHeight = Math.max(MIN_HEIGHT, Math.min(startHeight - dy, maxHeight));
+                        layoutForHeight();
+                    });
+                    function endHandleDrag() {
+                        if (!dragging) return;
+                        dragging = false;
+                        saveHeight();
+                    }
+                    handle.addEventListener('pointerup', endHandleDrag);
+                    handle.addEventListener('pointercancel', endHandleDrag);
+                })();
 
-            box.appendChild(handle);
-            document.body.appendChild(box);
-            document.body.appendChild(toggle);
-            document.body.appendChild(btnTop);
-            document.body.appendChild(btnBottom);
-            box.addEventListener('touchmove', function (e) { e.stopPropagation(); }, { passive: true });
-            layoutForHeight();
-            addLine('Debug console started (Roblox Studio Web)');
-        })();
-    </script>
-    <!-- ==== END OF TEMPORARY DEBUG CONSOLE ==== -->
-    <script>
-        (function () {
-            var of = window.fetch;
-            if (!of) return;
-            window.fetch = function (input, init) {
-                var url = typeof input === 'string' ? input : (input && input.url) || '';
-                return of.apply(this, arguments).then(function (r) {
-                    if (!r.ok) console.warn('HTTP ' + r.status + ' ' + url);
-                    return r;
-                }, function (e) {
-                    console.error('fetch fail ' + url + ': ' + e);
-                    throw e;
+                // --- Dragging the 🐞 button anywhere on the screen (like a mod-menu icon) ---
+                var toggleHasCustomPos = false;
+                (function () {
+                    var DRAG_THRESHOLD = 6;
+                    var dragging = false;
+                    var moved = false;
+                    var startX = 0,
+                        startY = 0;
+                    var startRight = 0,
+                        startBottom = 0;
+
+                    try {
+                        var saved = JSON.parse(localStorage.getItem('rsw_debug_btn_pos') || 'null');
+                        if (saved && typeof saved.right === 'number' && typeof saved.bottom === 'number') {
+                            toggleHasCustomPos = true;
+                            applyTogglePos(saved.right, saved.bottom);
+                        }
+                    } catch (e) {}
+
+                    function applyTogglePos(right, bottom) {
+                        var maxRight = window.innerWidth - 36 - 4;
+                        var maxBottom = window.innerHeight - 36 - 4;
+                        right = Math.max(4, Math.min(right, maxRight));
+                        bottom = Math.max(4, Math.min(bottom, maxBottom));
+                        toggle.style.left = 'auto';
+                        toggle.style.top = 'auto';
+                        toggle.style.right = right + 'px';
+                        toggle.style.bottom = bottom + 'px';
+                        return { right: right, bottom: bottom };
+                    }
+
+                    toggle.addEventListener('pointerdown', function (e) {
+                        dragging = true;
+                        moved = false;
+                        startX = e.clientX;
+                        startY = e.clientY;
+                        var rect = toggle.getBoundingClientRect();
+                        startRight = window.innerWidth - rect.right;
+                        startBottom = window.innerHeight - rect.bottom;
+                        try {
+                            toggle.setPointerCapture(e.pointerId);
+                        } catch (err) {}
+                    });
+
+                    toggle.addEventListener('pointermove', function (e) {
+                        if (!dragging) return;
+                        var dx = e.clientX - startX;
+                        var dy = e.clientY - startY;
+                        if (!moved && (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD)) moved = true;
+                        if (moved) {
+                            toggleHasCustomPos = true;
+                            applyTogglePos(startRight - dx, startBottom - dy);
+                        }
+                    });
+
+                    function endToggleDrag(e) {
+                        if (!dragging) return;
+                        dragging = false;
+                        if (moved) {
+                            var rect = toggle.getBoundingClientRect();
+                            var pos = {
+                                right: window.innerWidth - rect.right,
+                                bottom: window.innerHeight - rect.bottom,
+                            };
+                            try {
+                                localStorage.setItem('rsw_debug_btn_pos', JSON.stringify(pos));
+                            } catch (err) {}
+                            // Don't let the same gesture also fire as a click (open/close the console).
+                            var suppressClick = function (ev) {
+                                ev.stopPropagation();
+                                ev.preventDefault();
+                            };
+                            toggle.addEventListener('click', suppressClick, { capture: true, once: true });
+                        }
+                    }
+                    toggle.addEventListener('pointerup', endToggleDrag);
+                    toggle.addEventListener('pointercancel', endToggleDrag);
+                    // In the debug console initialization code:
+                    toggle.style.cssText =
+                        'position:fixed;right:8px;z-index:10000000;width:36px;' +
+                        'height:36px;border-radius:50%;background:#222;color:#0f0;border:1px solid #0f0;font-size:16px;' +
+                        'touch-action:none;cursor:pointer;';
+                })();
+
+                toggle.onclick = function () {
+                    var show = box.style.display === 'none';
+                    box.style.display = show ? 'block' : 'none';
+                    btnTop.style.display = show ? 'block' : 'none';
+                    btnBottom.style.display = show ? 'block' : 'none';
+                    if (show) box.scrollTop = box.scrollHeight;
+                };
+
+                function addLine(text, color) {
+                    // Auto-scroll down only if the user was already at the bottom —
+                    // otherwise they couldn't scroll the log up by hand during a stream
+                    // of new messages (as it normally works on a page/in chats).
+                    var wasAtBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+                    var line = document.createElement('div');
+                    if (color) line.style.color = color;
+                    line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + text;
+                    box.appendChild(line);
+                    while (box.children.length > maxLines) box.removeChild(box.firstChild);
+                    if (wasAtBottom) box.scrollTop = box.scrollHeight;
+                }
+
+                function toText(a) {
+                    try {
+                        if (typeof a === 'string') return a;
+                        if (a instanceof Error) return a.stack || a.message;
+                        return JSON.stringify(a);
+                    } catch (e) {
+                        return String(a);
+                    }
+                }
+
+                ['log', 'info', 'warn', 'error', 'debug'].forEach(function (level) {
+                    var orig = console[level];
+                    console[level] = function () {
+                        var args = Array.prototype.slice.call(arguments).map(toText).join(' ');
+                        var prefix = level === 'error' ? '❌ ' : level === 'warn' ? '⚠️ ' : '';
+                        var color =
+                            level === 'error'
+                                ? '#f66'
+                                : level === 'warn'
+                                  ? '#fd6'
+                                  : level === 'debug'
+                                    ? '#6cf'
+                                    : '#0f0';
+                        addLine(prefix + args, color);
+                        orig.apply(console, arguments);
+                    };
                 });
-            };
-        })();
-    </script>
 
-    <script src="vendor/cm6-bundle.min.js"></script>
+                // Also catch resource load errors (broken <script src>/<link>/<img>) —
+                // exactly this is needed for diagnosing an offline launch.
+                window.addEventListener(
+                    'error',
+                    function (e) {
+                        var t = e.target;
+                        if (t && t !== window && t.getAttribute && t.getAttribute('data-nolog')) {
+                            return; // Toolbox thumbnails etc.: the error must not clutter Output
+                        }
+                        if (
+                            t &&
+                            t !== window &&
+                            (t.tagName === 'SCRIPT' || t.tagName === 'LINK' || t.tagName === 'IMG')
+                        ) {
+                            addLine('❌ Failed to load resource: ' + (t.src || t.href), '#f66');
+                        } else if (
+                            t &&
+                            t !== window &&
+                            (t.tagName === 'VIDEO' || t.tagName === 'AUDIO' || t.tagName === 'SOURCE')
+                        ) {
+                            // A <video>/<audio> load error (a broken source) — this is
+                            // an ordinary Event, not an ErrorEvent: it has no message/
+                            // filename/lineno, so previously it fell through into the branch
+                            // below and turned into a useless "JS error @ :". We take the
+                            // error code from el.error (MediaError) so it is visible
+                            // what is really wrong with the media.
+                            var mediaErr = t.error;
+                            var mediaErrNames = { 1: 'ABORTED', 2: 'NETWORK', 3: 'DECODE', 4: 'SRC_NOT_SUPPORTED' };
+                            var code = mediaErr ? mediaErr.code + ' ' + (mediaErrNames[mediaErr.code] || '') : '?';
+                            addLine(
+                                '❌ Media load error (' +
+                                    t.tagName.toLowerCase() +
+                                    ', code ' +
+                                    code +
+                                    '): ' +
+                                    (t.currentSrc || t.src || ''),
+                                '#f66'
+                            );
+                        } else {
+                            addLine(
+                                '❌ ' + (e.message || 'JS error') + ' @ ' + (e.filename || '') + ':' + (e.lineno || ''),
+                                '#f66'
+                            );
+                        }
+                    },
+                    true
+                );
 
+                window.addEventListener('unhandledrejection', function (e) {
+                    addLine('❌ Unhandled promise rejection: ' + toText(e.reason), '#f66');
+                });
 
-    <script src="script.js"></script>
-    <script src="assistant.js"></script>
-    <script src="collab.js"></script>
-    <script src="anim.js"></script>
-    <script src="cloud.js"></script>
-    <script src="material.js"></script>
-    <script src="plugins.js"></script>
-    <!-- show-hint.min.js/lua-hint.js (CodeMirror 5 addon) are no longer needed —
+                box.appendChild(handle);
+                document.body.appendChild(box);
+                document.body.appendChild(toggle);
+                document.body.appendChild(btnTop);
+                document.body.appendChild(btnBottom);
+                box.addEventListener(
+                    'touchmove',
+                    function (e) {
+                        e.stopPropagation();
+                    },
+                    { passive: true }
+                );
+                layoutForHeight();
+                addLine('Debug console started (Roblox Studio Web)');
+            })();
+        </script>
+        <!-- ==== END OF TEMPORARY DEBUG CONSOLE ==== -->
+        <script>
+            (function () {
+                var of = window.fetch;
+                if (!of) return;
+                window.fetch = function (input, init) {
+                    var url = typeof input === 'string' ? input : (input && input.url) || '';
+                    return of.apply(this, arguments).then(
+                        function (r) {
+                            if (!r.ok) console.warn('HTTP ' + r.status + ' ' + url);
+                            return r;
+                        },
+                        function (e) {
+                            console.error('fetch fail ' + url + ': ' + e);
+                            throw e;
+                        }
+                    );
+                };
+            })();
+        </script>
+
+        <script src="vendor/cm6-bundle.min.js"></script>
+
+        <script src="script.js"></script>
+        <script src="assistant.js"></script>
+        <script src="collab.js"></script>
+        <script src="anim.js"></script>
+        <script src="cloud.js"></script>
+        <script src="material.js"></script>
+        <script src="plugins.js"></script>
+        <!-- show-hint.min.js/lua-hint.js (CodeMirror 5 addon) are no longer needed —
          autocompletion is now built into the CM6 bundle (@codemirror/autocomplete),
          see entry.mjs. -->
-</body>
-
+    </body>
 </html>

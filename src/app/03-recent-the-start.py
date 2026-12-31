@@ -26,8 +26,11 @@ def _recents_load():
 
 
 def _recents_key(e):
-    return ('file', os.path.normcase(str(e.get('path', '')))) if e.get('kind') == 'file' \
+    return (
+        ('file', os.path.normcase(str(e.get('path', ''))))
+        if e.get('kind') == 'file'
         else ('roblox', str(e.get('placeId', '')))
+    )
 
 
 def _recents_save(items):
@@ -39,8 +42,9 @@ def _recents_save(items):
     os.replace(tmp, d / 'recent_files.json')
     cd = _recents_copy_dir()
     if cd.is_dir():
-        keep = {os.path.normcase(os.path.realpath(e['path'])) for e in items
-                if e.get('kind') == 'file' and e.get('path')}
+        keep = {
+            os.path.normcase(os.path.realpath(e['path'])) for e in items if e.get('kind') == 'file' and e.get('path')
+        }
         for f in cd.iterdir():
             if f.is_file() and os.path.normcase(os.path.realpath(f)) not in keep:
                 try:
@@ -53,6 +57,7 @@ def _recents_add(entry):
     """Must not break the main scenario: any errors are swallowed."""
     try:
         import datetime
+
         entry['opened'] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
         items = [e for e in _recents_load() if _recents_key(e) != _recents_key(entry)]
         items.insert(0, entry)
@@ -63,7 +68,7 @@ def _recents_add(entry):
 
 def _recents_add_file(path, name=None):
     p = Path(path)
-    if not name:   # reopening: we keep the previous (original) name of the entry
+    if not name:  # reopening: we keep the previous (original) name of the entry
         key = ('file', os.path.normcase(str(p)))
         name = next((e.get('name') for e in _recents_load() if _recents_key(e) == key), None)
     _recents_add({'kind': 'file', 'path': str(p), 'name': name or p.name})
@@ -76,7 +81,9 @@ def api_recents_remove():
     body = request.get_json(silent=True) or {}
     kind = body.get('kind')
     if kind not in ('file', 'roblox'):
-        return jsonify({'ok': False, 'error': _alang('kind должен быть file или roblox', 'kind must be file or roblox')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('kind должен быть file или roblox', 'kind must be file or roblox')}
+        ), 400
     probe = {'kind': kind, 'path': body.get('path', ''), 'placeId': body.get('placeId', '')}
     key = _recents_key(probe)
     items = _recents_load()
@@ -104,7 +111,9 @@ def api_recents():
 def api_open():
     body = request.json or {}
     path = body.get('path', '')
-    shown = (body.get('name') or '').strip() or None   # the real file name (Android hands over a copy imported_<digits>.rbxl)
+    shown = (
+        body.get('name') or ''
+    ).strip() or None  # the real file name (Android hands over a copy imported_<digits>.rbxl)
     try:
         parsed = parse_rbxl(path)
         state['parsed'] = parsed
@@ -123,7 +132,7 @@ def api_open_upload():
     index.html) — used everywhere except the Android APK with the SAF bridge (there
     Kotlin already puts the file into the app's private storage and passes
     the ordinary /api/open a real path on disk).
-    
+
     Unlike /api/open, a path on the SERVER's disk for a file chosen by
     the user doesn't exist here in principle — the browser hands over only
     BYTES (this applies to desktop too: the server and the browser tab are physically
@@ -154,9 +163,10 @@ def api_open_upload():
         # saveFile() opens "Save as" itself instead of a silent write into a
         # vanished temp file.
         state['file_path'] = None
-        try:   # a copy for the «recent» list (the upload has no path on disk)
+        try:  # a copy for the «recent» list (the upload has no path on disk)
             if os.path.getsize(tmp_path) <= RECENTS_MAX_COPY:
                 import shutil
+
                 safe = _re.sub(r'[^\w.\- ]', '_', Path(file.filename).name)[:120] or 'place.rbxl'
                 cd = _recents_copy_dir()
                 cd.mkdir(parents=True, exist_ok=True)
@@ -165,11 +175,13 @@ def api_open_upload():
                 _recents_add_file(dst, name=Path(file.filename).name)
         except Exception:
             traceback.print_exc()
-        return jsonify({
-            'ok': True,
-            'count': len(parsed['referent_to_class']),
-            'name': file.filename,
-        })
+        return jsonify(
+            {
+                'ok': True,
+                'count': len(parsed['referent_to_class']),
+                'name': file.filename,
+            }
+        )
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 400
     finally:
@@ -190,7 +202,7 @@ def _rbx_get_place_bytes_cookie(place_id, version=None):
     if version:
         url += f'&version={int(version)}'
     r = _req.Request(url, headers=_roblox_headers())
-    with _req.urlopen(r, timeout=120) as resp:   # urllib follows the redirect to the CDN itself
+    with _req.urlopen(r, timeout=120) as resp:  # urllib follows the redirect to the CDN itself
         return _rbx_maybe_gunzip(resp.read())
 
 
@@ -204,8 +216,8 @@ def _rbx_get_place_bytes_key(place_id, version=None):
     if version:
         url += f'/version/{int(version)}'
     meta_req = _req.Request(
-        url, headers={'x-api-key': api_key, 'Accept': 'application/json',
-                      'Accept-Encoding': 'identity'})
+        url, headers={'x-api-key': api_key, 'Accept': 'application/json', 'Accept-Encoding': 'identity'}
+    )
     with _req.urlopen(meta_req, timeout=30) as resp:
         meta = json.loads(_rbx_maybe_gunzip(resp.read()).decode('utf-8', 'replace'))
     location = meta.get('location')
@@ -222,8 +234,7 @@ def _rbx_get_place_bytes(place_id, version=None):
     is configured; if configured but everything failed, raises
     RuntimeError with the reasons for each method (+ .status from HTTPError)."""
     errors, status = [], None
-    for name, fn in (('account sign-in', _rbx_get_place_bytes_cookie),
-                     ('Open Cloud key', _rbx_get_place_bytes_key)):
+    for name, fn in (('account sign-in', _rbx_get_place_bytes_cookie), ('Open Cloud key', _rbx_get_place_bytes_key)):
         try:
             data = fn(place_id, version)
         except _urlerr.HTTPError as e:
@@ -262,30 +273,35 @@ def _rbx_group_universes(archived='false', max_groups=30):
         gid, gname = g
         out, cursor = [], None
         for _ in range(3):
-            url = (f'https://develop.roblox.com/v1/groups/{gid}/universes'
-                   f'?isArchived={archived}&limit=50&sortOrder=Desc')
+            url = f'https://develop.roblox.com/v1/groups/{gid}/universes?isArchived={archived}&limit=50&sortOrder=Desc'
             if cursor:
                 url += '&cursor=' + _urlparse.quote(cursor)
             try:
                 dd = _rbx_get_json(url)
             except Exception:
-                return out      # no rights to the group / network — skip it
+                return out  # no rights to the group / network — skip it
             for u in (dd.get('data') or []) if isinstance(dd, dict) else []:
                 if not (u.get('id') and u.get('rootPlaceId')):
                     continue
-                out.append({
-                    'universeId': u['id'], 'placeId': u['rootPlaceId'],
-                    'name': u.get('name') or str(u['id']),
-                    'private': (u.get('privacyType') or 'Private') != 'Public',
-                    'updated': u.get('updated') or u.get('created') or '',
-                    'owner': gname or u.get('creatorName') or '',
-                    'group': True, 'icon': None})
+                out.append(
+                    {
+                        'universeId': u['id'],
+                        'placeId': u['rootPlaceId'],
+                        'name': u.get('name') or str(u['id']),
+                        'private': (u.get('privacyType') or 'Private') != 'Public',
+                        'updated': u.get('updated') or u.get('created') or '',
+                        'owner': gname or u.get('creatorName') or '',
+                        'group': True,
+                        'icon': None,
+                    }
+                )
             cursor = dd.get('nextPageCursor') if isinstance(dd, dict) else None
             if not cursor:
                 break
         return out
 
     from concurrent.futures import ThreadPoolExecutor
+
     res = []
     with ThreadPoolExecutor(max_workers=6) as ex:
         for part in ex.map(one, groups):
@@ -301,14 +317,18 @@ def api_roblox_experiences():
     thumbnails.roblox.com. We return up to 150, newest changes first.
     ?archived=1 — the Archive section (archived experiences)."""
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'needLogin': True,
-                        'error': _alang('Нужен вход в аккаунт Roblox', 'Roblox account sign-in is required')}), 401
+        return jsonify(
+            {
+                'ok': False,
+                'needLogin': True,
+                'error': _alang('Нужен вход в аккаунт Roblox', 'Roblox account sign-in is required'),
+            }
+        ), 401
     archived = 'true' if request.args.get('archived') in ('1', 'true') else 'false'
     items, cursor = [], None
     try:
         for _ in range(3):
-            url = ('https://develop.roblox.com/v1/user/universes'
-                   f'?isArchived={archived}&limit=50&sortOrder=Desc')
+            url = f'https://develop.roblox.com/v1/user/universes?isArchived={archived}&limit=50&sortOrder=Desc'
             if cursor:
                 url += '&cursor=' + _urlparse.quote(cursor)
             d = _rbx_get_json(url)
@@ -316,13 +336,17 @@ def api_roblox_experiences():
             for u in rows:
                 if not (u.get('id') and u.get('rootPlaceId')):
                     continue
-                items.append({
-                    'universeId': u['id'], 'placeId': u['rootPlaceId'],
-                    'name': u.get('name') or str(u['id']),
-                    'private': (u.get('privacyType') or 'Private') != 'Public',
-                    'updated': u.get('updated') or u.get('created') or '',
-                    'owner': u.get('creatorName') or '',
-                    'icon': None})
+                items.append(
+                    {
+                        'universeId': u['id'],
+                        'placeId': u['rootPlaceId'],
+                        'name': u.get('name') or str(u['id']),
+                        'private': (u.get('privacyType') or 'Private') != 'Public',
+                        'updated': u.get('updated') or u.get('created') or '',
+                        'owner': u.get('creatorName') or '',
+                        'icon': None,
+                    }
+                )
             cursor = d.get('nextPageCursor') if isinstance(d, dict) else None
             if not cursor:
                 break
@@ -345,11 +369,13 @@ def api_roblox_experiences():
     # icons (optional: on error placeholders remain)
     try:
         for i in range(0, len(items), 50):
-            chunk = items[i:i + 50]
+            chunk = items[i : i + 50]
             ids = ','.join(str(x['universeId']) for x in chunk)
-            d = _rbx_get_json('https://thumbnails.roblox.com/v1/games/icons'
-                              f'?universeIds={ids}&returnPolicy=PlaceHolder'
-                              '&size=256x256&format=Png&isCircular=false')
+            d = _rbx_get_json(
+                'https://thumbnails.roblox.com/v1/games/icons'
+                f'?universeIds={ids}&returnPolicy=PlaceHolder'
+                '&size=256x256&format=Png&isCircular=false'
+            )
             by_id = {r.get('targetId'): r for r in (d.get('data') or [])}
             for x in chunk:
                 r = by_id.get(x['universeId'])
@@ -366,15 +392,17 @@ def api_roblox_experiences():
 # or next to app.py). groupId — a Roblox group id: its games are pulled in automatically (public API),
 # games — manually pinned ({"name": "druns", "placeId": 123, "universeId": 456}; universeId is optional).
 STUDIO_GAMES_DEFAULT = {
-    'title': None,      # None — the title is taken from the interface translation (st_studio); a string — shown as is
+    'title': None,  # None — the title is taken from the interface translation (st_studio); a string — shown as is
     'groupId': 0,
     'games': [],
 }
 # The list is loaded FROM THE SERVER: a JSON in the repository (change the file, commit — everyone is updated without rebuilding the APK).
 # RSW_STUDIO_URL — your own link; "url" in a local studio_games.json overrides it too. No network — the last
 # successfully loaded copy (studio_games.cache.json in the data folder), then what is baked in above.
-STUDIO_GAMES_URL = os.environ.get('RSW_STUDIO_URL') or \
-    'https://raw.githubusercontent.com/suscersal/roblox-studio-web/main/studio_games.json'
+STUDIO_GAMES_URL = (
+    os.environ.get('RSW_STUDIO_URL')
+    or 'https://raw.githubusercontent.com/suscersal/roblox-studio-web/main/studio_games.json'
+)
 _STUDIO_REMOTE = {'at': 0.0, 'cfg': None}
 
 
@@ -386,8 +414,9 @@ def _studio_remote_config(url):
     cache_file = _recents_dir() / 'studio_games.cache.json'
     cfg = None
     try:
-        r = _req.Request(url, headers={'User-Agent': 'RbxStudioWeb', 'Accept': 'application/json',
-                                       'Cache-Control': 'no-cache'})
+        r = _req.Request(
+            url, headers={'User-Agent': 'RbxStudioWeb', 'Accept': 'application/json', 'Cache-Control': 'no-cache'}
+        )
         with _req.urlopen(r, timeout=6) as resp:
             data = json.loads(_rbx_maybe_gunzip(resp.read()).decode('utf-8', 'replace'))
         if isinstance(data, dict):
@@ -412,6 +441,7 @@ def _studio_remote_config(url):
 def _studio_config():
     """Order (each next one overrides the previous): what is baked into app.py → studio_games.json next to app.py (from the repository)
     → the list from the server → a manual studio_games.json in the app's data folder (if it is set separately, RSW_DATA_DIR)."""
+
     def read(f):
         try:
             if f.is_file():
@@ -448,11 +478,18 @@ def api_studio_games():
         if key in seen:
             return
         seen.add(key)
-        items.append({'name': str(name or place_id), 'placeId': place_id,
-                      'universeId': int(universe_id) if universe_id else '',
-                      'updated': updated or '', 'owner': owner or '', 'icon': None})
+        items.append(
+            {
+                'name': str(name or place_id),
+                'placeId': place_id,
+                'universeId': int(universe_id) if universe_id else '',
+                'updated': updated or '',
+                'owner': owner or '',
+                'icon': None,
+            }
+        )
 
-    for g in (cfg.get('games') or []):
+    for g in cfg.get('games') or []:
         if isinstance(g, dict) and g.get('placeId'):
             add(g.get('name'), g.get('placeId'), g.get('universeId'))
 
@@ -461,17 +498,21 @@ def api_studio_games():
     if group_id:
         try:
             cursor = None
-            for _ in range(10):     # previously only the first 50 games of a group were taken
-                url = (f'https://games.roblox.com/v2/groups/{int(group_id)}/games'
-                       '?accessFilter=2&limit=50&sortOrder=Desc')
+            for _ in range(10):  # previously only the first 50 games of a group were taken
+                url = f'https://games.roblox.com/v2/groups/{int(group_id)}/games?accessFilter=2&limit=50&sortOrder=Desc'
                 if cursor:
                     url += '&cursor=' + _urlparse.quote(cursor)
                 d = _rbx_get_json(url)
-                for u in (d.get('data') or []):
+                for u in d.get('data') or []:
                     root = (u.get('rootPlace') or {}).get('id')
                     if u.get('id') and root:
-                        add(u.get('name'), root, u.get('id'), u.get('updated') or u.get('created') or '',
-                            (u.get('creator') or {}).get('name') or '')
+                        add(
+                            u.get('name'),
+                            root,
+                            u.get('id'),
+                            u.get('updated') or u.get('created') or '',
+                            (u.get('creator') or {}).get('name') or '',
+                        )
                 cursor = d.get('nextPageCursor') if isinstance(d, dict) else None
                 if not cursor:
                     break
@@ -495,11 +536,13 @@ def api_studio_games():
     try:
         with_u = [x for x in items if x['universeId']]
         for i in range(0, len(with_u), 50):
-            chunk = with_u[i:i + 50]
+            chunk = with_u[i : i + 50]
             ids = ','.join(str(x['universeId']) for x in chunk)
-            d = _rbx_get_json('https://thumbnails.roblox.com/v1/games/icons'
-                              f'?universeIds={ids}&returnPolicy=PlaceHolder'
-                              '&size=256x256&format=Png&isCircular=false')
+            d = _rbx_get_json(
+                'https://thumbnails.roblox.com/v1/games/icons'
+                f'?universeIds={ids}&returnPolicy=PlaceHolder'
+                '&size=256x256&format=Png&isCircular=false'
+            )
             by_id = {r.get('targetId'): r for r in (d.get('data') or [])}
             for x in chunk:
                 r = by_id.get(x['universeId'])
@@ -507,9 +550,17 @@ def api_studio_games():
                     x['icon'] = r['imageUrl']
     except Exception:
         pass
-    return jsonify({'ok': True, 'title': cfg.get('title') or None, 'games': items,
-                    'configured': bool(group_id or cfg.get('games')), 'groupError': group_err,
-                    'auto': auto, 'needLogin': need_login})
+    return jsonify(
+        {
+            'ok': True,
+            'title': cfg.get('title') or None,
+            'games': items,
+            'configured': bool(group_id or cfg.get('games')),
+            'groupError': group_err,
+            'auto': auto,
+            'needLogin': need_login,
+        }
+    )
 
 
 _DOH_CACHE = {}
@@ -520,9 +571,11 @@ def _doh_resolve(host):
     if host in _DOH_CACHE:
         return _DOH_CACHE[host]
     last = None
-    for url in ('https://1.1.1.1/dns-query?name=%s&type=A' % host,
-                'https://8.8.8.8/resolve?name=%s&type=A' % host,
-                'https://dns.google/resolve?name=%s&type=A' % host):
+    for url in (
+        'https://1.1.1.1/dns-query?name=%s&type=A' % host,
+        'https://8.8.8.8/resolve?name=%s&type=A' % host,
+        'https://dns.google/resolve?name=%s&type=A' % host,
+    ):
         try:
             rq = _req.Request(url, headers={'Accept': 'application/dns-json'})
             with _req.urlopen(rq, timeout=8) as resp:
@@ -539,15 +592,18 @@ def _doh_resolve(host):
 
 def _fetch_via_doh(pu, hdr):
     import socket as _sock, ssl as _ssl, http.client as _hc
+
     host = pu.hostname
     path = (pu.path or '/') + ('?' + pu.query if pu.query else '')
     err = None
     for ip in _doh_resolve(host):
         try:
+
             class _IPConn(_hc.HTTPSConnection):
                 def connect(self_):
                     sk = _sock.create_connection((ip, 443), 15)
                     self_.sock = self_._context.wrap_socket(sk, server_hostname=host)
+
             conn = _IPConn(host, timeout=15, context=_ssl.create_default_context())
             h = dict(hdr)
             h['Host'] = host
@@ -563,7 +619,7 @@ def _fetch_via_doh(pu, hdr):
 
 
 _THUMB_CACHE = {}
-_THUMB_FAIL = {}   # url -> when the last fetch failed (see api_roblox_thumb)
+_THUMB_FAIL = {}  # url -> when the last fetch failed (see api_roblox_thumb)
 _THUMB_CACHE_MAX = 400
 
 
@@ -571,7 +627,8 @@ _THUMB_CACHE_MAX = 400
 def api_user_thumb():
     """A user's avatar picture for rbxthumb://type=Avatar...: looked up by UserId, served through /api/roblox/thumb."""
     kind = {'avatarheadshot': 'avatar-headshot', 'avatarbust': 'avatar-bust', 'avatar': 'avatar'}.get(
-        request.args.get('type', '').lower())
+        request.args.get('type', '').lower()
+    )
     uid = request.args.get('id', '')
     if not kind or not uid.isdigit():
         return Response('bad request', status=400)
@@ -607,10 +664,10 @@ def api_roblox_thumb():
         if failed_at and time.time() - failed_at < 30:
             # failed a moment ago (a VPN/network that cuts TLS): don't wait for the attempts again on every request
             return Response('thumb fetch failed recently, retrying later', status=502)
-        hdr = dict(ROBLOX_HEADERS_BASE)       # without the cookie: the CDN doesn't need it
+        hdr = dict(ROBLOX_HEADERS_BASE)  # without the cookie: the CDN doesn't need it
         hdr['Referer'] = 'https://www.roblox.com/'
         hdr['Accept'] = 'image/avif,image/webp,image/png,image/*;q=0.8'
-        hdr.pop('Accept-Encoding', None)      # we return the image as is, without gzip
+        hdr.pop('Accept-Encoding', None)  # we return the image as is, without gzip
         data = None
         last = None
         # "SSL: UNEXPECTED_EOF" is usually a transient cut of the connection (VPN, mobile network): a couple of retries fix it
@@ -645,9 +702,11 @@ def api_roblox_thumb():
 
 
 _TB_THUMB_CACHE = {}
-_TB_THUMB_SEM = _threading.Semaphore(4)   # we don't flood the network with 24 simultaneous thumbnail requests
-_TB_PLACEHOLDER = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 150"><rect width="150" height="150" fill="#111827"/>'
-                   '<text x="75" y="95" font-size="56" text-anchor="middle">\U0001F9F0</text></svg>')
+_TB_THUMB_SEM = _threading.Semaphore(4)  # we don't flood the network with 24 simultaneous thumbnail requests
+_TB_PLACEHOLDER = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 150"><rect width="150" height="150" fill="#111827"/>'
+    '<text x="75" y="95" font-size="56" text-anchor="middle">\U0001f9f0</text></svg>'
+)
 
 
 @flask_app.route('/api/toolbox/thumb/<int:asset_id>')
@@ -662,8 +721,11 @@ def api_toolbox_thumb(asset_id):
             data = _TB_THUMB_CACHE.get(key)
             if data is None:
                 try:
-                    d = _rbx_get_json('https://thumbnails.roblox.com/v1/assets?assetIds=' + key +
-                                      '&returnPolicy=PlaceHolder&size=150x150&format=Png&isCircular=false')
+                    d = _rbx_get_json(
+                        'https://thumbnails.roblox.com/v1/assets?assetIds='
+                        + key
+                        + '&returnPolicy=PlaceHolder&size=150x150&format=Png&isCircular=false'
+                    )
                     row = (d.get('data') or [{}])[0] if isinstance(d, dict) else {}
                     if row.get('state') == 'Completed' and row.get('imageUrl'):
                         data = _rbx_get_bytes(row['imageUrl'])
@@ -687,16 +749,20 @@ def api_roblox_experience_places():
     """Places inside an Experience (many have one — then the client opens it right away)."""
     um = _re.search(r'\d+', request.args.get('universeId', ''))
     if not um:
-        return jsonify({'ok': False, 'error': _alang('universeId должен быть числом', 'universeId must be a number')}), 400
+        return jsonify(
+            {'ok': False, 'error': _alang('universeId должен быть числом', 'universeId must be a number')}
+        ), 400
     root = request.args.get('rootPlaceId', '')
     try:
-        d = _rbx_get_json(f'https://develop.roblox.com/v1/universes/{um.group()}'
-                          '/places?limit=100&sortOrder=Asc')
+        d = _rbx_get_json(f'https://develop.roblox.com/v1/universes/{um.group()}/places?limit=100&sortOrder=Asc')
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 502
     rows = d.get('data', []) if isinstance(d, dict) else (d or [])
-    places = [{'id': r.get('id'), 'name': r.get('name') or str(r.get('id')),
-               'root': str(r.get('id')) == root} for r in rows if r.get('id')]
+    places = [
+        {'id': r.get('id'), 'name': r.get('name') or str(r.get('id')), 'root': str(r.get('id')) == root}
+        for r in rows
+        if r.get('id')
+    ]
     return jsonify({'ok': True, 'places': places})
 
 
@@ -709,6 +775,7 @@ def api_open_place():
     The result is opened the same way as /api/open/upload; publishing
     back is the ordinary /api/publish."""
     import tempfile
+
     body = request.get_json(silent=True) or {}
     m = _re.search(r'\d+', str(body.get('place_id', '')))
     if not m:
@@ -721,18 +788,30 @@ def api_open_place():
         data, via = _rbx_get_place_bytes(place_id, version)
     except Exception as e:
         hints = {
-            401: _alang('вход не принят или истёк — войди в аккаунт заново', 'sign-in was not accepted or has expired — sign in to your account again'),
-            403: _alang('нет доступа к месту: нужен аккаунт с правом редактирования '
-                 '(владелец, группа, Team Create) или копируемое место', 'no access to the place: an account with edit rights is required (owner, group, Team Create) or a copyable place'),
+            401: _alang(
+                'вход не принят или истёк — войди в аккаунт заново',
+                'sign-in was not accepted or has expired — sign in to your account again',
+            ),
+            403: _alang(
+                'нет доступа к месту: нужен аккаунт с правом редактирования '
+                '(владелец, группа, Team Create) или копируемое место',
+                'no access to the place: an account with edit rights is required (owner, group, Team Create) or a copyable place',
+            ),
             404: _alang('место или версия не найдены', 'place or version not found'),
         }
         st = getattr(e, 'status', None)
         msg = str(e) + ((' — ' + hints[st]) if st in hints else '')
         return jsonify({'ok': False, 'status': st, 'error': msg}), 502
     if data is None:
-        return jsonify({'ok': False,
-                        'error': _alang('Войди в аккаунт Roblox (кнопка Account) '
-                                 'или сохрани Open Cloud API-ключ', 'Sign in to your Roblox account (the Account button) or save an Open Cloud API key')}), 400
+        return jsonify(
+            {
+                'ok': False,
+                'error': _alang(
+                    'Войди в аккаунт Roblox (кнопка Account) или сохрани Open Cloud API-ключ',
+                    'Sign in to your Roblox account (the Account button) or save an Open Cloud API key',
+                ),
+            }
+        ), 400
 
     # .rbxl is binary ('<roblox!'), .rbxlx is XML ('<roblox ' / '<?xml').
     # Everything else is not a place file (for example, JSON with an error): we don't touch state.
@@ -741,8 +820,13 @@ def api_open_place():
     elif data[:7] == b'<roblox' or data[:5] == b'<?xml':
         suffix = '.rbxlx'
     else:
-        return jsonify({'ok': False,
-                        'error': f'The response does not look like a place file ({len(data)} bytes, 'f'starts with: {data[:40]!r})'}), 502
+        return jsonify(
+            {
+                'ok': False,
+                'error': f'The response does not look like a place file ({len(data)} bytes, '
+                f'starts with: {data[:40]!r})',
+            }
+        ), 502
     tmp_path = None
     try:
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
@@ -750,25 +834,40 @@ def api_open_place():
             tmp_path = tmp.name
         parsed = parse_rbxl(tmp_path)
         state['parsed'] = parsed
-        state['file_path'] = None   # as with upload: Ctrl+S will open «Save as»
+        state['file_path'] = None  # as with upload: Ctrl+S will open «Save as»
         universe_id = None
         um = _re.search(r'\d+', str(body.get('universe_id', '') or ''))
         if um:
             universe_id = int(um.group())
         else:
-            try:   # Place ID -> Universe ID (a public endpoint), needed for Publish
+            try:  # Place ID -> Universe ID (a public endpoint), needed for Publish
                 d = _rbx_get_json(f'https://apis.roblox.com/universes/v1/places/{place_id}/universe')
                 if isinstance(d, dict) and d.get('universeId'):
                     universe_id = int(d['universeId'])
             except Exception:
                 pass
-        _recents_add({'kind': 'roblox', 'placeId': place_id, 'universeId': universe_id,
-                      'name': (str(body.get('name') or '').strip()[:100] or f'Place {place_id}')})
-        return jsonify({'ok': True, 'count': len(parsed['referent_to_class']),
-                        'place_id': place_id, 'universe_id': universe_id,
-                        'bytes': len(data), 'via': via})
+        _recents_add(
+            {
+                'kind': 'roblox',
+                'placeId': place_id,
+                'universeId': universe_id,
+                'name': (str(body.get('name') or '').strip()[:100] or f'Place {place_id}'),
+            }
+        )
+        return jsonify(
+            {
+                'ok': True,
+                'count': len(parsed['referent_to_class']),
+                'place_id': place_id,
+                'universe_id': universe_id,
+                'bytes': len(data),
+                'via': via,
+            }
+        )
     except Exception as e:
-        return jsonify({'ok': False, 'error': f'Downloaded {len(data)} bytes, but could not parse it as .rbxl: {e}'}), 400
+        return jsonify(
+            {'ok': False, 'error': f'Downloaded {len(data)} bytes, but could not parse it as .rbxl: {e}'}
+        ), 400
     finally:
         if tmp_path:
             try:

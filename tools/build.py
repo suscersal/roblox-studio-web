@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """app.py and script.js are built from the parts in src/. Edit the parts, then run:
-    python3 tools/build.py          rebuild both files
-    python3 tools/build.py --check  fail if a built file differs from its parts
+python3 tools/build.py          rebuild both files
+python3 tools/build.py --check  fail if a built file differs from its parts
 """
+
 import sys
 from pathlib import Path
 

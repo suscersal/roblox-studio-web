@@ -179,22 +179,26 @@ def api_scripts():
             disabled = disabled.lower() in ('true', '1')
         if cls != 'ModuleScript' and (not enabled or disabled):
             continue
-        out.append({
-            'ref': ref, 'cls': cls,
-            'name': props.get('Name', cls),
-            'source': props.get('Source', '') or '',
-            'parent': pm.get(ref, -1),
-            'runnable': cls in ('Script', 'LocalScript'),
-            # 'server' for Script, 'client' for LocalScript — see
-            # SCRIPT_SIDE above. The frontend uses this only for
-            # display (a badge in Output/Properties), not for real
-            # network isolation.
-            'side': ('client' if (cls == 'Script' and props.get('RunContext') == 2)
-                     else SCRIPT_SIDE.get(cls, 'server')),
-            # Script.RunContext: 0 = Legacy (server), 1 = Server, 2 = Client — a Script with Client
-            # runs on the client (Players.LocalPlayer exists there), not on the server
-            'runContext': props.get('RunContext'),
-        })
+        out.append(
+            {
+                'ref': ref,
+                'cls': cls,
+                'name': props.get('Name', cls),
+                'source': props.get('Source', '') or '',
+                'parent': pm.get(ref, -1),
+                'runnable': cls in ('Script', 'LocalScript'),
+                # 'server' for Script, 'client' for LocalScript — see
+                # SCRIPT_SIDE above. The frontend uses this only for
+                # display (a badge in Output/Properties), not for real
+                # network isolation.
+                'side': (
+                    'client' if (cls == 'Script' and props.get('RunContext') == 2) else SCRIPT_SIDE.get(cls, 'server')
+                ),
+                # Script.RunContext: 0 = Legacy (server), 1 = Server, 2 = Client — a Script with Client
+                # runs on the client (Players.LocalPlayer exists there), not on the server
+                'runContext': props.get('RunContext'),
+            }
+        )
     return jsonify({'ok': True, 'scripts': out})
 
 
@@ -223,7 +227,8 @@ def api_gui_tree():
         if isinstance(enabled, str):
             enabled = enabled.lower() in ('true', '1')
         item = {
-            'ref': ref, 'cls': cls,
+            'ref': ref,
+            'cls': cls,
             'parent': pm.get(ref, -1),
             'enabled': enabled,
         }
@@ -273,13 +278,7 @@ def api_tree():
             if child_node:
                 kids.append(child_node)
 
-        return {
-            'ref': ref,
-            'cls': cls,
-            'name': name,
-            'icon': icon_src(cls),
-            'children': kids
-        }
+        return {'ref': ref, 'cls': cls, 'name': name, 'icon': icon_src(cls), 'children': kids}
 
     # Root elements (parent = -1 or missing from parent_map)
     roots = []
@@ -378,8 +377,7 @@ def api_scene():
                     pass
 
     objs, total = make_scene_objects(cx, cy, cz, r, limit, chunk=chunk, points=points or None)
-    return jsonify({'ok': True, 'objects': objs, 'total': total,
-                    'rev': id(state.get('parsed'))})
+    return jsonify({'ok': True, 'objects': objs, 'total': total, 'rev': id(state.get('parsed'))})
 
 
 @flask_app.route('/api/proximity_prompts')
@@ -406,19 +404,21 @@ def api_proximity_prompts():
         requires_los = props.get('RequiresLineOfSight', True)
         if isinstance(requires_los, str):
             requires_los = requires_los.lower() in ('true', '1')
-        out.append({
-            'ref': ref,
-            'parentRef': parent_ref,
-            'actionText': props.get('ActionText', 'Interact'),
-            'objectText': props.get('ObjectText', ''),
-            'keyCode': props.get('KeyboardKeyCode', 'E'),
-            'holdDuration': safe_float(props.get('HoldDuration', 0.0), 0.0),
-            'maxDistance': safe_float(props.get('MaxActivationDistance', 10.0), 10.0),
-            'requiresLineOfSight': bool(requires_los),
-            'enabled': bool(enabled),
-            'style': props.get('Style', 0),
-            'gamepadKeyCode': props.get('GamepadKeyCode', 1000),
-        })
+        out.append(
+            {
+                'ref': ref,
+                'parentRef': parent_ref,
+                'actionText': props.get('ActionText', 'Interact'),
+                'objectText': props.get('ObjectText', ''),
+                'keyCode': props.get('KeyboardKeyCode', 'E'),
+                'holdDuration': safe_float(props.get('HoldDuration', 0.0), 0.0),
+                'maxDistance': safe_float(props.get('MaxActivationDistance', 10.0), 10.0),
+                'requiresLineOfSight': bool(requires_los),
+                'enabled': bool(enabled),
+                'style': props.get('Style', 0),
+                'gamepadKeyCode': props.get('GamepadKeyCode', 1000),
+            }
+        )
     return jsonify({'ok': True, 'prompts': out})
 
 
@@ -486,8 +486,7 @@ def api_get_instance(ref):
     if not parsed:
         return jsonify({'ok': False}), 400
     cls = parsed['referent_to_class'].get(ref, '?')
-    props = {k: serialize_prop(v)
-             for k, v in parsed['props'].get(ref, {}).items()}
+    props = {k: serialize_prop(v) for k, v in parsed['props'].get(ref, {}).items()}
     # Listening to a sound right from Explorer (buildSoundPreviewRow) used to
     # play it "as is", without PlaybackSpeed/PitchShiftSoundEffect —
     # it sounded different from the real game. Octave lies not in the Sound itself but
@@ -503,12 +502,17 @@ def api_get_instance(ref):
                 if cp.get('Enabled', True):
                     pitch_octave = safe_float(cp.get('Octave', 0.0), 0.0)
                 break
-    return jsonify({
-        'ok': True, 'ref': ref, 'cls': cls,
-        'icon': icon_src(cls), 'props': props,
-        'parent': parsed['parent_map'].get(ref, -1),
-        'pitchOctave': pitch_octave,
-    })
+    return jsonify(
+        {
+            'ok': True,
+            'ref': ref,
+            'cls': cls,
+            'icon': icon_src(cls),
+            'props': props,
+            'parent': parsed['parent_map'].get(ref, -1),
+            'pitchOctave': pitch_octave,
+        }
+    )
 
 
 def _rbx_post_json(url, data):
@@ -556,15 +560,19 @@ def api_roblox_userid():
         return jsonify({'ok': False, 'error': 'Missing username'}), 400
 
     if _roblox_cookie() is None:
-        return jsonify({'ok': False, 'error': 'not_logged_in',
-                        'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.')}), 401
+        return jsonify(
+            {
+                'ok': False,
+                'error': 'not_logged_in',
+                'message': _alang('Сначала войдите в аккаунт Roblox.', 'Sign in to your Roblox account first.'),
+            }
+        ), 401
 
     try:
         # We use the official Roblox endpoint
         resp = _rbx_post_json(
             'https://users.roblox.com/v1/usernames/users',
-            json.dumps({'usernames': [username], 'excludeBannedUsers': False}).encode(
-                'utf-8')
+            json.dumps({'usernames': [username], 'excludeBannedUsers': False}).encode('utf-8'),
         )
         # _rbx_get_json does a GET by default. We need a POST.
         # We'll have to change _rbx_get_json a little or write a separate function.
@@ -576,12 +584,14 @@ def api_roblox_userid():
     # Response handling
     if isinstance(resp, dict) and resp.get('data') and len(resp['data']) > 0:
         user_data = resp['data'][0]
-        return jsonify({
-            'ok': True,
-            'id': user_data['id'],
-            'displayName': user_data.get('displayName', ''),
-            'name': user_data.get('name', '')
-        })
+        return jsonify(
+            {
+                'ok': True,
+                'id': user_data['id'],
+                'displayName': user_data.get('displayName', ''),
+                'name': user_data.get('name', ''),
+            }
+        )
     else:
         return jsonify({'ok': False, 'error': _alang('Пользователь не найден', 'User not found')}), 404
 
@@ -591,15 +601,20 @@ def build_rot_matrix_from_deg(rx_deg, ry_deg, rz_deg):
     degrees — with the same convention as get_rot_matrix() and the decomposition in
     rbxl_parser.py (R = Rx(rx) * Ry(ry) * Rz(rz)), so that Rotation and CFrame
     stay consistent in both directions."""
-    rx, ry, rz = math.radians(rx_deg), math.radians(
-        ry_deg), math.radians(rz_deg)
+    rx, ry, rz = math.radians(rx_deg), math.radians(ry_deg), math.radians(rz_deg)
     cx, sx = math.cos(rx), math.sin(rx)
     cy, sy = math.cos(ry), math.sin(ry)
     cz, sz = math.cos(rz), math.sin(rz)
     return [
-        cy*cz, -cy*sz, sy,
-        sx*sy*cz+cx*sz, -sx*sy*sz+cx*cz, -sx*cy,
-        -cx*sy*cz+sx*sz, cx*sy*sz+sx*cz, cx*cy
+        cy * cz,
+        -cy * sz,
+        sy,
+        sx * sy * cz + cx * sz,
+        -sx * sy * sz + cx * cz,
+        -sx * cy,
+        -cx * sy * cz + sx * sz,
+        cx * sy * sz + sx * cz,
+        cx * cy,
     ]
 
 
@@ -639,7 +654,11 @@ def _cf_make(pos, rot):
 
 def _part_pose(props):
     p = props.get('Position')
-    fb = (safe_float(p.get('x', 0)), safe_float(p.get('y', 0)), safe_float(p.get('z', 0))) if isinstance(p, dict) else None
+    fb = (
+        (safe_float(p.get('x', 0)), safe_float(p.get('y', 0)), safe_float(p.get('z', 0)))
+        if isinstance(p, dict)
+        else None
+    )
     return _cf_read(props.get('CFrame'), fb)
 
 
@@ -753,8 +772,14 @@ def api_transform_info():
         if r2c[ref] in PART_CLASSES:
             pos, rot = _part_pose(props)
             ppos, prot = _part_pivot(props)
-            item.update({'pivot': {'p': ppos, 'r': prot}, 'cf': {'p': pos, 'r': rot},
-                         'size': _part_size(props), 'hasPivotOffset': isinstance(props.get('PivotOffset'), dict)})
+            item.update(
+                {
+                    'pivot': {'p': ppos, 'r': prot},
+                    'cf': {'p': pos, 'r': rot},
+                    'size': _part_size(props),
+                    'hasPivotOffset': isinstance(props.get('PivotOffset'), dict),
+                }
+            )
         else:
             wp = props.get('WorldPivotData')
             pp = props.get('PrimaryPart')
@@ -785,11 +810,13 @@ def api_transform():
     if not isinstance(ops, list) or not ops:
         return jsonify({'ok': False, 'error': 'ops'}), 400
     r2c = parsed['referent_to_class']
-    changed = {}     # ref -> the «before» snapshot
+    changed = {}  # ref -> the «before» snapshot
 
     def touch(ref):
         if ref not in changed:
-            changed[ref] = _collab_snapshot_props(parsed, ref, _TRANSFORM_PROP_NAMES) if _collab['on'] or _cg['on'] else None
+            changed[ref] = (
+                _collab_snapshot_props(parsed, ref, _TRANSFORM_PROP_NAMES) if _collab['on'] or _cg['on'] else None
+            )
         return parsed['props'].setdefault(ref, {})
 
     with _collab_cond:
@@ -853,11 +880,15 @@ def api_transform():
             return jsonify({'ok': True, 'changed': []})
         parsed['_modified'] = True
         bump_scene_version()
-        if (_collab['on'] or _cg['on']):
+        if _collab['on'] or _cg['on']:
             try:
                 refs = list(changed)
                 undo = [('props', r, changed[r]) for r in refs if changed[r] is not None]
-                redo = [('props', r, _collab_snapshot_props(parsed, r, _TRANSFORM_PROP_NAMES)) for r in refs if changed[r] is not None]
+                redo = [
+                    ('props', r, _collab_snapshot_props(parsed, r, _TRANSFORM_PROP_NAMES))
+                    for r in refs
+                    if changed[r] is not None
+                ]
                 cls, nm = _collab_obj(parsed, refs[0])
                 _collab_push('set', refs[0], nm, cls, prop='Transform', n=len(refs), undo=undo, redo=redo)
             except Exception:
@@ -921,14 +952,23 @@ def api_set_prop(ref):
         # CFrame in make_scene_objects has priority over Position/Rotation — we synchronize,
         # and write in canonical form (see _part_set_pose), otherwise the position was lost on save.
         if prop == 'Size' and isinstance(val, dict):
-            _part_set_size(props, [safe_float(val.get('x', 1), 1), safe_float(val.get('y', 1), 1), safe_float(val.get('z', 1), 1)])
+            _part_set_size(
+                props, [safe_float(val.get('x', 1), 1), safe_float(val.get('y', 1), 1), safe_float(val.get('z', 1), 1)]
+            )
         if prop == 'Position' and isinstance(val, dict):
             _pos, _rot = _part_pose(props)
-            _part_set_pose(props, [safe_float(val.get('x', 0)), safe_float(val.get('y', 0)), safe_float(val.get('z', 0))], _rot)
+            _part_set_pose(
+                props, [safe_float(val.get('x', 0)), safe_float(val.get('y', 0)), safe_float(val.get('z', 0))], _rot
+            )
         elif prop == 'Rotation' and isinstance(val, dict):
             _pos, _rot = _part_pose(props)
-            _part_set_pose(props, _pos, build_rot_matrix_from_deg(
-                safe_float(val.get('x', 0)), safe_float(val.get('y', 0)), safe_float(val.get('z', 0))))
+            _part_set_pose(
+                props,
+                _pos,
+                build_rot_matrix_from_deg(
+                    safe_float(val.get('x', 0)), safe_float(val.get('y', 0)), safe_float(val.get('z', 0))
+                ),
+            )
     return jsonify({'ok': True})
 
 
@@ -942,11 +982,34 @@ def _m3_vec(m, v):
 
 
 _PARTICLE_PROPS = (
-    'Enabled', 'Rate', 'Lifetime', 'Speed', 'SpreadAngle', 'Rotation', 'RotSpeed',
-    'Size', 'Transparency', 'Color', 'Squash', 'Acceleration', 'Drag', 'Texture',
-    'LightEmission', 'LightInfluence', 'Brightness', 'EmissionDirection', 'LockedToPart',
-    'TimeScale', 'ZOffset', 'Shape', 'ShapeStyle', 'ShapeInOut', 'ShapePartial',
-    'Orientation', 'VelocityInheritance', 'WindAffectsDrag',
+    'Enabled',
+    'Rate',
+    'Lifetime',
+    'Speed',
+    'SpreadAngle',
+    'Rotation',
+    'RotSpeed',
+    'Size',
+    'Transparency',
+    'Color',
+    'Squash',
+    'Acceleration',
+    'Drag',
+    'Texture',
+    'LightEmission',
+    'LightInfluence',
+    'Brightness',
+    'EmissionDirection',
+    'LockedToPart',
+    'TimeScale',
+    'ZOffset',
+    'Shape',
+    'ShapeStyle',
+    'ShapeInOut',
+    'ShapePartial',
+    'Orientation',
+    'VelocityInheritance',
+    'WindAffectsDrag',
 )
 
 
@@ -978,7 +1041,7 @@ def api_particles():
         if cls != 'ParticleEmitter':
             continue
         if not _ref_in_world(ref, pmap, r2c):
-            continue    # emitters of ServerStorage templates used to «burn» in the air at the template's place
+            continue  # emitters of ServerStorage templates used to «burn» in the air at the template's place
         parent = pmap.get(ref, -1)
         pcls = r2c.get(parent)
         if pcls == 'Attachment':
@@ -1000,16 +1063,24 @@ def api_particles():
         wpos = [a + b for a, b in zip(_m3_vec(prot, [ax, ay, az]), [px, py, pz])]
         wrot = _m3_mul(prot, arot)
         sz = pp.get('Size', {})
-        size = [safe_float(sz.get('x', 1), 1), safe_float(sz.get('y', 1), 1), safe_float(sz.get('z', 1), 1)] \
-            if isinstance(sz, dict) else [1, 1, 1]
+        size = (
+            [safe_float(sz.get('x', 1), 1), safe_float(sz.get('y', 1), 1), safe_float(sz.get('z', 1), 1)]
+            if isinstance(sz, dict)
+            else [1, 1, 1]
+        )
         props = allp.get(ref, {})
-        out.append({
-            'ref': ref, 'name': props.get('Name', 'ParticleEmitter'), 'part': part,
-            'onPart': on_part, 'partSize': size,
-            'att': {'p': [ax, ay, az], 'r': arot},
-            'world': {'p': wpos, 'r': wrot},
-            'p': {k: props[k] for k in _PARTICLE_PROPS if k in props},
-        })
+        out.append(
+            {
+                'ref': ref,
+                'name': props.get('Name', 'ParticleEmitter'),
+                'part': part,
+                'onPart': on_part,
+                'partSize': size,
+                'att': {'p': [ax, ay, az], 'r': arot},
+                'world': {'p': wpos, 'r': wrot},
+                'p': {k: props[k] for k in _PARTICLE_PROPS if k in props},
+            }
+        )
     return jsonify({'ok': True, 'emitters': out})
 
 
@@ -1035,11 +1106,9 @@ def api_add():
         px, py, pz = data.get('px', 0), data.get('py', 5), data.get('pz', 0)
         dsx, dsy, dsz = _ADD_SIZE_DEFAULTS.get(cls, (4, 1, 2))
         sx, sy, sz = data.get('sx', dsx), data.get('sy', dsy), data.get('sz', dsz)
-        props['Position'] = {'x': safe_float(
-            px), 'y': safe_float(py), 'z': safe_float(pz)}
+        props['Position'] = {'x': safe_float(px), 'y': safe_float(py), 'z': safe_float(pz)}
         props['Rotation'] = {'x': 0.0, 'y': 0.0, 'z': 0.0}
-        props['Size'] = {'x': safe_float(sx, 4), 'y': safe_float(
-            sy, 1), 'z': safe_float(sz, 2)}
+        props['Size'] = {'x': safe_float(sx, 4), 'y': safe_float(sy, 1), 'z': safe_float(sz, 2)}
         # The CFrame format in props is 9 rotation numbers (by rows) + a separate position. Previously 12 numbers were written here with the position
         # inside matrix: the position got into the rotation elements, and the new part's physics body received a garbage (non-identity) rotation.
         props['CFrame'] = {
@@ -1089,15 +1158,19 @@ def api_reparent():
     moved, skipped = [], []
     for ref in refs:
         if ref not in r2c or ref == parent:
-            skipped.append(ref); continue
+            skipped.append(ref)
+            continue
         # you can't put an object into itself or into its descendant
         if ref in parent_chain:
-            skipped.append(ref); continue
+            skipped.append(ref)
+            continue
         # we don't move services (roots without a parent) and Terrain/Camera
         if pm.get(ref, -1) in (-1, None) or pm.get(ref) not in r2c or r2c[ref] in ('Terrain', 'Camera'):
-            skipped.append(ref); continue
+            skipped.append(ref)
+            continue
         if pm.get(ref) == parent:
-            skipped.append(ref); continue
+            skipped.append(ref)
+            continue
         pm[ref] = parent
         moved.append(ref)
     if moved:
@@ -1139,14 +1212,18 @@ def api_save():
         else:
             out = {}
             for ref, props in parsed['props'].items():
-                out[str(ref)] = {k: serialize_prop(v)
-                                 for k, v in props.items()}
+                out[str(ref)] = {k: serialize_prop(v) for k, v in props.items()}
             with open(p, 'w', encoding='utf-8') as f:
-                json.dump({
-                    'referent_to_class': {str(k): v for k, v in parsed['referent_to_class'].items()},
-                    'parent_map':        {str(k): v for k, v in parsed['parent_map'].items()},
-                    'props':             out,
-                }, f, indent=2, ensure_ascii=False)
+                json.dump(
+                    {
+                        'referent_to_class': {str(k): v for k, v in parsed['referent_to_class'].items()},
+                        'parent_map': {str(k): v for k, v in parsed['parent_map'].items()},
+                        'props': out,
+                    },
+                    f,
+                    indent=2,
+                    ensure_ascii=False,
+                )
             state['file_path'] = str(p)
             return jsonify({'ok': True, 'path': str(p)})
     except Exception as e:

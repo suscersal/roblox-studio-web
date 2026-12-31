@@ -25,6 +25,7 @@ Usage:
 
 Python 3 standard library only, no dependencies.
 """
+
 import argparse
 import json
 import os
@@ -45,7 +46,8 @@ def detect_repo():
     try:
         url = subprocess.check_output(
             ["git", "remote", "get-url", "origin"],
-            stderr=subprocess.DEVNULL, text=True,
+            stderr=subprocess.DEVNULL,
+            text=True,
         ).strip()
         m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
         if m:
@@ -99,9 +101,11 @@ def plan(releases, keep):
             kept.append(extra)
             rest.remove(extra)
         else:
-            print("WARNING: the repository has no stable releases at all "
-                  "(all are prereleases) — there is nothing to satisfy the 'at least one stable' condition with.",
-                  file=sys.stderr)
+            print(
+                "WARNING: the repository has no stable releases at all "
+                "(all are prereleases) — there is nothing to satisfy the 'at least one stable' condition with.",
+                file=sys.stderr,
+            )
     return kept, rest
 
 
@@ -113,14 +117,15 @@ def label(rel):
 def main():
     ap = argparse.ArgumentParser(description="Deleting old GitHub releases")
     ap.add_argument("--repo", default=None, help="owner/name (from git remote by default)")
-    ap.add_argument("--keep", type=int, default=MIN_KEEP,
-                    help=f"how many fresh releases to keep (minimum {MIN_KEEP})")
-    ap.add_argument("--apply", action="store_true",
-                    help="really delete (without the flag — dry run only)")
-    ap.add_argument("--keep-tags", action="store_true",
-                    help="don't delete the git tags of deleted releases")
-    ap.add_argument("--delay", type=float, default=1.0,
-                    help="pause between deletions, sec (protection from the secondary rate limit)")
+    ap.add_argument("--keep", type=int, default=MIN_KEEP, help=f"how many fresh releases to keep (minimum {MIN_KEEP})")
+    ap.add_argument("--apply", action="store_true", help="really delete (without the flag — dry run only)")
+    ap.add_argument("--keep-tags", action="store_true", help="don't delete the git tags of deleted releases")
+    ap.add_argument(
+        "--delay",
+        type=float,
+        default=1.0,
+        help="pause between deletions, sec (protection from the secondary rate limit)",
+    )
     args = ap.parse_args()
 
     if args.keep < MIN_KEEP:

@@ -2,7 +2,7 @@ name: Build and release APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
     paths:
       - 'android/**'
       - 'app.py'
@@ -242,7 +242,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: hot-${{ github.run_number }}
-          name: "RbxStudio — hot update ${{ needs.resolve-tag.outputs.version_name }}"
+          name: 'RbxStudio — hot update ${{ needs.resolve-tag.outputs.version_name }}'
           body: |
             Python/HTML update only (app.py, rbxl_parser.py,
             index.html), with no changes to native Android code and no

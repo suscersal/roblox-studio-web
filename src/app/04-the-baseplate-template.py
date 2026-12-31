@@ -838,12 +838,15 @@ def _load_baseplate_into_state():
     the number of objects; on any error raises an exception (api_new falls back to
     an empty scene)."""
     import tempfile
+
     tmp_path = None
     try:
         data = _baseplate_bytes()
         # parse_rbxl doesn't fail on garbage but returns an empty scene — we check ourselves
         if data[:8] != b'<roblox!':
-            raise RuntimeError(_alang('шаблон Baseplate — не бинарный .rbxl', 'the Baseplate template is not a binary .rbxl'))
+            raise RuntimeError(
+                _alang('шаблон Baseplate — не бинарный .rbxl', 'the Baseplate template is not a binary .rbxl')
+            )
         with tempfile.NamedTemporaryFile(suffix='.rbxl', delete=False) as tmp:
             tmp.write(data)
             tmp_path = tmp.name
@@ -857,7 +860,7 @@ def _load_baseplate_into_state():
             except Exception:
                 pass
     state['parsed'] = parsed
-    state['file_path'] = None   # Ctrl+S will open «Save as», the template isn't overwritten
+    state['file_path'] = None  # Ctrl+S will open «Save as», the template isn't overwritten
     return len(parsed['referent_to_class'])
 
 
@@ -876,16 +879,26 @@ def api_new():
     rebuild the binary completely even without _raw_chunks/_raw_data
     (see the "from scratch" branch in save_rbxl), so Save/Save As afterwards
     works as usual — the path just has to be chosen when saving."""
-    want_empty = ((request.get_json(silent=True) or {}).get('template') == 'empty')
+    want_empty = (request.get_json(silent=True) or {}).get('template') == 'empty'
     if not want_empty:
         try:
             return jsonify({'ok': True, 'count': _load_baseplate_into_state(), 'template': 'Baseplate'})
         except Exception:
-            traceback.print_exc()   # the template failed to load — make an empty scene, as before
+            traceback.print_exc()  # the template failed to load — make an empty scene, as before
     services = [
-        'Workspace', 'Lighting', 'ReplicatedStorage', 'ReplicatedFirst',
-        'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack',
-        'StarterPlayer', 'SoundService', 'Players', 'Teams', 'Chat',
+        'Workspace',
+        'Lighting',
+        'ReplicatedStorage',
+        'ReplicatedFirst',
+        'ServerScriptService',
+        'ServerStorage',
+        'StarterGui',
+        'StarterPack',
+        'StarterPlayer',
+        'SoundService',
+        'Players',
+        'Teams',
+        'Chat',
         'TextChatService',
     ]
     referent_to_class = {}
@@ -914,35 +927,107 @@ def api_new():
     return jsonify({'ok': True, 'count': len(referent_to_class)})
 
 
-_VALUE_CLASSES = ('StringValue', 'NumberValue', 'IntValue', 'BoolValue',
-                  'Vector3Value', 'CFrameValue', 'Color3Value', 'ObjectValue')
+_VALUE_CLASSES = (
+    'StringValue',
+    'NumberValue',
+    'IntValue',
+    'BoolValue',
+    'Vector3Value',
+    'CFrameValue',
+    'Color3Value',
+    'ObjectValue',
+)
 
 
-_REF_PROP_CLASSES = ('RigidConstraint', 'WeldConstraint', 'Weld', 'ManualWeld', 'Motor6D', 'Motor', 'BallSocketConstraint',
-                    'NoCollisionConstraint', 'AnimationConstraint', 'HingeConstraint', 'SpringConstraint')
+_REF_PROP_CLASSES = (
+    'RigidConstraint',
+    'WeldConstraint',
+    'Weld',
+    'ManualWeld',
+    'Motor6D',
+    'Motor',
+    'BallSocketConstraint',
+    'NoCollisionConstraint',
+    'AnimationConstraint',
+    'HingeConstraint',
+    'SpringConstraint',
+)
 
 
 # Classes whose properties from the file used NOT to reach Lua (a script read nil + an emulator warning):
 # the new Audio API (AudioPlayer/Wire/...), Lighting post effects, Atmosphere/Clouds, Beam, Smoke/Sparkles,
 # constraints, Highlight. We take ALL properties from the file except service ones.
-_FILE_PROP_CLASSES = frozenset((
-    'Humanoid',   # NPC: MaxHealth/WalkSpeed/HipHeight from the file (Health defaults to MaxHealth, see luaGetGenericProp)
-    'Highlight', 'Decal',   # Decal: Texture/Transparency/Face/ZIndex are read and changed from Lua (TV screens, posters)
-    'AudioPlayer', 'AudioFader', 'AudioCompressor', 'AudioEqualizer', 'AudioEmitter', 'AudioListener',
-    'AudioDeviceOutput', 'AudioReverb', 'AudioEcho', 'AudioDistortion', 'AudioFlanger', 'AudioChorus',
-    'AudioPitchShifter', 'AudioLimiter', 'AudioTextToSpeech', 'AudioFilter', 'Wire', 'HapticEffect',
-    'BloomEffect', 'DepthOfFieldEffect', 'SunRaysEffect', 'ColorCorrectionEffect', 'BlurEffect',
-    'Atmosphere', 'Clouds', 'Beam', 'Smoke', 'Sparkles', 'Highlight',
-    'PrismaticConstraint', 'HingeConstraint', 'ReverbSoundEffect', 'EqualizerSoundEffect',
-    'CompressorSoundEffect', 'DistortionSoundEffect', 'EchoSoundEffect', 'ChorusSoundEffect',
-    'FlangeSoundEffect', 'TremoloSoundEffect',
-))
+_FILE_PROP_CLASSES = frozenset(
+    (
+        'Humanoid',  # NPC: MaxHealth/WalkSpeed/HipHeight from the file (Health defaults to MaxHealth, see luaGetGenericProp)
+        'Highlight',
+        'Decal',  # Decal: Texture/Transparency/Face/ZIndex are read and changed from Lua (TV screens, posters)
+        'AudioPlayer',
+        'AudioFader',
+        'AudioCompressor',
+        'AudioEqualizer',
+        'AudioEmitter',
+        'AudioListener',
+        'AudioDeviceOutput',
+        'AudioReverb',
+        'AudioEcho',
+        'AudioDistortion',
+        'AudioFlanger',
+        'AudioChorus',
+        'AudioPitchShifter',
+        'AudioLimiter',
+        'AudioTextToSpeech',
+        'AudioFilter',
+        'Wire',
+        'HapticEffect',
+        'BloomEffect',
+        'DepthOfFieldEffect',
+        'SunRaysEffect',
+        'ColorCorrectionEffect',
+        'BlurEffect',
+        'Atmosphere',
+        'Clouds',
+        'Beam',
+        'Smoke',
+        'Sparkles',
+        'Highlight',
+        'PrismaticConstraint',
+        'HingeConstraint',
+        'ReverbSoundEffect',
+        'EqualizerSoundEffect',
+        'CompressorSoundEffect',
+        'DistortionSoundEffect',
+        'EchoSoundEffect',
+        'ChorusSoundEffect',
+        'FlangeSoundEffect',
+        'TremoloSoundEffect',
+    )
+)
 # Terrain in the file carries hundreds of Part properties — we take only the water ones.
-_TERRAIN_PROPS = ('WaterColor', 'WaterReflectance', 'WaterTransparency', 'WaterWaveSize', 'WaterWaveSpeed', 'Decoration')
-_FILE_PROP_SKIP = frozenset((
-    'AttributesSerialize', 'Capabilities', 'DefinesCapabilities', 'HistoryId', 'SerializedOverrides',
-    'SourceAssetId', 'Tags', 'UniqueId', 'Name', 'Transparency', 'Color3', 'Color3uint8',
-))
+_TERRAIN_PROPS = (
+    'WaterColor',
+    'WaterReflectance',
+    'WaterTransparency',
+    'WaterWaveSize',
+    'WaterWaveSpeed',
+    'Decoration',
+)
+_FILE_PROP_SKIP = frozenset(
+    (
+        'AttributesSerialize',
+        'Capabilities',
+        'DefinesCapabilities',
+        'HistoryId',
+        'SerializedOverrides',
+        'SourceAssetId',
+        'Tags',
+        'UniqueId',
+        'Name',
+        'Transparency',
+        'Color3',
+        'Color3uint8',
+    )
+)
 # The name in the binary file -> the name in the Lua API (where they differ)
 _FILE_PROP_RENAME = {('AudioPlayer', 'Asset'): 'AssetId'}
 
@@ -963,8 +1048,17 @@ def _file_props_for_client(cls, q, r2c):
             g[name] = v
         elif isinstance(v, int):
             # a reference to another object of the file (Wire.SourceInstance, Beam.Attachment0, ...) or an ordinary number/enum
-            if k in ('SourceInstance', 'TargetInstance', 'Attachment0', 'Attachment1', 'PositionInstance',
-                     'Adornee', 'Player', 'Part0', 'Part1'):
+            if k in (
+                'SourceInstance',
+                'TargetInstance',
+                'Attachment0',
+                'Attachment1',
+                'PositionInstance',
+                'Adornee',
+                'Player',
+                'Part0',
+                'Part1',
+            ):
                 t[name] = ['ref', v if v in r2c else -1]
             else:
                 g[name] = v
@@ -987,18 +1081,31 @@ def _file_props_for_client(cls, q, r2c):
 def _attachment_cf(q):
     """Attachment.CFrame from file properties -> [x, y, z, R00..R22] (row-major, like CFrame:GetComponents())."""
     import math as _m
+
     cf = q.get('CFrame') if isinstance(q.get('CFrame'), dict) else {}
-    pos = cf.get('position') if isinstance(cf.get('position'), dict) else (q.get('Position') if isinstance(q.get('Position'), dict) else {})
+    pos = (
+        cf.get('position')
+        if isinstance(cf.get('position'), dict)
+        else (q.get('Position') if isinstance(q.get('Position'), dict) else {})
+    )
     x, y, z = (float(pos.get(k, 0.0)) for k in ('x', 'y', 'z'))
     m = cf.get('matrix')
     if isinstance(m, (list, tuple)) and len(m) == 9:
         rot = [float(v) for v in m]
     elif isinstance(cf.get('angles_deg'), (list, tuple)) and len(cf['angles_deg']) == 3:
-        rx, ry, rz = (_m.radians(float(v)) for v in cf['angles_deg'])   # Orientation: the order Y, X, Z
+        rx, ry, rz = (_m.radians(float(v)) for v in cf['angles_deg'])  # Orientation: the order Y, X, Z
         cx, sx, cy, sy, cz, sz = _m.cos(rx), _m.sin(rx), _m.cos(ry), _m.sin(ry), _m.cos(rz), _m.sin(rz)
-        rot = [cy * cz + sy * sx * sz, -cy * sz + sy * sx * cz, sy * cx,
-               cx * sz, cx * cz, -sx,
-               -sy * cz + cy * sx * sz, sy * sz + cy * sx * cz, cy * cx]
+        rot = [
+            cy * cz + sy * sx * sz,
+            -cy * sz + sy * sx * cz,
+            sy * cx,
+            cx * sz,
+            cx * cz,
+            -sx,
+            -sy * cz + cy * sx * sz,
+            sy * sz + cy * sx * cz,
+            cy * cx,
+        ]
     else:
         rot = [1, 0, 0, 0, 1, 0, 0, 0, 1]
     return [x, y, z] + rot
@@ -1037,25 +1144,35 @@ def _decode_attributes(data):
     bool: 1; int32: 4; float: 4; double: 8; UDim 8; UDim2 16; BrickColor 4; Color3/Vector3 12; Vector2 8).
     Verified on real map data (30 instances, types 0x02/0x03/0x06/0x0F/0x10, the decoder reaches the end)."""
     import struct
+
     out = {}
     try:
         n = struct.unpack_from('<I', data, 0)[0]
         o = 4
         for _ in range(n):
-            ln = struct.unpack_from('<I', data, o)[0]; o += 4
-            name = data[o:o + ln].decode('utf-8', 'replace'); o += ln
-            t = data[o]; o += 1
+            ln = struct.unpack_from('<I', data, o)[0]
+            o += 4
+            name = data[o : o + ln].decode('utf-8', 'replace')
+            o += ln
+            t = data[o]
+            o += 1
             if t == 0x02:
-                l2 = struct.unpack_from('<I', data, o)[0]; o += 4
-                out[name] = data[o:o + l2].decode('utf-8', 'replace'); o += l2
+                l2 = struct.unpack_from('<I', data, o)[0]
+                o += 4
+                out[name] = data[o : o + l2].decode('utf-8', 'replace')
+                o += l2
             elif t == 0x03:
-                out[name] = bool(data[o]); o += 1
+                out[name] = bool(data[o])
+                o += 1
             elif t == 0x04:
-                out[name] = struct.unpack_from('<i', data, o)[0]; o += 4
+                out[name] = struct.unpack_from('<i', data, o)[0]
+                o += 4
             elif t == 0x05:
-                out[name] = struct.unpack_from('<f', data, o)[0]; o += 4
+                out[name] = struct.unpack_from('<f', data, o)[0]
+                o += 4
             elif t == 0x06:
-                out[name] = struct.unpack_from('<d', data, o)[0]; o += 8
+                out[name] = struct.unpack_from('<d', data, o)[0]
+                o += 8
             elif t == 0x09 or t == 0x10:
                 o += 8
             elif t == 0x0A:
@@ -1065,7 +1182,7 @@ def _decode_attributes(data):
             elif t == 0x0F or t == 0x11:
                 o += 12
             else:
-                break    # an unknown type — the size is unknown, we can't read further
+                break  # an unknown type — the size is unknown, we can't read further
     except Exception:
         pass
     return out

@@ -37,9 +37,7 @@ def safe_name(s: str) -> str:
 def get_json(url: str) -> dict:
     r = requests.get(url, headers=HEADERS, timeout=30)
     if not r.ok:
-        raise RuntimeError(
-            f"HTTP {r.status_code} on request {url}\nServer response: {r.text[:500]}"
-        )
+        raise RuntimeError(f"HTTP {r.status_code} on request {url}\nServer response: {r.text[:500]}")
     return r.json()
 
 
@@ -111,9 +109,7 @@ def main():
         "camera": bundle.get("camera"),
         "aabb": bundle.get("aabb"),
     }
-    (OUT_DIR / "meta.json").write_text(
-        json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    (OUT_DIR / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print("Done:", OUT_DIR.resolve())
 
