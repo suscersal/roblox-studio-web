@@ -18,6 +18,16 @@ assert(data.id == 123456789012345 and typeof(data.point) == 'table')
 assert(not pcall(function() http:JSONDecode('{') end))
 local frame = Instance.new('Frame', game:GetService('CoreGui'))
 frame.Name = 'MenuBar'
+frame.Visible, frame.LayoutOrder = false, 0
+frame.BackgroundColor3 = Color3.new(0.5, 0, 1)
+assert(frame.Visible == false and frame.LayoutOrder == 0)
+assert(frame.BackgroundColor3 == Color3.new(0.5, 0, 1))
+local nested = Instance.new('TextLabel', frame)
+assert(nested:IsDescendantOf(game.CoreGui))
+assert(game.CoreGui:FindFirstChild('TextLabel', true) == nested)
+assert(game.CoreGui:FindFirstChild('TextLabel', false) == nil)
+nested.Parent = nil
+assert(nested.Parent == nil and not nested:IsDescendantOf(frame))
 local id = frame:GetDebugId()
 assert(id:match('^%x%x%x%x_%x+$'))
 assert(frame:GetDebugId(4) == id)

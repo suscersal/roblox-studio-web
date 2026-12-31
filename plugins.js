@@ -601,10 +601,9 @@
         for (const child of kidsOf(ref)) subtree(child, out);
         return out;
     }
-    function query(a) {
-        const ref = a.ref; mustExist(ref);
-        const args = a.a || [];
-        switch (a.m) {
+    function query(ref, method, arg, recursive) {
+        mustExist(ref);
+        switch (method) {
             case 'GetChildren': return kidsOf(ref).map(c => ({ '$ref': c }));
             case 'GetDescendants': return subtree(ref).slice(1).map(c => ({ '$ref': c }));
             case 'GetJoints': {
@@ -620,12 +619,12 @@
                 return joints;
             }
             case 'FindFirstChild': case 'FindFirstChildOfClass': case 'FindFirstChildWhichIsA': {
-                const test = a.m === 'FindFirstChild' ? (c => nameOf(c) === args[0])
-                    : a.m === 'FindFirstChildOfClass' ? (c => clsOf(c) === args[0]) : (c => isA(clsOf(c), args[0]));
+                const test = method === 'FindFirstChild' ? (c => nameOf(c) === arg)
+                    : method === 'FindFirstChildOfClass' ? (c => clsOf(c) === arg) : (c => isA(clsOf(c), arg));
                 const search = (r) => {
                     const ks = kidsOf(r);
                     for (const c of ks) if (test(c)) return c;
-                    if (args[1]) for (const c of ks) { const f = search(c); if (f !== undefined) return f; }
+                    if (recursive) for (const c of ks) { const f = search(c); if (f !== undefined) return f; }
                     return undefined;
                 };
                 const f = search(ref);
@@ -634,19 +633,18 @@
             case 'FindFirstAncestor': case 'FindFirstAncestorOfClass': case 'FindFirstAncestorWhichIsA': {
                 for (let p = parentOf(ref), g = 0; p !== null && g < 200; p = parentOf(p), g++) {
                     if (p === -1) break;
-                    if (a.m === 'FindFirstAncestor' ? nameOf(p) === args[0] : a.m === 'FindFirstAncestorOfClass' ? clsOf(p) === args[0] : isA(clsOf(p), args[0])) return { '$ref': p };
+                    if (method === 'FindFirstAncestor' ? nameOf(p) === arg : method === 'FindFirstAncestorOfClass' ? clsOf(p) === arg : isA(clsOf(p), arg)) return { '$ref': p };
                 }
                 return null;
             }
-            case 'IsA': return isA(clsOf(ref), args[0]);
+            case 'IsA': return isA(clsOf(ref), arg);
             case 'IsDescendantOf': {
-                const t = refOf(args[0]);
-                for (let p = parentOf(ref), g = 0; p !== null && g < 200; p = parentOf(p), g++) if (p === t) return true;
+                for (let p = parentOf(ref), g = 0; p !== null && g < 200; p = parentOf(p), g++) if (p === arg) return true;
                 return false;
             }
             case 'GetFullName': return fullName(ref);
         }
-        throw new Error('Unknown query ' + a.m);
+        throw new Error('Unknown query ' + method);
     }
 
     // ---------- plugin windows (DockWidgetPluginGui) and their GUI ----------
@@ -1770,15 +1768,16 @@ local function revive(o, shape)
   return o
 end
 
-local function call(op, args, key)
+local function call(op, args, ...)
   if type(args) == 'table' then
     local out = {}
     encode(args, out)
     args = table.concat(out)
   end
-  local value, err = __call(op, args, key)
+  local result, err = __call(op, args, ...)
   if err then error(err, 3) end
-  return revive(value, op ~= 'json')
+  if type(result) == 'table' then return revive(result, op ~= 'json') end
+  return result
 end
 local function logmsg(level, msg) call('log', {l = level, m = tostring(msg)}) end
 
@@ -1934,7 +1933,8 @@ IMT.__newindex = function(self, k, v)
   local ref = rawget(self, '__ref')
   if k == 'Parent' then
     local old = self.Parent
-    local res = call('setparent', {ref = ref, parent = v})
+    if v ~= nil and (type(v) ~= 'table' or not rawget(v, '__ref')) then error('Parent must be an Instance or nil', 2) end
+    local res = call('setparent', ref, v and v.__ref)
     if res then for _, p in ipairs(res) do remap(p[1], p[2]) end end
     ref = rawget(self, '__ref')
     fireOn(old, 'ChildRemoved', self)
@@ -1943,10 +1943,21 @@ IMT.__newindex = function(self, k, v)
     fire(ref, 'prop:Parent') fire(ref, 'Changed', 'Parent')
     return
   end
-  call('set', {ref = ref, p = k, v = v})
+  if getmetatable(v) == C3mt then
+    call('color', ref, k, v.R, v.G, v.B)
+  elseif type(v) == 'table' then
+    local out = {}
+    encode(v, out)
+    call('setjson', ref, k, table.concat(out))
+  else
+    call('set', ref, k, v)
+  end
   fire(ref, 'prop:' .. k) fire(ref, 'Changed', k)
 end
-local function q(self, m, ...) return call('q', {ref = rawget(self, '__ref'), m = m, a = {...}}) end
+local function q(self, method, arg, recursive)
+  if method == 'IsDescendantOf' and type(arg) == 'table' then arg = rawget(arg, '__ref') end
+  return call('q', self.__ref, method, arg, recursive)
+end
 for _, m in ipairs({'GetChildren', 'GetDescendants', 'GetJoints', 'FindFirstChild', 'FindFirstChildOfClass', 'FindFirstChildWhichIsA',
   'FindFirstAncestor', 'FindFirstAncestorOfClass', 'FindFirstAncestorWhichIsA', 'IsA', 'IsDescendantOf', 'GetFullName'}) do
   IM[m] = function(self, ...) return q(self, m, ...) end
@@ -2869,19 +2880,12 @@ end
                 const h = setTimeout(() => { P.timers.delete(h); wake(); }, Math.max(0, a.t) * 1000);
                 P.timers.add(h); return;
             }
-            case 'get': return getMember(P, a.ref, a.p);
             case 'json': return a;
-            case 'set': setProp(refOf(a.ref), a.p, a.v); return;
-            case 'q': return query({ ref: refOf(a.ref), m: a.m, a: a.a });
-            case 'debugid': return getDebugId(refOf(a.ref));
             case 'new': {
                 const vr = newVirtual(String(a.cls), P);
                 const moved = a.parent == null ? null : setParent(vr, refOf(a.parent), P);
                 return { '$ref': moved ? moved[0][1] : vr };
             }
-            case 'setparent': return setParent(refOf(a.ref), refOf(a.parent), P);
-            case 'destroy': destroy(refOf(a.ref)); return;
-            case 'clone': return { '$ref': cloneTree(refOf(a.ref), P) };
             case 'service': {
                 if (a.n === 'CoreGui') return { '$ref': coreGuiOf(P) };
                 for (const r of kidsOf(-1)) if (clsOf(r) === a.n) return { '$ref': r };
@@ -2934,6 +2938,36 @@ end
         throw new Error('Unknown bridge call ' + op);
     }
 
+    // Use the Lua stack for frequent instance operations. Only compound values need JSON.
+    function instanceOp(P, op, L) {
+        const { lua } = window.fengari;
+        const ref = lua.lua_tonumber(L, 2);
+        function scalar(index) {
+            switch (lua.lua_type(L, index)) {
+                case lua.LUA_TSTRING: return lua.lua_tojsstring(L, index);
+                case lua.LUA_TBOOLEAN: return lua.lua_toboolean(L, index);
+                case lua.LUA_TNUMBER: {
+                    const n = lua.lua_tonumber(L, index);
+                    if (!Number.isFinite(n)) return null;
+                    return Number.isInteger(n) ? n : Number(n.toPrecision(14)); // match the Lua encoder
+                }
+                default: return undefined;
+            }
+        }
+        switch (op) {
+            case 'get': return getMember(P, ref, scalar(3));
+            case 'set': return setProp(ref, scalar(3), scalar(4));
+            case 'setjson': return setProp(ref, scalar(3), JSON.parse(scalar(4)));
+            case 'color': return setProp(ref, scalar(3), col(scalar(4), scalar(5), scalar(6)));
+            case 'setparent': return setParent(ref, scalar(3), P);
+            case 'q': return query(ref, scalar(3), scalar(4), scalar(5));
+            case 'debugid': return getDebugId(ref);
+            case 'destroy': return destroy(ref);
+            case 'clone': return { '$ref': cloneTree(ref, P) };
+        }
+        throw new Error('Unknown instance call ' + op);
+    }
+
     function loadItems(P, items, parent) {
         const map = new Map(items.map(it => [it.ref, newVirtual(it.cls, P)]));
         for (const it of items) {
@@ -2963,9 +2997,11 @@ end
             els: [], nextTb: 1, nextBtn: 1, hb: false, warned: new Set(), attrs: new Map() };
         RUN.set(entry.id, P);
         try {
-            if (!(await loadFengari())) throw new Error(T('fengari'));
-            const src = await call('GET', '/api/plugins/' + encodeURIComponent(entry.id) + '/source');
+            const [loaded, src] = await Promise.all([
+                loadFengari(), call('GET', '/api/plugins/' + encodeURIComponent(entry.id) + '/source')
+            ]);
             if (P.stopped) return false;
+            if (!loaded) throw new Error(T('fengari'));
             if (!src.ok) throw new Error(src.error || T('err'));
             if (src.main === null || src.main === undefined) throw new Error(T('main_missing'));
             // the plugin's own scripts become plugin-local objects: script.Parent, require(script.Module), ...
@@ -2977,11 +3013,10 @@ end
             lua.lua_pushcfunction(L, (L2) => {
                 const op = lua.lua_tojsstring(L2, 1);
                 try {
-                    // Property reads and other ref-only calls need no argument serialization.
-                    const args = lua.lua_type(L2, 2) === lua.LUA_TNUMBER
-                        ? { ref: lua.lua_tonumber(L2, 2), p: lua.lua_tojsstring(L2, 3) }
-                        : JSON.parse(lua.lua_tojsstring(L2, 2) ?? '{}');
-                    pushJsAsLua(L2, bridgeOp(P, op, args), true);
+                    const result = lua.lua_type(L2, 2) === lua.LUA_TNUMBER
+                        ? instanceOp(P, op, L2)
+                        : bridgeOp(P, op, JSON.parse(lua.lua_tojsstring(L2, 2) ?? '{}'));
+                    pushJsAsLua(L2, result, true);
                     return 1;
                 } catch (e) {
                     lua.lua_pushnil(L2);
@@ -3201,7 +3236,7 @@ end
     }
 
     // ---------- startup ----------
-    function init() {
+    async function init() {
         injectCss();
         const bar = $('toolbar-top');
         if (bar) {
@@ -3216,18 +3251,17 @@ end
             end.id = 'rsw-plg-end'; end.style.display = 'none';
             b.parentNode.insertBefore(end, b.nextSibling);
         }
-        // plugins that are switched on start with the editor (fengari is loaded only when there is something to run)
-        // ...but only once a place is open (a plugin may touch workspace right away, as it can in real Studio where a place always exists)
-        setTimeout(async () => {
-            const r = await call('GET', '/api/plugins');
-            const on = (r.plugins || []).filter(p => p.enabled);
-            if (!on.length) return;
-            for (;;) {
-                try { const v = await (await fetch('/api/plugins_scene_version')).json(); if (v && v.v) break; } catch (e) { /* server busy: retry */ }
-                await new Promise(res => setTimeout(res, 1000));
-            }
-            for (const p of on) await startPlugin(p);
-        }, 800);
+        const r = await call('GET', '/api/plugins');
+        const on = (r.plugins || []).filter(p => p.enabled);
+        if (!on.length) return;
+        // Plugins may use the viewport and workspace as soon as their main script starts.
+        if (document.readyState !== 'complete' && !camera) {
+            await new Promise(resolve => window.addEventListener('load', resolve, { once: true }));
+        }
+        while (!(await call('GET', '/api/plugins_scene_version')).v) {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+        for (const p of on) await startPlugin(p);
     }
     init();
 })();
