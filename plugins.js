@@ -479,15 +479,29 @@
         markDirty();
     }
     // Clone: a plugin-local copy (parent nil); it is created in the place when it gets a Parent there.
-    function cloneObj(ref, P) {
+    // a copy's references to objects inside the copied tree must point at the copies
+    function cloneTree(ref, P) {
+        const made = new Map(), top = cloneObj(ref, P, made);
+        for (const nr of made.values()) {
+            const props = VS.get(nr).props;
+            for (const key in props) {
+                const v = props[key];
+                if (!v || typeof v !== 'object') continue;
+                if (v['$ref'] !== undefined && made.has(v['$ref'])) props[key] = { '$ref': made.get(v['$ref']) };
+            }
+        }
+        return top;
+    }
+    function cloneObj(ref, P, made) {
         mustExist(ref);
         const nr = newVirtual(clsOf(ref), P);
+        made.set(ref, nr);
         const o = VS.get(nr);
         o.name = nameOf(ref);
         if (isV(ref)) o.props = JSON.parse(JSON.stringify(VS.get(ref).props));
         else for (const [k, v] of Object.entries(sceneProps(ref))) if (!SKIP_CLONE.has(k)) o.props[k] = v;
         for (const c of kidsOf(ref)) {
-            const cr = cloneObj(c, P);
+            const cr = cloneObj(c, P, made);
             VS.get(cr).parent = nr; o.kids.push(cr);
         }
         return nr;
@@ -2588,7 +2602,7 @@ end
                 return al.length ? al : undefined;
             }
             case 'destroy': destroy(refOf(a.ref)); return;
-            case 'clone': return { '$ref': cloneObj(refOf(a.ref), P) };
+            case 'clone': return { '$ref': cloneTree(refOf(a.ref), P) };
             case 'service': {
                 if (a.n === 'CoreGui') return { '$ref': coreGuiOf(P) };
                 for (const r of kidsOf(-1)) if (clsOf(r) === a.n) return { '$ref': r };
@@ -2654,6 +2668,14 @@ end
                 if (it.source !== undefined) o.props.Source = it.source;
                 if (it.props) for (const [key, val] of Object.entries(it.props)) o.props[key] = typed(val, key);
                 map.set(it.ref, vr);
+            }
+            // PrimaryPart, Part0, Part1... are numbers in the file: point them at the plugin's own objects
+            for (const vr of map.values()) {
+                const props = VS.get(vr).props;
+                for (const key in props) {
+                    const to = REF_PROPS.has(key) && typeof props[key] !== 'object' && map.get(Number(props[key]));
+                    if (to !== undefined && to !== false) props[key] = { '$ref': to };
+                }
             }
             for (const it of src.items) {
                 const pv = map.get(it.parent);
