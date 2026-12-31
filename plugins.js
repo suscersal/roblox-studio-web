@@ -1542,6 +1542,14 @@ function revive(o, shape)
     elseif t == 'Enum' then return Enum[o.e][o.n] end
     return o
   end
+  -- the server's angle form of a CFrame, whichever way it arrived
+  if o.angles_deg and o.position then
+    local r = o.angles_deg
+    local x, y, z = math.rad(r[1]), math.rad(r[2]), math.rad(r[3])
+    local cx, sx, cy, sy, cz, sz = math.cos(x), math.sin(x), math.cos(y), math.sin(y), math.cos(z), math.sin(z)
+    return cf(o.position.x, o.position.y, o.position.z, {cy * cz, -cy * sz, sy,
+      sx * sy * cz + cx * sz, -sx * sy * sz + cx * cz, -sx * cy, -cx * sy * cz + sx * sz, cx * sy * sz + sx * cz, cx * cy})
+  end
   if shape then
     if o.matrix and o.position then return cffromjson(o) end
     if o.x ~= nil and o.y ~= nil and o.z ~= nil and nkeys(o) == 3 then return v3(o.x, o.y, o.z) end
