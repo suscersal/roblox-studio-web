@@ -1286,6 +1286,14 @@
                 el.appendChild(el._view);
             }
             if (o.cls === 'ScrollingFrame') {
+                // A finger that starts on a button inside a list must still scroll the list
+                if (!document.getElementById('rsw-plg-scroll-css')) {
+                    const css = document.createElement('style');
+                    css.id = 'rsw-plg-scroll-css';
+                    css.textContent = '.rsw-plg-scroll, .rsw-plg-scroll [data-i] { touch-action: pan-x pan-y !important; overscroll-behavior: contain; }';
+                    document.head.appendChild(css);
+                }
+                el.classList.add('rsw-plg-scroll');
                 el._c = document.createElement('div');
                 el._c.style.cssText = 'position:relative;min-width:100%;min-height:100%;box-sizing:border-box';
                 el.appendChild(el._c);
@@ -1330,6 +1338,18 @@
                 e => fireEv(P, ref, e.deltaY < 0 ? 'MouseWheelForward' : 'MouseWheelBackward', [e.clientX, e.clientY]),
                 { passive: true }
             );
+            // No wheel on a phone: a vertical finger drag sends the same events, one step per 30 px
+            let fingerY = null;
+            el.addEventListener('pointerdown', e => (fingerY = e.pointerType === 'touch' ? e.clientY : null));
+            el.addEventListener('pointermove', e => {
+                if (fingerY === null || e.pointerType !== 'touch' || Math.abs(e.clientY - fingerY) < 30) return;
+                const up = e.clientY > fingerY; // finger down = content down = wheel forward
+                fingerY = e.clientY;
+                fireEv(P, ref, up ? 'MouseWheelForward' : 'MouseWheelBackward', [e.clientX, e.clientY]);
+            });
+            el.addEventListener('pointerup', () => (fingerY = null));
+            el.addEventListener('pointercancel', () => (fingerY = null));
+            el.style.touchAction = 'none'; // or the browser cancels the drag to pan the page
         }
         const inp = (state, e) => ({
             UserInputType: en(
@@ -1349,6 +1369,14 @@
             o.cls === 'ViewportFrame'
         )
             el.dataset.i = '1';
+        // Buttons keep a finger drag for the plugin, but inside a ScrollingFrame the drag must scroll the list
+        if (!document.getElementById('rsw-plg-touch')) {
+            const css = document.createElement('style');
+            css.id = 'rsw-plg-touch';
+            css.textContent = '[data-scroller] *{touch-action:pan-x pan-y!important;overscroll-behavior:contain}';
+            document.head.appendChild(css);
+        }
+        if (o.cls === 'ScrollingFrame') el.dataset.scroller = '1';
         if (o.cls === 'TextButton' || o.cls === 'ImageButton') el.style.touchAction = 'none';
         el._gui = true;
         return el;
