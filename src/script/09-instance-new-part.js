@@ -569,31 +569,6 @@
                 luaWaits.push({ co: L2, resumeAt: performance.now() + Math.max(0, secs) * 1000 });
                 return lua.lua_yield(L2, 0);
             });
-            // JSONEncode/JSONDecode — HttpService:JSONDecode(...) previously did not
-            function pushJsAsLua(L2, v) {
-                if (v === null || v === undefined) { lua.lua_pushnil(L2); return; }
-                if (typeof v === 'number') { lua.lua_pushnumber(L2, v); return; }
-                if (typeof v === 'boolean') { lua.lua_pushboolean(L2, v); return; }
-                if (typeof v === 'string') { lua.lua_pushstring(L2, v); return; }
-                if (Array.isArray(v)) {
-                    lua.lua_createtable(L2, v.length, 0);
-                    for (let i = 0; i < v.length; i++) {
-                        pushJsAsLua(L2, v[i]);
-                        lua.lua_rawseti(L2, -2, i + 1);
-                    }
-                    return;
-                }
-                if (typeof v === 'object') {
-                    lua.lua_createtable(L2, 0, Object.keys(v).length);
-                    for (const k in v) {
-                        lua.lua_pushstring(L2, k);
-                        pushJsAsLua(L2, v[k]);
-                        lua.lua_rawset(L2, -3);
-                    }
-                    return;
-                }
-                lua.lua_pushnil(L2);
-            }
             function luaToJs(L2, idx) {
                 const ty = lua.lua_type(L2, idx);
                 if (ty === lua.LUA_TNIL) return null;

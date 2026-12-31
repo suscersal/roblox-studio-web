@@ -12333,31 +12333,6 @@ end
                 luaWaits.push({ co: L2, resumeAt: performance.now() + Math.max(0, secs) * 1000 });
                 return lua.lua_yield(L2, 0);
             });
-            // JSONEncode/JSONDecode — HttpService:JSONDecode(...) previously did not
-            function pushJsAsLua(L2, v) {
-                if (v === null || v === undefined) { lua.lua_pushnil(L2); return; }
-                if (typeof v === 'number') { lua.lua_pushnumber(L2, v); return; }
-                if (typeof v === 'boolean') { lua.lua_pushboolean(L2, v); return; }
-                if (typeof v === 'string') { lua.lua_pushstring(L2, v); return; }
-                if (Array.isArray(v)) {
-                    lua.lua_createtable(L2, v.length, 0);
-                    for (let i = 0; i < v.length; i++) {
-                        pushJsAsLua(L2, v[i]);
-                        lua.lua_rawseti(L2, -2, i + 1);
-                    }
-                    return;
-                }
-                if (typeof v === 'object') {
-                    lua.lua_createtable(L2, 0, Object.keys(v).length);
-                    for (const k in v) {
-                        lua.lua_pushstring(L2, k);
-                        pushJsAsLua(L2, v[k]);
-                        lua.lua_rawset(L2, -3);
-                    }
-                    return;
-                }
-                lua.lua_pushnil(L2);
-            }
             function luaToJs(L2, idx) {
                 const ty = lua.lua_type(L2, idx);
                 if (ty === lua.LUA_TNIL) return null;
@@ -14046,6 +14021,34 @@ end
             const segs = expandCompoundAcrossStrings(splitLuaSegments(src));
             expandGenericFor(segs);
             return expandContinue(segs.map(s => s.text).join(''));
+        }
+
+        // Shared by Play mode and plugins. Plugin scripts use integer values as instance names.
+        function pushJsAsLua(L, value, preserveIntegers = false) {
+            const { lua } = window.fengari;
+            if (value == null) return lua.lua_pushnil(L);
+            if (typeof value === 'string') return lua.lua_pushstring(L, value);
+            if (typeof value === 'boolean') return lua.lua_pushboolean(L, value);
+            if (typeof value === 'number') {
+                if (!Number.isFinite(value)) return lua.lua_pushnil(L);
+                if (preserveIntegers && value === (value | 0)) return lua.lua_pushinteger(L, value);
+                return lua.lua_pushnumber(L, value);
+            }
+            if (!lua.lua_checkstack(L, 3)) throw new Error('Lua stack overflow');
+            if (Array.isArray(value)) {
+                lua.lua_createtable(L, value.length, 0);
+                for (let i = 0; i < value.length; i++) {
+                    pushJsAsLua(L, value[i], preserveIntegers);
+                    lua.lua_rawseti(L, -2, i + 1);
+                }
+            } else {
+                lua.lua_newtable(L);
+                for (const key of Object.keys(value)) {
+                    lua.lua_pushstring(L, key);
+                    pushJsAsLua(L, value[key], preserveIntegers);
+                    lua.lua_rawset(L, -3);
+                }
+            }
         }
 
         // luaL_loadstring/luaL_loadbuffer work with byte buffers

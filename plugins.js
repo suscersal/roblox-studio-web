@@ -3,9 +3,9 @@
    in the top bar, plugin:CreateDockWidgetPluginGui() opens a floating window with a basic GUI (Frame, ScrollingFrame,
    TextLabel, TextButton, TextBox + UIListLayout/UIPadding/UICorner/UIStroke).
    A self-contained file modelled on cloud.js/collab.js/assistant.js; the server side is the /api/plugins/* block in app.py
-   (it only stores the files). Every plugin gets its OWN fengari state (see LUA_PRELUDE) with `plugin`, `game`/`workspace`
+   and /api/plugins_scene. Every plugin gets its OWN fengari state (see LUA_PRELUDE) with `plugin`, `game`/`workspace`
    over the open place, Selection, ChangeHistoryService, RunService, HttpService (JSON only), `task`, `require`.
-   The scene is read/written through the ordinary /api/instance endpoints (synchronously, like Roblox's own API), so every
+   The scene is edited through /api/instance and subtree inserts through /api/plugins_scene (synchronously), so every
    change is also seen by collaboration and saved with the place. Not supported: network requests, undo recording,
    attributes/tags persistence, events fired by changes made outside the plugin (only Selection.SelectionChanged). */
 (function () {
@@ -28,7 +28,9 @@
             remove_q: 'Remove the plugin «{name}»?',
             on: 'on',
             close: 'Close',
-            hint: 'Plugins run in the editor (edit mode) with the Studio API: plugin:CreateToolbar, CreateDockWidgetPluginGui, game/workspace, Selection, ChangeHistoryService, task, require. No network requests. Output goes to the Output panel.',
+            hint: 'Plugins run in edit mode. Roblox assets and avatar colors can be loaded through the editor. Output goes to the Output panel.',
+            animation_id: '{name} — Roblox animation ID',
+            animation_error: 'Could not load the animation',
             err: 'Error',
             no_place: 'No place is open',
             fengari: 'Lua VM (fengari) failed to load — plugins are not started',
@@ -52,7 +54,9 @@
             remove_q: 'Удалить плагин «{name}»?',
             on: 'вкл',
             close: 'Закрыть',
-            hint: 'Плагины работают в редакторе (режим правки) с API Studio: plugin:CreateToolbar, CreateDockWidgetPluginGui, game/workspace, Selection, ChangeHistoryService, task, require. Сетевых запросов нет. Вывод — в панели Output.',
+            hint: 'Плагины работают в режиме правки. Через редактор можно загрузить ресурсы Roblox и цвета аватара. Сообщения появляются в панели Output.',
+            animation_id: '{name} — ID анимации Roblox',
+            animation_error: 'Не удалось загрузить анимацию',
             err: 'Ошибка',
             no_place: 'Карта не открыта',
             fengari: 'Lua VM (fengari) не загрузилась — плагины не запущены',
@@ -102,7 +106,7 @@
     // of the plugin itself, window GUI and Instance.new(...) objects that have no parent yet. As in Roblox, a new
     // object lives only in the plugin until it gets a Parent inside the place — then it is created in the place.
     const SC = { loaded: false, v: '', tok: -1, cls: new Map(), name: new Map(), parent: new Map(), kids: new Map() };
-    const PC = new Map();          // ref -> props from /api/instance (valid until the end of the current JS task)
+    const PC = new Map();          // ref -> props until a write or a new scene version
     const VS = new Map();          // plugin-local objects: ref -> {cls, name, parent, kids[], props{}, P}
     let TOK = 0, tokTimer = false, vNext = -10;
     const sceneDebugIds = new Map();
@@ -114,11 +118,18 @@
     function touch() {
         if (tokTimer) return;
         tokTimer = true;
-        setTimeout(() => { tokTimer = false; TOK++; PC.clear(); }, 0);
+        setTimeout(() => { tokTimer = false; TOK++; }, 0);
     }
     function clearScene() {
         SC.loaded = false; SC.v = '';
         SC.cls.clear(); SC.name.clear(); SC.parent.clear(); SC.kids.clear(); PC.clear();
+    }
+    function addSceneNode(ref, cls, name, parent) {
+        SC.cls.set(ref, cls);
+        SC.name.set(ref, name);
+        SC.parent.set(ref, parent);
+        if (!SC.kids.has(parent)) SC.kids.set(parent, []);
+        SC.kids.get(parent).push(ref);
     }
     // Re-reads the hierarchy only when the server's scene version changed (any edit bumps it).
     function ensureScene() {
@@ -130,12 +141,8 @@
         if (SC.loaded && SC.v === v.v.join(':')) return;
         const r = sj('GET', '/api/plugins_scene');
         if (!r.ok) { clearScene(); throw new Error(r.error || T('no_place')); }
-        SC.cls.clear(); SC.name.clear(); SC.parent.clear(); SC.kids.clear(); PC.clear();
-        for (const [ref, cls, name, parent] of r.items) {
-            SC.cls.set(ref, cls); SC.name.set(ref, name); SC.parent.set(ref, parent);
-            if (!SC.kids.has(parent)) SC.kids.set(parent, []);
-            SC.kids.get(parent).push(ref);
-        }
+        clearScene();
+        for (const row of r.items) addSceneNode(...row);
         if (debugPlace !== r.v[0]) { sceneDebugIds.clear(); debugPlace = r.v[0]; }
         else for (const ref of sceneDebugIds.keys()) if (!SC.cls.has(ref)) sceneDebugIds.delete(ref);
         SC.v = r.v.join(':'); SC.loaded = true;
@@ -143,22 +150,22 @@
     function sceneHas(ref) { ensureScene(); return SC.cls.has(ref); }
     function clsOf(ref) {
         if (ref === -1) return 'DataModel';
-        if (isV(ref)) { const o = VS.get(ref); return o ? o.cls : undefined; }
+        if (isV(ref)) return VS.get(ref)?.cls;
         ensureScene(); return SC.cls.get(ref);
     }
     function nameOf(ref) {
         if (ref === -1) return 'Game';
-        if (isV(ref)) { const o = VS.get(ref); return o ? o.name : undefined; }
+        if (isV(ref)) return VS.get(ref)?.name;
         ensureScene(); return SC.name.get(ref);
     }
     function parentOf(ref) {          // -1 = game, null = no parent
         if (ref === -1) return null;
-        if (isV(ref)) { const o = VS.get(ref); return o && o.parent !== undefined ? o.parent : null; }
-        ensureScene(); const p = SC.parent.get(ref); return p === undefined ? null : p;
+        if (isV(ref)) return VS.get(ref)?.parent ?? null;
+        ensureScene(); return SC.parent.get(ref) ?? null;
     }
     function kidsOf(ref) {
-        if (isV(ref)) { const o = VS.get(ref); return o ? o.kids.slice() : []; }
-        ensureScene(); return (SC.kids.get(ref) || []).slice();
+        if (isV(ref)) return VS.get(ref)?.kids || [];
+        ensureScene(); return SC.kids.get(ref) || [];
     }
     function exists(ref) { return ref === -1 || (isV(ref) ? VS.has(ref) : sceneHas(ref)); }
     function mustExist(ref) { if (!exists(ref)) throw new Error('The object has been destroyed or does not exist'); }
@@ -187,6 +194,9 @@
         LayerCollector: ['ScreenGui', 'SurfaceGui', 'BillboardGui', 'DockWidgetPluginGui'],
         LuaSourceContainer: ['Script', 'LocalScript', 'ModuleScript'],
         BaseScript: ['Script', 'LocalScript'],
+        HandleAdornment: ['BoxHandleAdornment', 'SphereHandleAdornment', 'CylinderHandleAdornment', 'ConeHandleAdornment', 'LineHandleAdornment'],
+        JointInstance: ['Motor6D', 'Motor', 'Weld', 'Snap'],
+        DataModelMesh: ['SpecialMesh', 'BlockMesh', 'CylinderMesh'],
         UIComponent: ['UIListLayout', 'UIGridLayout', 'UIPadding', 'UICorner', 'UIStroke', 'UIScale', 'UIAspectRatioConstraint'],
         UILayout: ['UIListLayout', 'UIGridLayout'],
         Light: ['PointLight', 'SpotLight', 'SurfaceLight'],
@@ -210,11 +220,9 @@
     const HOVERED = new Map();   // elements a finger touched: still "under the mouse"
     // the current camera is the editor's viewport camera
     function viewCF() {
-        const at = { x: 0, y: 10, z: 20 };
-        if (typeof camera === 'undefined' || !camera) return { '$t': 'CF', position: at, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+        if (typeof camera === 'undefined' || !camera) return identityCF({ x: 0, y: 10, z: 20 });
         camera.updateMatrixWorld();
-        const m = camera.matrixWorld.elements;
-        return { '$t': 'CF', position: { x: m[12], y: m[13], z: m[14] }, matrix: [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]] };
+        return matrixCF(camera.matrixWorld);
     }
     function sceneProps(ref) {
         let p = PC.get(ref);
@@ -227,22 +235,35 @@
     }
     function identityCF(pos) { return { matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], position: pos }; }
     const REF_PROPS = new Set(['CurrentCamera', 'PrimaryPart', 'Adornee', 'Part0', 'Part1', 'Attachment0', 'Attachment1', 'CameraSubject']);
+    const isReference = (cls, key) => REF_PROPS.has(key) || (cls === 'ObjectValue' && key === 'Value');
+    function partColor(p) {
+        const c = p.Color3uint8;
+        return p.Color || p.Color3 || (c ? col(c.r / 255, c.g / 255, c.b / 255) : col(0.64, 0.64, 0.65));
+    }
+    function editorCamera(ref) {
+        return clsOf(ref) === 'Camera' && (!isV(ref) ? SC.cls.get(SC.parent.get(ref)) === 'Workspace' : VS.get(ref).P.camera === ref);
+    }
     function readProp(ref, name) {
         mustExist(ref);
         if (name === 'ClassName') return clsOf(ref);
         if (name === 'Name') return nameOf(ref);
         if (name === 'Parent') { const p = parentOf(ref); return p === null ? null : { '$ref': p }; }
         if (ref === -1) return NONE;
-        if ((name === 'CFrame' || name === 'Focus') && clsOf(ref) === 'Camera') return viewCF();      // also the camera saved in the place
-        if (isV(ref) && VS.get(ref).cls === 'Camera' && typeof camera !== 'undefined' && camera) {       // the editor's own camera
-            const e = camera.matrixWorld.elements, r = $('viewport').getBoundingClientRect();
-            if (name === 'CFrame') return { matrix: [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], position: { x: e[12], y: e[13], z: e[14] } };
-            if (name === 'FieldOfView') return camera.fov;
-            if ((name === 'CFrame' || name === 'Focus') && clsOf(ref) === 'Camera') return viewCF();
-        if (name === 'ViewportSize') return { '$t': 'V2', x: r.width, y: r.height };
+        if (editorCamera(ref)) {
+            if (name === 'CFrame' || name === 'Focus') return viewCF();
+            if (name === 'FieldOfView' && typeof camera !== 'undefined' && camera) return camera.fov;
+            if (name === 'ViewportSize') {
+                const r = $('viewport').getBoundingClientRect();
+                return { '$t': 'V2', x: r.width, y: r.height };
+            }
         }
-        if (isV(ref)) {
-            const o = VS.get(ref);
+        const o = VS.get(ref), cls = clsOf(ref);
+        const p = o ? o.props : sceneProps(ref);
+        if ((name === 'C0' || name === 'C1') && isA(cls, 'JointInstance')) return p[name] || identityCF({ x: 0, y: 0, z: 0 });
+        if (name === 'Position' && p.CFrame) return p.CFrame.position;
+        if (name === 'Color' && isA(cls, 'BasePart')) return partColor(p);
+        if (name === 'PrimaryPart' && cls === 'Model' && !(name in p)) return null;
+        if (o) {
             if (name === 'AbsoluteSize' || name === 'AbsolutePosition') {
                 renderNow();
                 const el = GEL.get(ref), r = el ? el.getBoundingClientRect() : { width: 0, height: 0, left: 0, top: 0 };
@@ -250,30 +271,55 @@
                 return name === 'AbsoluteSize' ? { '$t': 'V2', x: r.width, y: r.height } : { '$t': 'V2', x: at.x, y: at.y };
             }
             if (name === 'AbsoluteContentSize' && (o.cls === 'UIListLayout' || o.cls === 'UIGridLayout')) return contentSize(o);
-            if (name in o.props) return o.props[name];
-            if (o.cls === 'Camera' && (name === 'CFrame' || name === 'Focus')) return viewCF();
-            const d = guiDefault(o.cls, name);
-            return d === undefined ? NONE : d;
+            if (name in p) return p[name];
+            if (isA(cls, 'BasePart')) {
+                if (name in DEFAULTS) return DEFAULTS[name];
+                if (name === 'CFrame') return identityCF(p.Position || { x: 0, y: 0, z: 0 });
+                if (name === 'Position') return { x: 0, y: 0, z: 0 };
+                if (name === 'Size') return { x: 4, y: 1, z: 2 };
+            }
+            return guiDefault(cls, name) ?? NONE;
         }
-        const p = sceneProps(ref);
         if (name === 'ViewportSize') return { '$t': 'V2', x: window.innerWidth, y: window.innerHeight };
         if (name === 'CFrame') {
             if (p.CFrame && p.CFrame.matrix && p.CFrame.position) return p.CFrame;
-            return p.Position ? identityCF(p.Position) : NONE;
+            if (p.Position) return identityCF(p.Position);
+            return cls === 'Pose' ? GD.Pose.CFrame : NONE;
         }
-        if (name === 'Position') return (p.CFrame && p.CFrame.position) || p.Position || NONE;
-        if (name === 'Orientation' || name === 'Rotation') return p.Rotation || NONE;
+        if (name === 'Orientation') return p.Rotation || NONE;
         if (name === 'Color') return p.Color || p.Color3 || NONE;
-        if (REF_PROPS.has(name) || (name === 'Value' && clsOf(ref) === 'ObjectValue')) {     // a property that holds another object: the file stores its number
+        if (isReference(cls, name)) {
             if (!(name in p)) return NONE;
             const v = p[name];
             return (typeof v === 'number' && v >= 0 && SC.cls.has(v)) ? { '$ref': v } : null;
         }
         if (name in p) return p[name];
-        if (name in DEFAULTS && (isA(clsOf(ref), 'BasePart') || name === 'Enabled' || name === 'Archivable')) return DEFAULTS[name];
-        if (name === 'Shape' && clsOf(ref) === 'Part') return 1;
-        if (name === 'Source' && isA(clsOf(ref), 'LuaSourceContainer')) return '';
+        if (name in DEFAULTS && (isA(cls, 'BasePart') || name === 'Enabled' || name === 'Archivable')) return DEFAULTS[name];
+        if (cls === 'Pose' || cls === 'Keyframe' || cls === 'KeyframeSequence') return GD[cls][name] ?? NONE;
+        if (name === 'Shape' && cls === 'Part') return 1;
+        if (name === 'Source' && isA(cls, 'LuaSourceContainer')) return '';
         return NONE;
+    }
+    function getMember(P, ref, name) {
+        const value = readProp(ref, name);
+        if (name === 'CurrentCamera' && !isV(ref) && clsOf(ref) === 'Workspace' && (!value || value === NONE)) {
+            if (!P.camera) {
+                P.camera = newVirtual('Camera', P);
+                VS.get(P.camera).props.FieldOfView = 70;
+            }
+            return { '$ref': P.camera };
+        }
+        if (value !== NONE) return value;
+        const kids = kidsOf(ref);
+        const child = kids.find(id => nameOf(id) === name);
+        if (child !== undefined) return { '$ref': child };
+        if (ref === -1 && name === 'CoreGui') return { '$ref': coreGuiOf(P) };
+        let message = name + ' is not a valid member of ' + clsOf(ref);
+        if (isV(ref)) {
+            message += ' "' + nameOf(ref) + '"';
+            message += kids.length ? ' (children: ' + kids.slice(0, 12).map(nameOf).join(', ') + ')' : ' (no children)';
+        }
+        throw new Error(message);
     }
     function enumNumber(v) {
         if (v && v['$t'] === 'Enum') {
@@ -287,17 +333,23 @@
         return v;
     }
     function post(ref, prop, value) {
-        const r = sj('POST', '/api/instance/' + ref, { prop: prop, value: value });
+        const r = sj('POST', '/api/instance/' + ref, { prop, value: refOf(value), plugin: true });
         if (!r || !r.ok) throw new Error((r && r.error) || ('Could not set ' + prop));
+        for (const [id, cf] of Object.entries(r.poses || {})) {
+            PC.delete(Number(id));
+            const mesh = typeof sceneObjs !== 'undefined' && sceneObjs[id];
+            if (!mesh || !cf.matrix) continue;
+            const m = cfM4(cf);
+            mesh.position.setFromMatrixPosition(m);
+            mesh.quaternion.setFromRotationMatrix(m);
+            mesh.updateMatrix();
+        }
     }
     function writeScene(ref, name, value) {
         value = enumNumber(value);
         if (value === undefined) return;
-        if (clsOf(ref) === 'Camera' && (name === 'CFrame' || name === 'Focus' || name === 'CameraType')) return;   // the editor keeps its own view
         if (name === 'Name') { post(ref, 'Name', String(value)); SC.name.set(ref, String(value)); }
-        else if (name === 'CFrame') { post(ref, 'CFrame', value); post(ref, 'Position', value.position); }
-        else if (name === 'Position') post(ref, 'Position', value);
-        else if (name === 'Orientation' || name === 'Rotation') post(ref, 'Rotation', value);
+        else if (name === 'Orientation') post(ref, 'Rotation', value);
         else if (name === 'Color') { post(ref, 'Color', value); if ('Color3' in sceneProps(ref)) post(ref, 'Color3', value); }
         else post(ref, name, value);
         PC.delete(ref);
@@ -306,9 +358,31 @@
         mustExist(ref);
         if (ref === -1) throw new Error('Cannot set a property of game');
         if (name === 'ClassName') throw new Error('Unable to assign property ClassName. Property is read-only');
+        if (editorCamera(ref) && typeof camera !== 'undefined' && camera && !isPlaying) {
+            if (name === 'CFrame') {
+                Object.assign(target, value.position);
+                spherical.theta = Math.atan2(value.matrix[2], value.matrix[8]);
+                spherical.phi = Math.acos(Math.max(-1, Math.min(1, value.matrix[5])));
+                updateCamera();
+                camera.quaternion.setFromRotationMatrix(cfM4(value));
+                camera.updateMatrixWorld();
+                return;
+            }
+            if (name === 'FieldOfView') {
+                camera.fov = Math.max(1, Math.min(120, value));
+                camera.updateProjectionMatrix();
+                return;
+            }
+            if (name === 'CameraType' || name === 'Focus') return;
+        }
         if (isV(ref)) {
             const o = VS.get(ref);
-            if (name === 'Name') o.name = String(value); else o.props[name] = value;
+            const old = o.props[name];
+            if (old?.$t === 'UDim2' && value?.$t === 'UDim2' &&
+                old.xs === value.xs && old.xo === value.xo && old.ys === value.ys && old.yo === value.yo) return;
+            if (name === 'Name') o.name = String(value);
+            else if (name === 'Position' && isA(o.cls, 'BasePart')) o.props.CFrame = { ...readProp(ref, 'CFrame'), position: value };
+            else o.props[name] = value;
             vChanged(ref, name);
             return;
         }
@@ -326,33 +400,41 @@
             try { if (typeof isPlaying !== 'undefined' && isPlaying) return; await loadTree(); window.rswQuietReload = true; try { await reloadScene(); } finally { window.rswQuietReload = false; } } catch (e) { console.warn('[plugins] refresh', e); }
         }, 120);
     }
-    function sceneAdd(cls, name, parent) {
-        const r = sj('PUT', '/api/instance', { 'class': cls, name: name, parent: parent });
-        if (!r || !r.ok) throw new Error((r && r.error) || ('Could not create ' + cls));
-        const ref = r.ref;
-        SC.cls.set(ref, cls); SC.name.set(ref, name); SC.parent.set(ref, parent);
-        if (!SC.kids.has(parent)) SC.kids.set(parent, []);
-        SC.kids.get(parent).push(ref);
-        PC.delete(ref);
-        sceneDebugIds.delete(ref);
-        return ref;
-    }
-    // A plugin-local object gets a parent inside the place: it (and its local children) is created there.
-    function materialize(vref, sceneParent, aliases) {
-        const o = VS.get(vref);
-        const ref = sceneAdd(o.cls, o.name, sceneParent);
-        if (o.debugId !== undefined) sceneDebugIds.set(ref, o.debugId);
-        // references (Part0, Part1, PrimaryPart) may point at objects that are not in the place yet: written at the end
-        const later = aliases.later || (aliases.later = []);
-        for (const k in o.props) {
-            const v = o.props[k];
-            if (v && typeof v === 'object' && v['$ref'] !== undefined) later.push([ref, k, v['$ref']]);
-            else writeScene(ref, k, v);
+    // A cloned rig may contain thousands of properties and forward references.
+    function materialize(root, parent) {
+        const items = subtree(root).map(ref => {
+            const o = VS.get(ref), props = { Name: o.name };
+            if (isA(o.cls, 'BasePart')) {
+                props.CFrame = readProp(ref, 'CFrame');
+                props.Size = readProp(ref, 'Size');
+            }
+            for (const [k, v] of Object.entries(o.props)) {
+                if (k === 'UniqueId' || k === 'HistoryId' || k.startsWith('_')) continue;
+                props[k] = enumNumber(v);
+            }
+            return { ref, cls: o.cls, parent: o.parent, props };
+        });
+        const result = items.length === 1 && Object.keys(items[0].props).length === 1
+            ? sj('PUT', '/api/instance', { class: items[0].cls, name: items[0].props.Name, parent })
+            : sj('POST', '/api/plugins_scene', { parent, items });
+        if (!result.ok || !Number.isInteger(result.first ?? result.ref)) throw new Error(result.error || 'Could not insert plugin objects');
+        const first = result.first ?? result.ref;
+        const moved = new Map(items.map((item, i) => [item.ref, first + i]));
+        detach(root);
+        for (const item of items) {
+            const ref = moved.get(item.ref), o = VS.get(item.ref);
+            const p = item.ref === root ? parent : moved.get(item.parent);
+            addSceneNode(ref, o.cls, o.name, p);
+            PC.delete(ref);
+            sceneDebugIds.delete(ref);
+            if (o.debugId !== undefined) sceneDebugIds.set(ref, o.debugId);
+            if (o.P.attrs.has(item.ref)) {
+                o.P.attrs.set(ref, o.P.attrs.get(item.ref));
+                o.P.attrs.delete(item.ref);
+            }
+            VS.delete(item.ref);
         }
-        VS.delete(vref);
-        aliases.push([vref, ref]);
-        for (const c of o.kids) { VS.get(c).parent = undefined; materialize(c, ref, aliases); }
-        return ref;
+        return Array.from(moved);
     }
     function detach(ref) {
         const p = parentOf(ref);
@@ -360,7 +442,7 @@
         if (isV(ref)) { const po = VS.get(p); if (po) po.kids = po.kids.filter(k => k !== ref); VS.get(ref).parent = undefined; }
     }
     function coreGuiOf(P) {
-        if (!P.coreGui) { P.coreGui = newVirtual('CoreGui', P); VS.get(P.coreGui).name = 'CoreGui'; }
+        if (!P.coreGui) P.coreGui = newVirtual('CoreGui', P);
         return P.coreGui;
     }
     // Size of what a UIListLayout / UIGridLayout arranges inside its parent
@@ -370,7 +452,7 @@
         const items = par ? par.kids.filter(c => { const k = VS.get(c); return k && !k.cls.startsWith('UI') && !/Script/.test(k.cls) && k.props.Visible !== false; }) : [];
         const size = el ? el.getBoundingClientRect() : { width: 0, height: 0 };
         if (o.cls === 'UIGridLayout') {
-            const cell = o.props.CellSize || { xs: 0, xo: 100, ys: 0, yo: 100 }, pad = o.props.CellPadding || { xs: 0, xo: 5, ys: 0, yo: 5 };
+            const cell = gv(o, 'CellSize'), pad = gv(o, 'CellPadding');
             const cw = cell.xs * size.width + cell.xo, ch = cell.ys * size.height + cell.yo;
             const px = pad.xs * size.width + pad.xo, py = pad.ys * size.height + pad.yo;
             const cols = Math.max(1, Math.min(items.length, Math.floor((size.width + px) / Math.max(1, cw + px)))), rows = Math.ceil(items.length / cols);
@@ -394,7 +476,7 @@
         if (en_ && en_[1][v] !== undefined) return { '$t': 'Enum', e: en_[0], n: en_[1][v], v: v, k: true };
         if (!v || typeof v !== 'object' || v['$t']) return v;
         const keys = Object.keys(v).sort().join();
-        if (keys === 'angles_deg,position') {       // the server's other CFrame form (same matrix as get_rot_matrix)
+        if (v.angles_deg && v.position) {       // compact rotations can also carry a special_id
             const [x, y, z] = v.angles_deg.map(a => a * Math.PI / 180);
             const cx = Math.cos(x), sx = Math.sin(x), cy = Math.cos(y), sy = Math.sin(y), cz = Math.cos(z), sz = Math.sin(z);
             return { '$t': 'CF', position: v.position, matrix: [cy * cz, -cy * sz, sy,
@@ -410,42 +492,50 @@
     }
     function newVirtual(cls, P) {
         const ref = vNext--;
-        VS.set(ref, { cls: cls, name: cls, parent: undefined, kids: [], props: {}, P: P });
+        VS.set(ref, { cls, name: cls, parent: undefined, kids: [], props: {}, P });
         if (EDITOR_ONLY.has(cls)) adornKick();
         return ref;
     }
+    function attachVirtual(ref, parent) {
+        VS.get(ref).parent = parent ?? undefined;
+        if (isV(parent)) VS.get(parent).kids.push(ref);
+    }
     function setParent(ref, parent, P) {
         mustExist(ref);
-        const aliases = [];
-        if (parent !== null && parent !== undefined) {
+        if (parent != null) {
             mustExist(parent);
             // a cycle: a descendant cannot become the parent
             for (let a = parent, g = 0; a !== null && g < 200; a = parentOf(a), g++) if (a === ref) throw new Error('Attempt to set ' + nameOf(ref) + ' as its own descendant');
         }
         if (isV(ref)) {
-            detach(ref);
-            if (parent === null || parent === undefined) return aliases;
-            if (isV(parent)) { const o = VS.get(ref); o.parent = parent; VS.get(parent).kids.push(ref); vChanged(ref, 'Parent'); return aliases; }
-            if (EDITOR_ONLY.has(VS.get(ref).cls)) {          // adornments are drawn by the editor only: they never become objects of the place
-                const cg = coreGuiOf(VS.get(ref).P);
-                VS.get(ref).parent = cg; VS.get(cg).kids.push(ref); adornKick();
-                return aliases;
+            const o = VS.get(ref);
+            const sceneParent = parent != null && !isV(parent);
+            const onCamera = sceneParent && clsOf(parent) === 'Camera';
+            // Adornments stay in the editor even when parented to a scene object.
+            if (sceneParent && !onCamera && EDITOR_ONLY.has(o.cls)) parent = coreGuiOf(o.P);
+            if (parent == null || isV(parent) || (onCamera &&
+                (o.props.Archivable === false || o.cls === 'Model' || EDITOR_ONLY.has(o.cls)))) {
+                detach(ref);
+                attachVirtual(ref, parent);
+                vChanged(ref, 'Parent');
+                return;
             }
-            if (VS.get(ref).P && isA(VS.get(ref).cls, 'GuiBase2d')) throw new Error('A GUI object cannot be put into the place');
-            materialize(ref, parent, aliases);       // parent is a ref of the place (or -1 = game)
-            const moved = new Map(aliases);
-            for (const [obj, key, target] of aliases.later || []) {
-                const to = moved.has(target) ? moved.get(target) : target;
-                if (!isV(to)) writeScene(obj, key, to);
-            }
+            if (isA(o.cls, 'GuiBase2d')) throw new Error('A GUI object cannot be put into the place');
+            const moved = materialize(ref, parent);
             markDirty();
-            return aliases;
+            return moved;
         }
         // an object of the place
         if (isV(parent)) throw new Error('An object of the place cannot be put into a plugin window');
+        if (parent == null && isA(clsOf(ref), 'JointInstance') && !kidsOf(ref).length) {
+            const copy = cloneTree(ref, P);
+            VS.get(copy).debugId = parseInt(getDebugId(ref), 16);
+            destroy(ref);
+            return [[ref, copy]];
+        }
         // plugins park their empty helper containers with Parent = nil and put them back later: leave such a one where it is
-        if ((parent === null || parent === undefined) && ['Model', 'Folder'].includes(clsOf(ref)) && !(kidsOf(ref) || []).length) return aliases;
-        if (parent === null || parent === undefined) throw new Error('Moving an object out of the place (Parent = nil) is not supported; use :Destroy()');
+        if (parent == null && ['Model', 'Folder'].includes(clsOf(ref)) && !kidsOf(ref).length) return;
+        if (parent == null) throw new Error('Moving an object out of the place (Parent = nil) is not supported; use :Destroy()');
         const r = sj('POST', '/api/reparent', { refs: [ref], parent: parent });
         if (!r || !r.ok) throw new Error((r && r.error) || 'Could not change the parent');
         const old = SC.parent.get(ref);
@@ -455,7 +545,6 @@
         SC.kids.get(parent).push(ref);
         PC.delete(ref);
         markDirty();
-        return aliases;
     }
     function destroy(ref) {
         if (!exists(ref) || ref === -1) return;
@@ -468,7 +557,8 @@
         }
         const del = (r) => {                       // children first, so no orphans stay in the file
             for (const c of kidsOf(r)) del(c);
-            sj('DELETE', '/api/instance/' + r);
+            const result = sj('DELETE', '/api/instance/' + r);
+            if (!result.ok) throw new Error(result.error || 'Could not remove object');
             const p = SC.parent.get(r);
             if (SC.kids.has(p)) SC.kids.set(p, SC.kids.get(p).filter(k => k !== r));
             SC.cls.delete(r); SC.name.delete(r); SC.parent.delete(r); SC.kids.delete(r); PC.delete(r);
@@ -478,33 +568,24 @@
         if (typeof selectedRefs !== 'undefined' && selectedRefs.has(ref)) { selectedRefs.delete(ref); if (selectedRef === ref) selectedRef = null; }
         markDirty();
     }
-    // Clone: a plugin-local copy (parent nil); it is created in the place when it gets a Parent there.
-    // a copy's references to objects inside the copied tree must point at the copies
-    function cloneTree(ref, P) {
-        const made = new Map(), top = cloneObj(ref, P, made);
-        for (const nr of made.values()) {
-            const props = VS.get(nr).props;
+    // Allocate all copies first so forward references (such as PrimaryPart) can be remapped.
+    function cloneTree(root, P) {
+        mustExist(root);
+        const copies = new Map(subtree(root).map(id => [id, newVirtual(clsOf(id), P)]));
+        for (const [id, copy] of copies) {
+            const o = VS.get(copy), source = VS.get(id);
+            o.name = nameOf(id);
+            attachVirtual(copy, copies.get(parentOf(id)));
+            if (P.attrs.has(id)) P.attrs.set(copy, { ...P.attrs.get(id) });
+            // Property values are replaced on write and copied into Lua on read.
+            const props = source ? source.props : sceneProps(id);
             for (const key in props) {
-                const v = props[key];
-                if (!v || typeof v !== 'object') continue;
-                if (v['$ref'] !== undefined && made.has(v['$ref'])) props[key] = { '$ref': made.get(v['$ref']) };
+                if (!source && SKIP_CLONE.has(key)) continue;
+                const v = !source && isReference(o.cls, key) ? readProp(id, key) : props[key];
+                o.props[key] = copies.has(v?.$ref) ? { '$ref': copies.get(v.$ref) } : v;
             }
         }
-        return top;
-    }
-    function cloneObj(ref, P, made) {
-        mustExist(ref);
-        const nr = newVirtual(clsOf(ref), P);
-        made.set(ref, nr);
-        const o = VS.get(nr);
-        o.name = nameOf(ref);
-        if (isV(ref)) o.props = JSON.parse(JSON.stringify(VS.get(ref).props));
-        else for (const [k, v] of Object.entries(sceneProps(ref))) if (!SKIP_CLONE.has(k)) o.props[k] = v;
-        for (const c of kidsOf(ref)) {
-            const cr = cloneObj(c, P, made);
-            VS.get(cr).parent = nr; o.kids.push(cr);
-        }
-        return nr;
+        return copies.get(root);
     }
     function fullName(ref) {
         const parts = [];
@@ -514,8 +595,10 @@
         }
         return parts.join('.');
     }
-    function descendants(ref, out) {
-        for (const c of kidsOf(ref)) { out.push({ '$ref': c }); descendants(c, out); }
+    // Keep parent-first order for both insertion and Lua iteration.
+    function subtree(ref, out = []) {
+        out.push(ref);
+        for (const child of kidsOf(ref)) subtree(child, out);
         return out;
     }
     function query(a) {
@@ -523,7 +606,19 @@
         const args = a.a || [];
         switch (a.m) {
             case 'GetChildren': return kidsOf(ref).map(c => ({ '$ref': c }));
-            case 'GetDescendants': return descendants(ref, []);
+            case 'GetDescendants': return subtree(ref).slice(1).map(c => ({ '$ref': c }));
+            case 'GetJoints': {
+                const joints = [];
+                const check = (id, props) => {
+                    if (refOf(props.Part0) === ref || refOf(props.Part1) === ref) joints.push({ '$ref': id });
+                };
+                if (isV(ref)) {
+                    for (const [id, o] of VS) if (o.P === VS.get(ref).P && o.parent != null && isA(o.cls, 'JointInstance')) check(id, o.props);
+                } else {
+                    for (const [id, cls] of SC.cls) if (isA(cls, 'JointInstance')) check(id, sceneProps(id));
+                }
+                return joints;
+            }
             case 'FindFirstChild': case 'FindFirstChildOfClass': case 'FindFirstChildWhichIsA': {
                 const test = a.m === 'FindFirstChild' ? (c => nameOf(c) === args[0])
                     : a.m === 'FindFirstChildOfClass' ? (c => clsOf(c) === args[0]) : (c => isA(clsOf(c), args[0]));
@@ -555,7 +650,7 @@
     }
 
     // ---------- plugin windows (DockWidgetPluginGui) and their GUI ----------
-    const GUI_OBJ = new Set(['Frame', 'ScrollingFrame', 'TextLabel', 'TextButton', 'TextBox', 'ImageLabel', 'ImageButton', 'CanvasGroup']);
+    const GUI_OBJ = new Set(IS_A.GuiObject);
     const ud2 = (xs, xo, ys, yo) => ({ '$t': 'UDim2', xs: xs, xo: xo, ys: ys, yo: yo });
     const ud = (s, o) => ({ '$t': 'UDim', s: s, o: o });
     const en = (e, n) => ({ '$t': 'Enum', e: e, n: n, v: 0, k: false });
@@ -579,6 +674,10 @@
         UICorner: { CornerRadius: ud(0, 8) },
         UIStroke: { Color: col(0, 0, 0), Thickness: 1 },
         DockWidgetPluginGui: { Title: '', Enabled: false },
+        UIGridLayout: { CellSize: ud2(0, 100, 0, 100), CellPadding: ud2(0, 5, 0, 5), SortOrder: en('SortOrder', 'LayoutOrder') },
+        Pose: { EasingStyle: 0, EasingDirection: 0, Weight: 1, CFrame: identityCF({ x: 0, y: 0, z: 0 }) },
+        KeyframeSequence: { Priority: 2, Loop: false },
+        Keyframe: { Time: 0 },
     };
     for (const c of ['TextLabel', 'TextButton', 'TextBox']) Object.assign(GD[c], {
         Font: en('Font', 'Legacy'), TextScaled: false, TextTransparency: 0, TextStrokeTransparency: 1, TextStrokeColor3: col(0, 0, 0),
@@ -609,18 +708,19 @@
 
     const WIN = new Map();      // DockWidgetPluginGui ref -> {el, body, title}
     const GEL = new Map();      // GUI object ref -> element
-    let renderPending = false;
+    let renderPending = false, layoutDirty = false;
 
-    function scheduleRender() {
+    function scheduleRender(previewOnly = false) {
+        if (!previewOnly) layoutDirty = true;
         if (renderPending) return;
         renderPending = true;
         requestAnimationFrame(() => {
             renderPending = false;
-            for (const [ref, w] of WIN) {
-                try { syncChildren(ref, w.body); } catch (e) { console.warn('[plugins] render', e); }
+            if (layoutDirty) renderNow();
+            for (const [ref, el] of GEL) {
+                if (!el._view || !el.offsetWidth) continue;
+                try { drawViewport(el._view, ref, VS.get(ref)); } catch (e) { console.warn('[plugins] preview', e); }
             }
-            try { renderOverlays(); } catch (e) { console.warn('[plugins] overlay', e); }
-            try { fixAllAutoSizes(); } catch (e) { console.warn('[plugins] autosize', e); }
         });
     }
     // A ScreenGui a plugin puts into CoreGui is drawn over the 3D view (Studio shows it over the viewport)
@@ -628,7 +728,7 @@
     function underCoreGui(ref) {
         for (let r = VS.get(ref).parent, g = 0; r !== undefined && g < 50; r = (VS.get(r) || {}).parent, g++) {
             const o = VS.get(r);
-            if (o && o.cls === 'CoreGui') return true;
+            if ((o && (o.cls === 'CoreGui' || o.P.camera === r)) || (!o && SC.cls.get(r) === 'Camera')) return true;
         }
         return false;
     }
@@ -673,6 +773,7 @@
         for (const [, el] of OVL) fixAutoSizes(el);
     }
     function renderNow() {
+        layoutDirty = false;
         for (const [ref, w] of WIN) { try { syncChildren(ref, w.body); } catch (e) { console.warn('[plugins] render', e); } }
         try { renderOverlays(); } catch (e) { console.warn('[plugins] overlay', e); }
         try { fixAllAutoSizes(); } catch (e) { console.warn('[plugins] autosize', e); }
@@ -680,8 +781,10 @@
     function vChanged(ref, name) {
         const o = VS.get(ref);
         if (!o) return;
+        if (name === 'Parent') adornKick();
         if (o.cls === 'DockWidgetPluginGui') winUpdate(ref);
-        scheduleRender();
+        // Moving joints changes the 3D preview, not the surrounding controls.
+        scheduleRender(name !== 'Parent' && (isA(o.cls, 'BasePart') || o.cls === 'Camera' || o.cls === 'Motor6D' || EDITOR_ONLY.has(o.cls)));
     }
     function vDestroyed(ref) {
         const el = GEL.get(ref);
@@ -764,6 +867,11 @@
                 el._i = document.createElement('div');           // the picture layer (tinted / faded separately from the background)
                 el.appendChild(el._i);
             }
+            if (o.cls === 'ViewportFrame') {
+                el._view = document.createElement('canvas');
+                el._view.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+                el.appendChild(el._view);
+            }
             if (o.cls === 'ScrollingFrame') {
                 el._c = document.createElement('div');
                 el._c.style.cssText = 'position:relative;min-width:100%;min-height:100%;box-sizing:border-box';
@@ -771,9 +879,19 @@
             }
             if (o.cls === 'TextButton' || o.cls === 'ImageButton') {
                 el.style.cursor = 'pointer'; el.style.userSelect = 'none';
-                el.addEventListener('click', () => { fireEv(P, ref, 'Activated', []); fireEv(P, ref, 'MouseButton1Click', []); });
-                el.addEventListener('pointerdown', (e) => { const at = guiPoint(e.clientX, e.clientY); fireEv(P, ref, 'MouseButton1Down', [at.x, at.y]); });
-                el.addEventListener('pointerup', (e) => { const at = guiPoint(e.clientX, e.clientY); fireEv(P, ref, 'MouseButton1Up', [at.x, at.y]); });
+                // A nested button must not also activate its background button.
+                el.addEventListener('click', e => {
+                    if (e.target.closest('[data-i]') !== el) return;
+                    fireEv(P, ref, 'Activated', []);
+                    fireEv(P, ref, 'MouseButton1Click', []);
+                });
+                const buttonEvent = suffix => e => {
+                    if (e.target.closest('[data-i]') !== el) return;
+                    const at = guiPoint(e.clientX, e.clientY);
+                    fireEv(P, ref, (e.button === 2 ? 'MouseButton2' : 'MouseButton1') + suffix, [at.x, at.y]);
+                };
+                el.addEventListener('pointerdown', buttonEvent('Down'));
+                el.addEventListener('pointerup', buttonEvent('Up'));
             }
             el.addEventListener('pointerenter', () => {
                 // leave what was hovered by touch and is not an ancestor of the new element
@@ -787,11 +905,11 @@
             el.addEventListener('pointermove', (e) => { const at = guiPoint(e.clientX, e.clientY); fireEv(P, ref, 'MouseMoved', [at.x, at.y]); });
             el.addEventListener('wheel', (e) => fireEv(P, ref, e.deltaY < 0 ? 'MouseWheelForward' : 'MouseWheelBackward', [e.clientX, e.clientY]), { passive: true });
         }
-        const inp = (state, e) => ({ UserInputType: en('UserInputType', 'MouseButton1'),
+        const inp = (state, e) => ({ UserInputType: en('UserInputType', e.button === 2 ? 'MouseButton2' : e.button === 1 ? 'MouseButton3' : 'MouseButton1'),
             UserInputState: en('UserInputState', state), Position: { x: lastMouse.x, y: lastMouse.y, z: 0 } });
         el.addEventListener('pointerdown', (e) => fireEv(P, ref, 'InputBegan', [inp('Begin', e)]));
         el.addEventListener('pointerup', (e) => fireEv(P, ref, 'InputEnded', [inp('End', e)]));
-        if (o.cls === 'TextButton' || o.cls === 'ImageButton' || o.cls === 'TextBox' || o.cls === 'ScrollingFrame') el.dataset.i = '1';
+        if (o.cls === 'TextButton' || o.cls === 'ImageButton' || o.cls === 'TextBox' || o.cls === 'ScrollingFrame' || o.cls === 'ViewportFrame') el.dataset.i = '1';
         if (o.cls === 'TextButton' || o.cls === 'ImageButton') el.style.touchAction = 'none';
         el._gui = true;
         return el;
@@ -842,11 +960,12 @@
             const size = scale === 'Fit' ? 'contain' : scale === 'Crop' ? 'cover' : scale === 'Tile' ? 'auto' : '100% 100%';
             const white = ic.r >= 0.99 && ic.g >= 0.99 && ic.b >= 0.99;
             const rep_ = scale === 'Tile' ? 'repeat' : 'no-repeat';
-            el._i.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:' + (1 - (gv(o, 'ImageTransparency') || 0)) +
+            const imageStyle = 'position:absolute;inset:0;pointer-events:none;opacity:' + (1 - (gv(o, 'ImageTransparency') || 0)) +
                 ';background-size:' + size + ';background-position:center;background-repeat:' + rep_ +
                 (white ? ';background-image:' + url
                     : ';background-color:' + rgb(ic) + ';-webkit-mask-image:' + url + ';mask-image:' + url + ';-webkit-mask-size:' + size + ';mask-size:' + size +
                     ';-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:' + rep_ + ';mask-repeat:' + rep_);
+            if (el._imageStyle !== imageStyle) { el._i.style.cssText = imageStyle; el._imageStyle = imageStyle; }
         }
         if (o.cls === 'TextLabel' || o.cls === 'TextButton' || o.cls === 'TextBox') {
             st.color = rgb(gv(o, 'TextColor3'));
@@ -904,7 +1023,7 @@
         for (const k of po.kids) {
             const o = VS.get(k);
             if (!o) continue;
-            if (o.cls === 'UIListLayout') layout = o;
+            if (o.cls === 'UIListLayout' || o.cls === 'UIGridLayout') { layout = o; layout.ref = k; }
             else if (o.cls === 'UIPadding') padding = o;
             else if (o.cls === 'UICorner') corner = o;
             else if (o.cls === 'UIStroke') stroke = o;
@@ -914,7 +1033,18 @@
         // the container's own layout (UIListLayout -> flex) and padding
         const cs = cont.style;
         cont._layout = !!layout;
-        if (layout) {
+        const grid = layout && layout.cls === 'UIGridLayout';
+        if (layout && enName(gv(layout, 'SortOrder')) === 'LayoutOrder') {
+            gui.sort((a, b) => gv(a[1], 'LayoutOrder') - gv(b[1], 'LayoutOrder'));
+        }
+        if (grid) {
+            const cell = gv(layout, 'CellSize'), pad = gv(layout, 'CellPadding');
+            if (cs.display !== 'none') cs.display = 'grid';
+            cs.gridTemplateColumns = 'repeat(auto-fill, ' + calc(cell.xs, cell.xo) + ')';
+            cs.gridAutoRows = calc(cell.ys, cell.yo);
+            cs.gap = calc(pad.ys, pad.yo) + ' ' + calc(pad.xs, pad.xo);
+            cs.alignContent = 'start';
+        } else if (layout) {
             const vertical = enName(gv(layout, 'FillDirection')) !== 'Horizontal';
             const ha = enName(gv(layout, 'HorizontalAlignment')), va = enName(gv(layout, 'VerticalAlignment'));
             const al = x => x === 'Center' ? 'center' : (x === 'Right' || x === 'Bottom') ? 'flex-end' : 'flex-start';
@@ -923,8 +1053,7 @@
             cs.gap = udCss(gv(layout, 'Padding'));
             cs.alignItems = al(vertical ? ha : va);
             cs.justifyContent = al(vertical ? va : ha);
-            if (enName(gv(layout, 'SortOrder')) === 'LayoutOrder') gui.sort((a, b) => gv(a[1], 'LayoutOrder') - gv(b[1], 'LayoutOrder'));
-        } else if (cs.display === 'flex') { cs.display = ''; cs.flexDirection = cs.gap = cs.alignItems = cs.justifyContent = ''; }
+        } else if (cs.display === 'flex' || cs.display === 'grid') { cs.display = ''; cs.flexDirection = cs.gap = cs.alignItems = cs.justifyContent = ''; }
         if (padding) {
             cs.paddingTop = udCss(gv(padding, 'PaddingTop')); cs.paddingBottom = udCss(gv(padding, 'PaddingBottom'));
             cs.paddingLeft = udCss(gv(padding, 'PaddingLeft')); cs.paddingRight = udCss(gv(padding, 'PaddingRight'));
@@ -940,19 +1069,101 @@
             if (!el) { el = createGuiEl(k, o); GEL.set(k, el); }
             el._inFlow = !!layout;
             applyGui(el, k, o);
+            if (grid) el.style.width = el.style.height = '100%';
             want.push(el);
             syncChildren(k, contentOf(el));
         }
         for (const c of Array.from(cont.children)) if (c._gui && !want.includes(c)) c.remove();
-        const base = (cont._t || cont._i) ? 1 : 0;
+        const base = (cont._t || cont._i || cont._view) ? 1 : 0;
         want.forEach((el, i) => { if (cont.children[base + i] !== el) cont.insertBefore(el, cont.children[base + i] || null); });
+        if (grid && cont.offsetWidth) {
+            const key = [cont.offsetWidth, gui.length, cs.gridTemplateColumns, cs.gridAutoRows, cs.gap].join(':');
+            if (layout.lastGrid !== key) {
+                layout.lastGrid = key;
+                queueMicrotask(() => { if (VS.has(layout.ref)) firePropChanged(layout.P, layout.ref, 'AbsoluteContentSize'); });
+            }
+        }
     }
 
     // ---------- 3D adornments: *HandleAdornment, SelectionBox, Handles, ArcHandles ----------
-    const ADORN = new Set(['BoxHandleAdornment', 'SphereHandleAdornment', 'CylinderHandleAdornment', 'ConeHandleAdornment', 'LineHandleAdornment', 'SelectionBox']);
-    const EDITOR_ONLY = new Set([...ADORN, 'Handles', 'ArcHandles']);
-    const AD = { objs: new Map(), raf: 0, drag: null, ray: null };
+    const HANDLES = ['Handles', 'ArcHandles'];
+    const EDITOR_ONLY = new Set([...IS_A.HandleAdornment, 'SelectionBox', ...HANDLES]);
+    const AD = { objs: new Map(), raf: 0, drag: null, hover: null };
     const cfM4 = cf => { const m = cf.matrix, q = cf.position; return new THREE.Matrix4().set(m[0], m[1], m[2], q.x, m[3], m[4], m[5], q.y, m[6], m[7], m[8], q.z, 0, 0, 0, 1); };
+    function matrixCF(matrix) {
+        const m = matrix.elements;
+        return { matrix: [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]], position: { x: m[12], y: m[13], z: m[14] } };
+    }
+    // Pivot the whole local model in one bridge call. Inverting the actual matrix avoids
+    // amplifying rounding errors when an animation sets the primary part every frame.
+    function pivotLocal(ref, cf) {
+        const primary = refOf(VS.get(ref).props.PrimaryPart), root = VS.get(primary);
+        if (!root || !root.props.CFrame || typeof THREE === 'undefined') return false;
+        const delta = cfM4(cf).multiply(cfM4(root.props.CFrame).invert());
+        for (const id of subtree(ref)) {
+            const o = VS.get(id);
+            if (isA(o.cls, 'BasePart') && o.props.CFrame) {
+                o.props.CFrame = id === primary ? cf : matrixCF(delta.clone().multiply(cfM4(o.props.CFrame)));
+            }
+        }
+        scheduleRender(true);
+        return true;
+    }
+    // Share one WebGL context across all plugin previews.
+    let preview;
+    function drawViewport(canvas, ref, o) {
+        const cam = VS.get(refOf(o.props.CurrentCamera));
+        if (!cam || !cam.props.CFrame || typeof THREE === 'undefined') return;
+        const width = Math.min(1024, canvas.clientWidth), height = Math.min(1024, canvas.clientHeight);
+        if (!width || !height) return;
+        if (!preview) {
+            const world = new THREE.Scene(), light = new THREE.DirectionalLight(0xffffff, 0.85);
+            light.position.set(3, 5, -4);
+            world.add(light, new THREE.AmbientLight(0xffffff, 0.65));
+            preview = { world, renderer: new THREE.WebGLRenderer({ alpha: true, antialias: true }), box: new THREE.BoxGeometry(), meshes: [] };
+        }
+        const { world, renderer, box, meshes } = preview;
+        const camera = new THREE.PerspectiveCamera(cam.props.FieldOfView || 70, width / height, 0.01, 10000);
+        camera.applyMatrix4(cfM4(cam.props.CFrame));
+        const all = subtree(ref), joints = new Map(), poses = new Map();
+        for (const id of all) {
+            const obj = VS.get(id), p = obj.props;
+            if (obj.cls === 'Motor6D' && p.Enabled !== false && p.C0 && p.C1) joints.set(refOf(p.Part1), p);
+        }
+        function pose(id) {
+            if (poses.has(id)) return poses.get(id);
+            const part = VS.get(id), j = joints.get(id);
+            const matrix = cfM4(part.props.CFrame);
+            poses.set(id, matrix);
+            if (j && VS.get(refOf(j.Part0))?.props.CFrame) {
+                matrix.copy(pose(refOf(j.Part0))).multiply(cfM4(j.C0)).multiply(cfM4(j.C1).invert());
+            }
+            return matrix;
+        }
+        let count = 0;
+        for (const id of all) {
+            const obj = VS.get(id), p = obj.props;
+            if (!isA(obj.cls, 'BasePart') || !p.CFrame || !p.Size || p.Transparency >= 1) continue;
+            // shortcut: use part bounds for meshes until the plugin renderer supports mesh assets.
+            if (!meshes[count]) {
+                const mesh = new THREE.Mesh(box, new THREE.MeshLambertMaterial());
+                mesh.matrixAutoUpdate = false;
+                world.add(mesh);
+                meshes.push(mesh);
+            }
+            const mesh = meshes[count++], c = partColor(p);
+            mesh.material.color.setRGB(c.r, c.g, c.b);
+            mesh.matrix.copy(pose(id)).scale(new THREE.Vector3(p.Size.x, p.Size.y, p.Size.z));
+            mesh.matrixWorldNeedsUpdate = mesh.visible = true;
+        }
+        for (let i = count; i < meshes.length; i++) meshes[i].visible = false;
+        if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+        if (renderer.domElement.width !== width || renderer.domElement.height !== height) renderer.setSize(width, height);
+        renderer.render(world, camera);
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(renderer.domElement, 0, 0);
+    }
     const NORMALS = { Right: [1, 0, 0], Top: [0, 1, 0], Back: [0, 0, 1], Left: [-1, 0, 0], Bottom: [0, -1, 0], Front: [0, 0, -1] };
     // the world matrix and size of what the adornment is attached to (a part, or the bounding box of a model)
     function adorneeInfo(o) {
@@ -996,11 +1207,12 @@
         const add = (geo, line, face) => {
             const m = line ? new THREE.LineSegments(geo, adornMaterial(o, true)) : new THREE.Mesh(geo, adornMaterial(o, false));
             m.renderOrder = pr.AlwaysOnTop ? 999 : 0;
-            if (face) m.userData.face = face; else m.raycast = () => { };
+            if (face) m.userData.face = face;
             g.add(m); return m;
         };
         if (cls === 'BoxHandleAdornment') { const s = pr.Size || { x: 1, y: 1, z: 1 }; add(new THREE.BoxGeometry(s.x, s.y, s.z)); }
-        else if (cls === 'SphereHandleAdornment') add(new THREE.SphereGeometry(pr.Radius || 1, 16, 12));
+        else if (cls === 'SphereHandleAdornment') add(new THREE.SphereGeometry(pr.Radius ?? 1, 16, 12));
+        else if (cls === 'CylinderHandleAdornment' && pr.InnerRadius > 0) add(new THREE.RingGeometry(pr.InnerRadius, pr.Radius, 64));
         else if (cls === 'CylinderHandleAdornment') add(new THREE.CylinderGeometry(pr.Radius || 1, pr.Radius || 1, pr.Height || 1, 20).rotateX(Math.PI / 2));
         else if (cls === 'ConeHandleAdornment') add(new THREE.ConeGeometry(pr.Radius || 1, pr.Height || 1, 20).rotateX(Math.PI / 2));
         else if (cls === 'LineHandleAdornment') { const t = pr.Thickness || 1, l = pr.Length || 5; add(new THREE.BoxGeometry(t * 0.05, t * 0.05, l).translate(0, 0, l / 2)); }
@@ -1023,13 +1235,17 @@
         }
         return g;
     }
+    function removeAdorn(rec) {
+        scene.remove(rec.g);
+        rec.g.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
+    }
     function updateAdorn(ref, o) {
         const info = (o.cls === 'Handles' || o.cls === 'ArcHandles' || o.cls === 'SelectionBox') ? adorneeInfo(o) : (o.props.Adornee ? adorneeInfo(o) : { m: new THREE.Matrix4(), size: null });
         let rec = AD.objs.get(ref);
-        const sig = o.cls + JSON.stringify([o.props.Size, o.props.Radius, o.props.Height, o.props.Length, o.props.Thickness, o.props.Color3, o.props.Color, o.props.Transparency, o.props.AlwaysOnTop, info && info.size]);
+        const sig = o.cls + JSON.stringify([o.props.Size, o.props.Radius, o.props.InnerRadius, o.props.Height, o.props.Length, o.props.Thickness, o.props.Color3, o.props.Color, o.props.Transparency, o.props.AlwaysOnTop, info && info.size]);
         if (!info || o.props.Visible === false || (o.props.Adornee && !info)) { if (rec) rec.g.visible = false; return; }
         if (!rec || rec.sig !== sig) {
-            if (rec) { scene.remove(rec.g); }
+            if (rec) removeAdorn(rec);
             rec = { g: buildAdorn(o, info), sig: sig }; AD.objs.set(ref, rec);
             rec.g.matrixAutoUpdate = false; scene.add(rec.g);
         }
@@ -1051,17 +1267,20 @@
             live.add(ref);
             try { updateAdorn(ref, o); } catch (e) { console.warn('[plugins] adornment', e); }
         }
-        for (const [ref, rec] of AD.objs) if (!live.has(ref)) { scene.remove(rec.g); AD.objs.delete(ref); }
+        for (const [ref, rec] of AD.objs) if (!live.has(ref)) { removeAdorn(rec); AD.objs.delete(ref); }
         if (live.size || AD.objs.size) AD.raf = requestAnimationFrame(adornLoop);
     }
     function adornKick() { if (!AD.raf) AD.raf = requestAnimationFrame(adornLoop); }
     // dragging Handles / ArcHandles: the pointer is taken before the editor's own selection sees it
-    function viewportRay(e) {
-        const r = $('viewport').getBoundingClientRect();
-        const nx = ((e.clientX - r.left) / r.width) * 2 - 1, ny = -((e.clientY - r.top) / r.height) * 2 + 1;
+    function viewportRaycaster(e) {
+        const rect = $('viewport').getBoundingClientRect();
+        return cameraRaycaster(e.clientX - rect.left, e.clientY - rect.top, rect);
+    }
+    function cameraRaycaster(x, y, rect) {
         camera.updateMatrixWorld();
-        const p = new THREE.Vector3(nx, ny, 0.5).unproject(camera);
-        return new THREE.Ray(camera.position.clone(), p.sub(camera.position).normalize());
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera({ x: 2 * x / rect.width - 1, y: 1 - 2 * y / rect.height }, camera);
+        return raycaster;
     }
     function inViewport(e) {
         const r = $('viewport').getBoundingClientRect();
@@ -1069,20 +1288,33 @@
         const t = e.target;
         return !(t && t.closest && t.closest('.rsw-plg-win, [data-i]'));
     }
+    function hitAdorn(rc, classes) {
+        let best = null;
+        for (const [ref, rec] of AD.objs) {
+            const o = VS.get(ref);
+            if (!rec.g.visible || !o || !classes.includes(o.cls)) continue;
+            const hit = rc.intersectObjects(rec.g.children, false)[0];
+            if (hit && (!best || hit.distance < best.hit.distance)) best = { ref, rec, o, hit };
+        }
+        return best;
+    }
+    function hoverAdorn(e, inside) {
+        const next = inside && AD.objs.size ? hitAdorn(viewportRaycaster(e), IS_A.HandleAdornment)?.ref : null;
+        if (AD.hover === next) return;
+        const old = AD.hover;
+        AD.hover = next;
+        if (VS.has(old)) fireEv(VS.get(old).P, old, 'MouseLeave', []);
+        if (VS.has(next)) fireEv(VS.get(next).P, next, 'MouseEnter', []);
+    }
     function axisParam(ray, origin, dir) {                              // the parameter t of the point origin + dir * t closest to the ray
         const w = origin.clone().sub(ray.origin), b = ray.direction.dot(dir), d = ray.direction.dot(w), e = dir.dot(w), den = 1 - b * b;
         return Math.abs(den) < 1e-6 ? 0 : (b * d - e) / den;
     }
     function dragStart(e) {
         if (!AD.objs.size || e.button > 0 || !inViewport(e)) return;
-        const ray = viewportRay(e), rc = new THREE.Raycaster(ray.origin, ray.direction, 0, 1e5);
-        let best = null;
-        for (const [ref, rec] of AD.objs) {
-            const o = VS.get(ref);
-            if (!o || (o.cls !== 'Handles' && o.cls !== 'ArcHandles') || !rec.g.visible) continue;
-            const hit = rc.intersectObjects(rec.g.children, false)[0];
-            if (hit && (!best || hit.distance < best.hit.distance)) best = { ref, rec, o, hit };
-        }
+        const rc = viewportRaycaster(e), ray = rc.ray;
+        rc.far = 1e5;
+        const best = hitAdorn(rc, HANDLES);
         if (!best) return;
         e.stopImmediatePropagation(); e.preventDefault();
         const m = best.rec.g.matrixWorld, c = new THREE.Vector3().setFromMatrixPosition(m), u = best.hit.object.userData;
@@ -1104,7 +1336,7 @@
         const d = AD.drag;
         if (!d) return;
         e.stopImmediatePropagation(); e.preventDefault();
-        const ray = viewportRay(e);
+        const ray = viewportRaycaster(e).ray;
         if (d.arc) {
             const q = ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(d.n, d.c), new THREE.Vector3());
             if (!q) return;
@@ -1143,14 +1375,13 @@
     }
 
     // ---------- the Lua side (one fengari state per plugin) ----------
-    // Everything crosses the bridge as JSON: __call(op, json) -> json. Datatypes are revived by shape/tag (see revive).
+    // Structured requests use JSON. Results and events come back as native Lua values.
     const LUA_PRELUDE = String.raw`
 local __call, __load = __call, __load
 local PLUGIN_NAME = __PLUGIN_NAME
 local unpack = table.unpack
-local wrap, revive, decode, encode
+local wrap, encode
 local ESC = {['"'] = '\\"', ['\\'] = '\\\\', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t'}
-local ESCR = {n = '\n', r = '\r', t = '\t', b = '\b', f = '\f'}
 local function escch(c) return ESC[c] or string.format('\\u%04x', c:byte()) end
 local function num(v)
   if v ~= v or v == math.huge or v == -math.huge then return 'null' end
@@ -1190,75 +1421,13 @@ function encode(v, out)
 end
 local function jstr(s) local o = {} encode(tostring(s), o) return o[1] end
 
-function decode(s, shape)
-  local pos = 1
-  local val
-  local function ws() pos = s:find('[^ \n\r\t]', pos) or #s + 1 end
-  local function str()
-    local out, i = {}, pos + 1
-    while true do
-      local j = s:find('["\\]', i)
-      if not j then error('JSON: unterminated string') end
-      out[#out + 1] = s:sub(i, j - 1)
-      if s:sub(j, j) == '"' then pos = j + 1 return table.concat(out) end
-      local e = s:sub(j + 1, j + 1)
-      if e == 'u' then
-        local cp = tonumber(s:sub(j + 2, j + 5), 16)
-        if cp >= 0xD800 and cp < 0xDC00 and s:sub(j + 6, j + 7) == '\\u' then
-          cp = 0x10000 + (cp - 0xD800) * 0x400 + (tonumber(s:sub(j + 8, j + 11), 16) - 0xDC00)
-          i = j + 12
-        else i = j + 6 end
-        out[#out + 1] = utf8.char(cp)
-      else out[#out + 1] = ESCR[e] or e i = j + 2 end
-    end
-  end
-  function val()
-    ws()
-    local c = s:sub(pos, pos)
-    if c == '{' then
-      pos = pos + 1
-      local o = {}
-      ws()
-      if s:sub(pos, pos) == '}' then pos = pos + 1 return revive(o, shape) end
-      while true do
-        ws() local k = str() ws()
-        pos = pos + 1
-        o[k] = val() ws()
-        local d = s:sub(pos, pos) pos = pos + 1
-        if d == '}' then break end
-      end
-      return revive(o, shape)
-    elseif c == '[' then
-      pos = pos + 1
-      local a, n = {}, 0
-      ws()
-      if s:sub(pos, pos) == ']' then pos = pos + 1 return a end
-      while true do
-        n = n + 1 a[n] = val() ws()
-        local d = s:sub(pos, pos) pos = pos + 1
-        if d == ']' then break end
-      end
-      return a
-    elseif c == '"' then return str()
-    elseif s:sub(pos, pos + 3) == 'true' then pos = pos + 4 return true
-    elseif s:sub(pos, pos + 4) == 'false' then pos = pos + 5 return false
-    elseif s:sub(pos, pos + 3) == 'null' then pos = pos + 4 return nil
-    end
-    local ns = s:match('^-?%d+%.?%d*[eE]?[+-]?%d*', pos)
-    if not ns or ns == '' then error('JSON: unexpected character at ' .. pos) end
-    pos = pos + #ns
-    return tonumber(ns)
-  end
-  return val()
-end
-
 -- ---------- datatypes ----------
 local V3m, V3mt = {}, {__type = 'Vector3'}
 local function v3(x, y, z) return setmetatable({X = x, Y = y, Z = z}, V3mt) end
 V3mt.__enc = function(v) return '{"x":' .. num(v.X) .. ',"y":' .. num(v.Y) .. ',"z":' .. num(v.Z) .. '}' end
 V3mt.__index = function(t, k)
   if k == 'x' then return t.X elseif k == 'y' then return t.Y elseif k == 'z' then return t.Z
-  elseif k == 'Magnitude' then return math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z)
+  elseif k == 'Magnitude' or k == 'magnitude' then return math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z)
   elseif k == 'Unit' then
     local m = math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z)
     if m == 0 then return t end
@@ -1283,9 +1452,20 @@ V3mt.__tostring = function(v) return v.X .. ', ' .. v.Y .. ', ' .. v.Z end
 function V3m.Dot(a, b) return a.X * b.X + a.Y * b.Y + a.Z * b.Z end
 function V3m.Cross(a, b) return v3(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X) end
 function V3m.Lerp(a, b, t) return a + (b - a) * t end
+V3m.lerp = V3m.Lerp
 Vector3 = {new = function(x, y, z) return v3(x or 0, y or 0, z or 0) end}
 Vector3.zero, Vector3.one = v3(0, 0, 0), v3(1, 1, 1)
 Vector3.xAxis, Vector3.yAxis, Vector3.zAxis = v3(1, 0, 0), v3(0, 1, 0), v3(0, 0, 1)
+function Vector3.FromAxis(axis) return Vector3[axis.Name:lower() .. 'Axis'] end
+local normals = {Right = Vector3.xAxis, Top = Vector3.yAxis, Back = Vector3.zAxis,
+                 Left = -Vector3.xAxis, Bottom = -Vector3.yAxis, Front = -Vector3.zAxis}
+function Vector3.FromNormalId(face) return normals[face.Name] end
+local function directions(...)
+  local result = {}
+  for _, item in ipairs({...}) do result[item.Name] = true end
+  return setmetatable(result, {__index = function() return false end})
+end
+Axes, Faces = {new = directions}, {new = directions}
 
 -- The interpreter rejects the '#' flag (it throws just "1"), e.g. "%#.3f". For f/e it changes nothing once a precision is given.
 do
@@ -1306,6 +1486,8 @@ function C3mt.ToHSV(c)
 end
 C3mt.__index = function(c, k) if k == 'r' then return c.R elseif k == 'g' then return c.G elseif k == 'b' then return c.B end return C3mt[k] end
 local function c3(r, g, b) return setmetatable({R = r, G = g, B = b}, C3mt) end
+function C3mt.Lerp(a, b, t) return c3(a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t) end
+C3mt.lerp = C3mt.Lerp
 C3mt.__enc = function(c) return '{"r":' .. num(c.R) .. ',"g":' .. num(c.G) .. ',"b":' .. num(c.B) .. '}' end
 C3mt.__eq = function(a, b) return a.R == b.R and a.G == b.G and a.B == b.B end
 C3mt.__tostring = function(c) return c.R .. ', ' .. c.G .. ', ' .. c.B end
@@ -1342,6 +1524,7 @@ end
 CFmt.__index = function(t, k)
   local m = rawget(t, 'm')
   if k == 'Position' or k == 'p' then return v3(t.X, t.Y, t.Z)
+  elseif k == 'Rotation' then return cf(0, 0, 0, m)
   elseif k == 'x' then return t.X elseif k == 'y' then return t.Y elseif k == 'z' then return t.Z
   elseif k == 'RightVector' then return v3(m[1], m[4], m[7])
   elseif k == 'UpVector' then return v3(m[2], m[5], m[8])
@@ -1420,6 +1603,8 @@ function CFm.Lerp(a, b, t)
     z * x * u - y * si, z * y * u + x * si, co + z * z * u}
   return cf(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Z + (b.Z - a.Z) * t, mulm(a.m, r))
 end
+CFm.lerp, CFm.inverse = CFm.Lerp, CFm.Inverse
+CFm.toObjectSpace, CFm.toWorldSpace = CFm.ToObjectSpace, CFm.ToWorldSpace
 local function rx(a) local c, s = math.cos(a), math.sin(a) return {1, 0, 0, 0, c, -s, 0, s, c} end
 local function ry(a) local c, s = math.cos(a), math.sin(a) return {c, 0, s, 0, 1, 0, -s, 0, c} end
 local function rz(a) local c, s = math.cos(a), math.sin(a) return {c, -s, 0, s, c, 0, 0, 0, 1} end
@@ -1488,6 +1673,12 @@ local ENUMV = {
     Sand = 1296, Fabric = 1312, Snow = 1328, Mud = 1344, Ground = 1360, Asphalt = 1376, Salt = 1392, Ice = 1536, Glacier = 1552,
     Glass = 1568, ForceField = 1584, Air = 1792, Water = 2048},
   PartType = {Ball = 0, Block = 1, Cylinder = 2},
+  PoseEasingStyle = {Linear = 0, Constant = 1, Elastic = 2, Cubic = 3, Bounce = 4, CubicV2 = 5},
+  PoseEasingDirection = {In = 0, Out = 1, InOut = 2},
+  AnimationPriority = {Core = 1000, Idle = 0, Movement = 1, Action = 2, Action2 = 3, Action3 = 4, Action4 = 5},
+  HumanoidRigType = {R6 = 0, R15 = 1},
+  Axis = {X = 0, Y = 1, Z = 2},
+  NormalId = {Right = 0, Top = 1, Back = 2, Left = 3, Bottom = 4, Front = 5},
 }
 local ITm = {__type = 'EnumItem'}
 ITm.__enc = function(i)
@@ -1497,6 +1688,12 @@ ITm.__tostring = function(i) return 'Enum.' .. i.EnumType .. '.' .. i.Name end
 Enum = setmetatable({}, {__index = function(t, name)
   local vals = ENUMV[name]
   local et = setmetatable({}, {__index = function(e, item)
+    if item == 'GetEnumItems' then return function()
+      local items = {}
+      for k in pairs(vals or e) do items[#items + 1] = e[k] end
+      table.sort(items, function(a, b) return a.Value < b.Value end)
+      return items
+    end end
     local v = vals and vals[item]
     local it = setmetatable({Name = item, Value = v or 0, EnumType = name, known = v ~= nil}, ITm)
     rawset(e, item, it)
@@ -1542,9 +1739,13 @@ Random = {new = function(seed)
   return o
 end}
 
-function revive(o, shape)
+local function revive(o, shape)
+  if type(o) ~= 'table' then return o end
   local r = o['$ref']
   if r ~= nil then return wrap(r) end
+  for k, v in pairs(o) do
+    if type(v) == 'table' then o[k] = revive(v, shape) end
+  end
   local t = o['$t']
   if t then
     if t == 'UDim2' then return UDim2.new(o.xs, o.xo, o.ys, o.yo)
@@ -1558,11 +1759,8 @@ function revive(o, shape)
   end
   -- the server's angle form of a CFrame, whichever way it arrived
   if o.angles_deg and o.position then
-    local r = o.angles_deg
-    local x, y, z = math.rad(r[1]), math.rad(r[2]), math.rad(r[3])
-    local cx, sx, cy, sy, cz, sz = math.cos(x), math.sin(x), math.cos(y), math.sin(y), math.cos(z), math.sin(z)
-    return cf(o.position.x, o.position.y, o.position.z, {cy * cz, -cy * sz, sy,
-      sx * sy * cz + cx * sz, -sx * sy * sz + cx * cz, -sx * cy, -cx * sy * cz + sx * sz, cx * sy * sz + sx * cz, cx * cy})
+    local a, p = o.angles_deg, o.position
+    return CFrame.new(p.x, p.y, p.z) * CFrame.Angles(math.rad(a[1]), math.rad(a[2]), math.rad(a[3]))
   end
   if shape then
     if o.matrix and o.position then return cffromjson(o) end
@@ -1572,12 +1770,15 @@ function revive(o, shape)
   return o
 end
 
-local function call(op, args)
-  local out = {}
-  encode(args or {}, out)
-  local r = decode(__call(op, table.concat(out)), true)
-  if r.err then error(r.err, 3) end
-  return r.r
+local function call(op, args, key)
+  if type(args) == 'table' then
+    local out = {}
+    encode(args, out)
+    args = table.concat(out)
+  end
+  local value, err = __call(op, args, key)
+  if err then error(err, 3) end
+  return revive(value, op ~= 'json')
 end
 local function logmsg(level, msg) call('log', {l = level, m = tostring(msg)}) end
 
@@ -1600,7 +1801,7 @@ end
 local sleepers, cancelled, nextSleep = {}, setmetatable({}, {__mode = 'k'}), 0
 local function runco(co, ...)
   local ok, err = coroutine.resume(co, ...)
-  if not ok then logmsg('error', err) end
+  if not ok then logmsg('error', debug.traceback(co, tostring(err))) end
 end
 local function spawnco(fn, ...)
   local co = coroutine.create(fn)
@@ -1608,24 +1809,25 @@ local function spawnco(fn, ...)
   return co
 end
 task = {}
-function task.wait(t)
+local function suspend(t, deferred)
   local co, ismain = coroutine.running()
   if ismain then error('task.wait must be called from a thread', 2) end
   nextSleep = nextSleep + 1
   sleepers[nextSleep] = co
-  call('sleep', {id = nextSleep, t = t or 0.03})
+  call('sleep', {id = nextSleep, t = t or 0.03, deferred = deferred})
   return coroutine.yield()
 end
+function task.wait(t) return suspend(t, false) end
 function task.spawn(fn, ...) if type(fn) == 'thread' then runco(fn, ...) return fn end return spawnco(fn, ...) end
-function task.delay(t, fn, ...) return spawnco(function(...) task.wait(t) fn(...) end, ...) end
-function task.defer(fn, ...) return spawnco(function(...) task.wait(0) fn(...) end, ...) end
+function task.delay(t, fn, ...) return spawnco(function(...) suspend(t, t == 0) fn(...) end, ...) end
+function task.defer(fn, ...) return task.delay(0, fn, ...) end
 function task.cancel(co) cancelled[co] = true end
 wait, delay = task.wait, task.delay
 spawn = task.spawn
-function __wake(id)
+function __wake(id, elapsed)
   local co = sleepers[id]
   sleepers[id] = nil
-  if co and not cancelled[co] then runco(co, 0) end
+  if co and not cancelled[co] then runco(co, elapsed) end
 end
 function tick() return os.time() + (os.clock() % 1) end
 function time() return os.clock() end
@@ -1640,6 +1842,7 @@ function SigM:Connect(fn)
   if self.onconnect then self.onconnect(self) end
   return c
 end
+SigM.connect = SigM.Connect
 function SigM:Once(fn) local c c = self:Connect(function(...) c:Disconnect() fn(...) end) return c end
 function SigM:Wait() local co = coroutine.running() self:Once(function(...) runco(co, ...) end) return coroutine.yield() end
 function SigM:Fire(...)
@@ -1654,6 +1857,7 @@ function ConnM:Disconnect()
   if self.sig.ondisconnect then self.sig.ondisconnect(self.sig) end
 end
 
+ConnM.disconnect = ConnM.Disconnect
 -- Luau generic-for ("for k, v in t do") is rewritten by preprocessLuau into __geniter(t), as in Play mode
 function __geniter(f, s, c)
   if type(f) == 'table' and s == nil and c == nil then
@@ -1680,7 +1884,7 @@ function wrap(ref)
   return p
 end
 IMT.__enc = function(p) return '{"$ref":' .. num(rawget(p, '__ref')) .. '}' end
-IMT.__tostring = function(p) return tostring(call('get', {ref = rawget(p, '__ref'), p = 'Name'}).v) end
+IMT.__tostring = function(p) return tostring(p.Name) end
 local function getsig(ref, name)
   local s = sigs[ref]
   if not s then s = {} sigs[ref] = s end
@@ -1704,40 +1908,32 @@ for _, n in ipairs({'Changed', 'ChildAdded', 'ChildRemoved', 'DescendantAdded', 
   'Activated', 'MouseButton1Click', 'MouseButton1Down', 'MouseButton1Up', 'MouseEnter', 'MouseLeave', 'MouseMoved', 'MouseWheelForward', 'MouseWheelBackward',
   'MouseButton2Click', 'MouseButton2Down', 'MouseButton2Up', 'FocusLost', 'FocusGained',
   'WindowFocused', 'WindowFocusReleased', 'InputBegan', 'InputEnded', 'InputChanged', 'MouseDrag'}) do EVENTS[n] = true end
-local ENUM_PROPS = {Material = 'Material', Shape = 'PartType'}
+local ENUM_PROPS = {Material = 'Material', Shape = 'PartType', EasingStyle = 'PoseEasingStyle',
+  EasingDirection = 'PoseEasingDirection', RigType = 'HumanoidRigType'}
 local KF_METHODS = {AddPose = {Keyframe = true}, RemovePose = {Keyframe = true}, AddSubPose = {Pose = true}, RemoveSubPose = {Pose = true},
   AddKeyframe = {KeyframeSequence = true}, RemoveKeyframe = {KeyframeSequence = true}, AddMarker = {Keyframe = true}, RemoveMarker = {Keyframe = true}}
 IMT.__index = function(self, k)
   local ref = rawget(self, '__ref')
   -- game.Selection must be the same service as game:GetService('Selection') (it has the events), not a tree node
-  if k == 'Selection' and call('get', {ref = ref, p = 'ClassName'}).v == 'DataModel' then return IM.GetService(self, k) end
+  if k == 'Event' and self.ClassName == 'BindableEvent' then return getsig(ref, 'Event') end
+  if ref == -1 and k == 'Selection' then return IM.GetService(self, k) end
   local m = IM[k]
   if m then
     -- AddPose and friends exist only on keyframe classes; elsewhere the name may be a child (e.g. a GUI called AddPose)
     local only = KF_METHODS[k]
-    if not only or only[call('get', {ref = ref, p = 'ClassName'}).v] then return m end
+    if not only or only[self.ClassName] then return m end
   end
   if EVENTS[k] then return getsig(ref, k) end
-  local r = call('get', {ref = ref, p = k})
-  if r.none then
-    local c = call('q', {ref = ref, m = 'FindFirstChild', a = {k}})
-    if c then return c end
-    if (k == 'CoreGui' or k == 'Selection') and call('get', {ref = ref, p = 'ClassName'}).v == 'DataModel' then
-      return IM.GetService(self, k)    -- game.CoreGui works like game:GetService('CoreGui')
-    end
-    local msg = tostring(k) .. ' is not a valid member of ' .. tostring(call('get', {ref = ref, p = 'ClassName'}).v)
-    if r.n then msg = msg .. ' "' .. tostring(r.n) .. '"' .. (r.k and #r.k > 0 and (' (children: ' .. table.concat(r.k, ', ') .. ')') or ' (no children)') end
-    error(msg, 2)
-  end
-  local v = r.v
+  local v = call('get', ref, k)
   local ep = ENUM_PROPS[k]
+  if k == 'Priority' and self.ClassName == 'KeyframeSequence' then ep = 'AnimationPriority' end
   if ep and type(v) == 'number' then v = enumFromValue(ep, v) or v end
   return v
 end
 IMT.__newindex = function(self, k, v)
   local ref = rawget(self, '__ref')
   if k == 'Parent' then
-    local old = call('get', {ref = ref, p = 'Parent'}).v
+    local old = self.Parent
     local res = call('setparent', {ref = ref, parent = v})
     if res then for _, p in ipairs(res) do remap(p[1], p[2]) end end
     ref = rawget(self, '__ref')
@@ -1751,15 +1947,16 @@ IMT.__newindex = function(self, k, v)
   fire(ref, 'prop:' .. k) fire(ref, 'Changed', k)
 end
 local function q(self, m, ...) return call('q', {ref = rawget(self, '__ref'), m = m, a = {...}}) end
-for _, m in ipairs({'GetChildren', 'GetDescendants', 'FindFirstChild', 'FindFirstChildOfClass', 'FindFirstChildWhichIsA',
+for _, m in ipairs({'GetChildren', 'GetDescendants', 'GetJoints', 'FindFirstChild', 'FindFirstChildOfClass', 'FindFirstChildWhichIsA',
   'FindFirstAncestor', 'FindFirstAncestorOfClass', 'FindFirstAncestorWhichIsA', 'IsA', 'IsDescendantOf', 'GetFullName'}) do
   IM[m] = function(self, ...) return q(self, m, ...) end
 end
+function IM.Fire(self, ...) fireOn(self, 'Event', ...) end
 function IM.IsAncestorOf(self, other) return other:IsDescendantOf(self) end
 function IM.GetDebugId(self, scopeLength)
   if scopeLength == nil then scopeLength = 4 end
   if type(scopeLength) ~= 'number' or scopeLength ~= scopeLength then error('GetDebugId expects a numeric scopeLength', 2) end
-  local id = call('debugid', {ref = rawget(self, '__ref')})
+  local id = call('debugid', self.__ref)
   if scopeLength <= 0 or scopeLength == math.huge then return id end
   -- Use a synthetic scope prefix with the same shape as Studio's debug IDs.
   local scope = ('5253570000'):sub(1, math.min(10, math.floor(scopeLength)))
@@ -1776,14 +1973,16 @@ function IM.WaitForChild(self, name, timeout)
     waited = waited + 0.1
   end
 end
-function IM.Clone(self) return call('clone', {ref = rawget(self, '__ref')}) end
+function IM.Clone(self) return call('clone', self.__ref) end
 function IM.Destroy(self)
   local ref = rawget(self, '__ref')
   fire(ref, 'Destroying')
-  call('destroy', {ref = ref})
+  call('destroy', ref)
 end
+function IM.GetRenderCFrame(self) return self.CFrame end
 function IM.GetPivot(self)
   if self:IsA('BasePart') then return self.CFrame end
+  if self:IsA('Model') and self.PrimaryPart then return self.PrimaryPart.CFrame end
   local sum, n = Vector3.new(0, 0, 0), 0
   for _, d in ipairs(self:GetDescendants()) do if d:IsA('BasePart') then sum = sum + d.Position n = n + 1 end end
   if n == 0 then return CFrame.new() end
@@ -1791,6 +1990,7 @@ function IM.GetPivot(self)
 end
 function IM.PivotTo(self, cf)
   if self:IsA('BasePart') then self.CFrame = cf return end
+  if self.__ref < -1 and call('pivot', {ref = self.__ref, cf = cf}) then return end
   local delta = cf * self:GetPivot():Inverse()
   for _, d in ipairs(self:GetDescendants()) do if d:IsA('BasePart') then d.CFrame = delta * d.CFrame end end
 end
@@ -1812,6 +2012,11 @@ function IM.Raycast(self, o, d, params)
   local r = call('raycast', {o = o, d = d, f = f, mode = mode})
   if not r then return nil end
   return {Instance = r.inst, Position = r.p, Normal = r.n, Distance = r.dist, Material = Enum.Material.Plastic}
+end
+function IM.FindPartOnRayWithWhitelist(self, ray, list)
+  local hit = self:Raycast(ray.Origin, ray.Direction, {FilterType = Enum.RaycastFilterType.Include, FilterDescendantsInstances = list})
+  if hit then return hit.Instance, hit.Position, hit.Normal, hit.Material end
+  return nil, ray.Origin + ray.Direction, Vector3.zero, Enum.Material.Air
 end
 function IM.ClearAllChildren(self) for _, c in ipairs(q(self, 'GetChildren')) do c:Destroy() end end
 function IM.GetPropertyChangedSignal(self, name) return getsig(rawget(self, '__ref'), 'prop:' .. name) end
@@ -1854,10 +2059,13 @@ local function rbxuser(q)
 end
 function IM.GetNameFromUserIdAsync(self, userId) if (tonumber(userId) or 0) < 1 then return 'Player' end return rbxuser({id = tostring(userId)}).name end
 function IM.GetUserIdFromNameAsync(self, name) return rbxuser({name = tostring(name)}).id end
-function IM.CaptureFocus() end
-function IM.IsFocused() return false end
+function IM.CaptureFocus(self) call('focus', {ref = self.__ref, action = 'capture'}) end
+function IM.ReleaseFocus(self, enter) call('focus', {ref = self.__ref, action = 'release', enter = enter}) end
+function IM.IsFocused(self) return call('focus', {ref = self.__ref}) end
 function IM.Emit() end
-function IM.BreakJoints() end
+function IM.BreakJoints(self)
+  for _, joint in ipairs(self:GetJoints()) do joint.Parent = nil end
+end
 function IM.ChangeState() end
 function IM.TakeDamage() end
 function IM.PlayEmote() return false end
@@ -1865,26 +2073,65 @@ function IM.EquipTool() end
 function IM.UnequipTools() end
 function IM.MoveTo(self, pos) local cf = self:GetPivot() self:PivotTo(cf + (pos - cf.Position)) end
 function IM.SetPrimaryPartCFrame(self, cf) self:PivotTo(cf) end
--- A character from an account: a standard R6 rig with Motor6D joints in the user's body colours (no clothes or accessories)
+-- Offline block rigs with Motor6D joints in the user's body colours.
 function IM.GetHumanoidDescriptionFromUserId(self, userId) return {UserId = userId} end
-local function buildR6(userId)
-  local d
+local function bodyColors(userId)
   if (tonumber(userId) or 0) < 1 then     -- no user chosen: the default grey character
     local g = 'A3A2A5'
-    d = {ok = true, colors = {headColor3 = g, torsoColor3 = g, rightArmColor3 = g, leftArmColor3 = g, rightLegColor3 = g, leftLegColor3 = g}}
-  else d = call('rbxcolors', {id = tostring(userId)}).v end
+    return {headColor3 = g, torsoColor3 = g, rightArmColor3 = g, leftArmColor3 = g, rightLegColor3 = g, leftLegColor3 = g}
+  end
+  local d = call('rbxcolors', {id = tostring(userId)}).v
   if not (d and d.ok) then error('Roblox: ' .. tostring(d and d.error or 'no answer'), 3) end
+  return d.colors
+end
+local function buildRig(userId, rigType)
+  local r15 = rigType == Enum.HumanoidRigType.R15
+  local colors = bodyColors(userId)
   local model = Instance.new('Model')
   model.Name = 'Player' .. tostring(userId)
-  local base, parts = Vector3.new(0, 3, 0), {}
+  local base, parts = Vector3.new(0, r15 and 2.35 or 3, 0), {}
   local function part(name, size, offset, color)
     local p = Instance.new('Part')
     p.Name, p.Size, p.Anchored = name, size, name == 'HumanoidRootPart'
     p.CFrame = CFrame.new(base + offset)
-    if color then p.Color = Color3.fromHex(d.colors[color]) else p.Transparency = 1 end
+    if color then p.Color = Color3.fromHex(colors[color]) else p.Transparency = 1 end
     p.Parent, parts[name] = model, p
   end
   part('HumanoidRootPart', Vector3.new(2, 2, 1), Vector3.new(0, 0, 0))
+  local humanoid = Instance.new('Humanoid', model)
+  humanoid.RigType = r15 and Enum.HumanoidRigType.R15 or Enum.HumanoidRigType.R6
+  model.PrimaryPart = parts.HumanoidRootPart
+  local function joint(name, parent, child, x, y, rotation)
+    local a, b = parts[parent], parts[child]
+    local motor = Instance.new('Motor6D', r15 and b or a)
+    motor.Name, motor.Part0, motor.Part1 = name, a, b
+    motor.C0 = CFrame.new(x, y, 0, table.unpack(rotation or {}))
+    motor.C1 = b.CFrame:ToObjectSpace(a.CFrame * motor.C0)
+  end
+  if r15 then
+    -- Rounded bind positions and dimensions from content/avatar/characterR15.rbxm.
+    humanoid.HipHeight = 1.35
+    local function limb(name, width, height, x, y, color, parent, jointName, px, py)
+      part(name, Vector3.new(width, height, 1), Vector3.new(x, y, 0), color)
+      joint(jointName, parent, name, px, py)
+    end
+    limb('LowerTorso', 2, 0.4, 0, -0.15, 'torsoColor3', 'HumanoidRootPart', 'Root', 0, -0.35)
+    limb('UpperTorso', 2, 1.6, 0, 0.85, 'torsoColor3', 'LowerTorso', 'Waist', 0, 0.2)
+    limb('Head', 2, 1, 0, 2.15, 'headColor3', 'UpperTorso', 'Neck', 0, 0.8)
+    for _, side in ipairs({'Left', 'Right'}) do
+      local sign = side == 'Left' and -1 or 1
+      local arm, leg = side:lower() .. 'ArmColor3', side:lower() .. 'LegColor3'
+      local x = sign * 1.5
+      limb(side..'UpperArm', 1, 1.169, x, 1.019, arm, 'UpperTorso', side..'Shoulder', sign, 0.563)
+      limb(side..'LowerArm', 1, 1.052, x, 0.426, arm, side..'UpperArm', side..'Elbow', 0, -0.334)
+      limb(side..'Hand', 1, 0.3, x, -0.2, arm, side..'LowerArm', side..'Wrist', 0, -0.501)
+      x = sign * 0.5
+      limb(side..'UpperLeg', 1, 1.217, x, -0.771, leg, 'LowerTorso', side..'Hip', x, -0.2)
+      limb(side..'LowerLeg', 1, 1.193, x, -1.551, leg, side..'UpperLeg', side..'Knee', 0, -0.401)
+      limb(side..'Foot', 1, 0.3, x, -2.2, leg, side..'LowerLeg', side..'Ankle', 0, -0.547)
+    end
+    return model
+  end
   part('Torso', Vector3.new(2, 2, 1), Vector3.new(0, 0, 0), 'torsoColor3')
   part('Head', Vector3.new(2, 1, 1), Vector3.new(0, 1.5, 0), 'headColor3')
   part('Right Arm', Vector3.new(1, 2, 1), Vector3.new(1.5, 0, 0), 'rightArmColor3')
@@ -1894,27 +2141,27 @@ local function buildR6(userId)
   local UP = {-1, 0, 0, 0, 0, 1, 0, 1, 0}
   local R = {0, 0, 1, 0, 1, 0, -1, 0, 0}
   local L = {0, 0, -1, 0, 1, 0, 1, 0, 0}
-  local function joint(name, a, b, x0, y0, x1, y1, m)
-    local j = Instance.new('Motor6D')
-    j.Name, j.Part0, j.Part1 = name, parts[a], parts[b]
-    j.C0 = CFrame.new(x0, y0, 0, table.unpack(m))
-    j.C1 = CFrame.new(x1, y1, 0, table.unpack(m))
-    j.Parent = parts[a]
-  end
-  joint('RootJoint', 'HumanoidRootPart', 'Torso', 0, 0, 0, 0, UP)
-  joint('Neck', 'Torso', 'Head', 0, 1, 0, -0.5, UP)
-  joint('Right Shoulder', 'Torso', 'Right Arm', 1, 0.5, -0.5, 0.5, R)
-  joint('Left Shoulder', 'Torso', 'Left Arm', -1, 0.5, 0.5, 0.5, L)
-  joint('Right Hip', 'Torso', 'Right Leg', 1, -1, 0.5, 1, R)
-  joint('Left Hip', 'Torso', 'Left Leg', -1, -1, -0.5, 1, L)
-  Instance.new('Humanoid').Parent = model
-  model.PrimaryPart = parts.HumanoidRootPart
+  joint('RootJoint', 'HumanoidRootPart', 'Torso', 0, 0, UP)
+  joint('Neck', 'Torso', 'Head', 0, 1, UP)
+  joint('Right Shoulder', 'Torso', 'Right Arm', 1, 0.5, R)
+  joint('Left Shoulder', 'Torso', 'Left Arm', -1, 0.5, L)
+  joint('Right Hip', 'Torso', 'Right Leg', 1, -1, R)
+  joint('Left Hip', 'Torso', 'Left Leg', -1, -1, L)
   return model
 end
-function IM.CreateHumanoidModelFromUserId(self, userId) return buildR6(userId) end
-function IM.CreateHumanoidModelFromDescription(self, desc) return buildR6(desc.UserId) end
-local function noRig() error('Outfits and character appearance are not supported here yet', 2) end
-IM.GetHumanoidDescriptionFromOutfitId, IM.GetCharacterAppearanceAsync = noRig, noRig
+function IM.CreateHumanoidModelFromUserId(self, userId) return buildRig(userId) end
+function IM.CreateHumanoidModelFromDescription(self, desc, rigType) return buildRig(desc.UserId, rigType) end
+IM.CreateHumanoidModelFromDescriptionAsync = IM.CreateHumanoidModelFromDescription
+IM.CreateHumanoidModelFromUserIdAsync = IM.CreateHumanoidModelFromUserId
+IM.GetHumanoidDescriptionFromUserIdAsync = IM.GetHumanoidDescriptionFromUserId
+function IM.GetCharacterAppearanceAsync(self, userId)
+  local colors = bodyColors(userId)
+  local model = Instance.new('Model')
+  local body = Instance.new('BodyColors', model)
+  for key, hex in pairs(colors) do body[key:sub(1, 1):upper() .. key:sub(2)] = Color3.fromHex(hex) end
+  return model
+end
+function IM.GetHumanoidDescriptionFromOutfitId() error('Outfits are not supported here yet', 2) end
 math.pow = math.pow or function(a, b) return a ^ b end
 math.lerp = math.lerp or function(a, b, t) return a + (b - a) * t end
 function IM.GetUserThumbnailAsync(self, userId) return 'rbxthumb://type=AvatarHeadShot&id=' .. tostring(userId) .. '&w=100&h=100', true end
@@ -1930,15 +2177,21 @@ function typeof(v)
   if type(v) == 'table' then local mt = getmetatable(v) if mt and mt.__type then return mt.__type end end
   return type(v)
 end
+-- Scripts distinguish a single Roblox value from an array of keyframe values.
+local function scriptType(v)
+  local mt = type(v) == 'table' and getmetatable(v)
+  if type(mt) == 'table' and mt.__type then return 'userdata' end
+  return type(v)
+end
 
 local modcache = {}
 function require(m)
   local ref = type(m) == 'table' and rawget(m, '__ref')
   if not ref then error('require expects a ModuleScript', 2) end
   if modcache[ref] ~= nil then return modcache[ref].v end
-  local src = call('get', {ref = ref, p = 'Source'}).v
+  local src = call('get', ref, 'Source')
   if type(src) ~= 'string' then error('require: not a ModuleScript', 2) end
-  local fn, err = __loadscript(m, src, tostring(call('get', {ref = ref, p = 'Name'}).v))
+  local fn, err = __loadscript(m, src, tostring(m))
   if not fn then error(err, 2) end
   local res = fn()
   modcache[ref] = {v = res}
@@ -1960,60 +2213,10 @@ local function resolveRequire(scr, path)
   if node and node.ClassName ~= 'ModuleScript' then node = node:FindFirstChild('init') or node end   -- a folder: its init module
   return node
 end
--- Lua 5.3 rejects an unknown escape such as "\." or '\d' ("invalid escape sequence"); Lua 5.1 / Luau take it as the plain character.
--- Plugins written for Roblox use it (Moon Animator: MoonAnimator:2822). Only called after a failed load: copies the source and drops the
--- backslash of every invalid escape inside quoted strings (comments and [[long strings]] are skipped). Line numbers do not change.
-function __fix_escapes(src)
-  local out, n, i, last = {}, #src, 1, 1
-  while true do
-    local s = src:find('[%-%["\']', i)
-    if not s then break end
-    local c = src:sub(s, s)
-    if c == '-' then
-      if src:sub(s, s + 1) == '--' then
-        local eq = src:match('^%-%-%[(=*)%[', s)
-        if eq then
-          local close = ']' .. eq .. ']'
-          local e = src:find(close, s, true)
-          i = e and (e + #close) or n + 1
-        else
-          local e = src:find('\n', s, true)
-          i = e and (e + 1) or n + 1
-        end
-      else i = s + 1 end
-    elseif c == '[' then
-      local eq = src:match('^%[(=*)%[', s)
-      if eq then
-        local close = ']' .. eq .. ']'
-        local e = src:find(close, s, true)
-        i = e and (e + #close) or n + 1
-      else i = s + 1 end
-    else
-      local j = s + 1
-      while j <= n do
-        local ch = src:sub(j, j)
-        if ch == '\\' then
-          local nx = src:sub(j + 1, j + 1)
-          if nx:find('^[abfnrtv\\"\'\nxzu%d\r]') then j = j + 2
-          else
-            out[#out + 1] = src:sub(last, j - 1)
-            last = j + 1
-            j = j + 2
-          end
-        elseif ch == c or ch == '\n' then break
-        else j = j + 1 end
-      end
-      i = j + 1
-    end
-  end
-  out[#out + 1] = src:sub(last)
-  return table.concat(out)
-end
 function __loadscript(scr, src, name)       -- script/require come from the chunk's environment: no extra locals (Lua allows 200 per function)
   local fn, err = __load(src, '=' .. name)
-  if not fn and err and string.find(err, 'invalid escape sequence', 1, true) then fn, err = __load(__fix_escapes(src), '=' .. name) end
   if not fn then return nil, err end
-  debug.setupvalue(fn, 1, setmetatable({script = scr, require = __mkrequire(scr)}, {__index = _G}))    -- as in Roblox, each script has its own globals (_G and shared stay common)
+  debug.setupvalue(fn, 1, setmetatable({script = scr, type = scriptType, require = __mkrequire(scr)}, {__index = _G}))
   return fn
 end
 function __mkrequire(scr)
@@ -2056,7 +2259,7 @@ end
 -- ---------- services ----------
 local Sel = {SelectionChanged = Signal()}
 function Sel:Get() return call('selget') end
-function Sel:Set(t) call('selset', {list = t}) end
+function Sel:Set(t) if call('selset', {list = t}) then self.SelectionChanged:Fire() end end
 function Sel:Add(t) local cur = call('selget') for _, x in ipairs(t) do cur[#cur + 1] = x end call('selset', {list = cur}) end
 function Sel:Remove(t)
   local drop, keep = {}, {}
@@ -2172,10 +2375,10 @@ function UIS:GetKeysPressed()
   for _, n in ipairs(call('keys')) do r[#r + 1] = {KeyCode = Enum.KeyCode[n], UserInputType = Enum.UserInputType.Keyboard, UserInputState = Enum.UserInputState.Begin} end
   return r
 end
-function __uis(name, json)
+function __uis(name, input)
   if name == 'WindowFocused' or name == 'WindowFocusReleased' then UIS[name]:Fire()
-  elseif name == 'TextBoxFocused' or name == 'TextBoxFocusReleased' then UIS[name]:Fire(decode(json, true))
-  else UIS[name]:Fire(decode(json, true), false) end
+  elseif name == 'TextBoxFocused' or name == 'TextBoxFocusReleased' then UIS[name]:Fire(revive(input, true))
+  else UIS[name]:Fire(revive(input, true), false) end
 end
 services.UserInputService = UIS
 local Theme = {Name = 'Dark'}
@@ -2221,13 +2424,27 @@ services.RbxAnalyticsService = noopService()     -- analytics are dropped
 services.AnalyticsService = noopService()
 -- Cloud services: present so that plugins can start; calls that need Roblox servers fail with a clear message
 local function cloudOnly(what) return function() error(what .. ' is not supported here (needs Roblox servers)', 2) end end
-services.InsertService = {LoadAsset = cloudOnly('InsertService:LoadAsset'), LoadAssetVersion = cloudOnly('InsertService:LoadAssetVersion')}
+services.InsertService = {
+  LoadAsset = function(_, id)
+    if type(id) == 'number' and id % 1 == 0 then id = string.format('%.0f', id) end
+    return call('animation', {id = id})
+  end,
+  LoadAssetVersion = cloudOnly('InsertService:LoadAssetVersion')
+}
 services.AssetService = {CreatePlaceAsync = cloudOnly('AssetService:CreatePlaceAsync')}
 services.MarketplaceService = {GetProductInfo = cloudOnly('MarketplaceService:GetProductInfo'),
   UserOwnsGamePassAsync = function() return false end, PlayerOwnsAsset = function() return false end,
   PromptPurchase = function() end, PromptGamePassPurchase = function() end}
 services.KeyframeSequenceProvider = {RegisterKeyframeSequence = cloudOnly('RegisterKeyframeSequence'),
-  RegisterActiveKeyframeSequence = cloudOnly('RegisterActiveKeyframeSequence'), GetKeyframeSequenceAsync = cloudOnly('GetKeyframeSequenceAsync')}
+  RegisterActiveKeyframeSequence = cloudOnly('RegisterActiveKeyframeSequence'),
+  GetKeyframeSequenceAsync = function(_, url)
+    local model = services.InsertService:LoadAsset(tostring(url):match('%d+'))
+    local seq = model:FindFirstChildWhichIsA('KeyframeSequence', true)
+    if seq then seq.Parent = nil end
+    model:Destroy()
+    if not seq then error('No KeyframeSequence found', 2) end
+    return seq
+  end}
 services.TestService = noopService()
 services.ContentProvider = {PreloadAsync = function(_, _, cb) if cb then cb() end end}
 services.Debris = {AddItem = function(_, item, t) task.delay(t or 10, function() pcall(function() item:Destroy() end) end) end}
@@ -2330,7 +2547,7 @@ end
 local function noHttp() error('HttpService requests are not supported in RbxStudio plugins', 2) end
 services.HttpService = {
   JSONEncode = function(_, v) local o = {} encode(v, o) return table.concat(o) end,
-  JSONDecode = function(_, s) return decode(s, false) end,
+  JSONDecode = function(_, s) return call('json', s) end,
   GenerateGUID = function(_, wrapb)
     local g = string.gsub('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx', '[xy]', function(c)
       local v = c == 'x' and math.random(0, 15) or math.random(8, 11)
@@ -2357,16 +2574,18 @@ local function makeButton(bid)
   })
 end
 function __btn_click(bid) local s = btnsig[bid] if s then s:Fire() end end
-function __ev(ref, name, json)
+function __ev(ref, name, args)
   local s = sigs[ref]
   local g = s and s[name]
   if g then
-    local a = decode(json or '[]', true)
-    g:Fire(unpack(a, 1, #a))
+    g:Fire(unpack(revive(args, true)))
   end
 end
-plugin = setmetatable({Name = PLUGIN_NAME, Unloading = Signal(), Deactivation = Signal()}, {
+local pluginRoot = Instance.new('Plugin')
+plugin = setmetatable({Name = PLUGIN_NAME, __ref = pluginRoot.__ref, Unloading = Signal(), Deactivation = Signal()}, {
+  __type = 'Instance', __enc = IMT.__enc,
   __index = function(_, k) return function() error('plugin:' .. tostring(k) .. ' is not supported in RbxStudio yet', 2) end end})
+proxies[pluginRoot.__ref] = plugin
 function plugin:CreateToolbar(name)
   local tid = call('toolbar', {name = tostring(name)})
   local tb = {}
@@ -2381,16 +2600,41 @@ plugin.CreateDockWidgetPluginGuiAsync = plugin.CreateDockWidgetPluginGui   -- th
 function plugin:CreatePluginAction() return {Triggered = Signal()} end
 function plugin:GetSetting(k) return call('getsetting', {k = tostring(k)}) end
 function plugin:SetSetting(k, v) call('setsetting', {k = tostring(k), v = v}) end
-function plugin:Activate() end
-function plugin:Deactivate() end
-function plugin:IsActivated() return false end
+local active, mouse = false, nil
+function plugin:Activate(exclusive) active = true call('activate', {exclusive = exclusive}) end
+function plugin:Deactivate()
+  if active then active = false call('activate', {exclusive = false}) self.Deactivation:Fire() end
+end
+function plugin:IsActivated() return active end
+function plugin:PromptForExistingAssetId(kind)
+  if tostring(kind) ~= 'Animation' then error('Expected Animation', 2) end
+  return call('animationid')
+end
 function plugin:GetMouse()
-  return setmetatable({X = 0, Y = 0, Hit = CFrame.new()}, {__index = function(t, k) local s = Signal() rawset(t, k, s) return s end})
+  if not mouse then
+    mouse = {X = 0, Y = 0, Move = Signal(), Button1Down = Signal(), Button1Up = Signal(), Button2Down = Signal(), Button2Up = Signal()}
+    setmetatable(mouse, {__index = function(t, k)
+      if k == 'UnitRay' or k == 'Hit' or k == 'Target' then
+        local ray = workspace.CurrentCamera:ScreenPointToRay(t.X, t.Y)
+        if k == 'UnitRay' then return ray end
+        local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, {FilterDescendantsInstances = {rawget(t, 'TargetFilter')}})
+        if k == 'Target' then return hit and hit.Instance end
+        return CFrame.new(hit and hit.Position or ray.Origin + ray.Direction * 1000)
+      end
+      local s = Signal() rawset(t, k, s) return s
+    end})
+    call('watchmouse')
+  end
+  return mouse
+end
+function __mouse(x, y, event)
+  mouse.X, mouse.Y = x, y
+  if event then mouse[event]:Fire() end
 end
 function __unload() plugin.Unloading:Fire() end
 function __run_main(ref)
-  local src = call('get', {ref = ref, p = 'Source'}).v
-  local fn, err = __loadscript(wrap(ref), tostring(src), tostring(call('get', {ref = ref, p = 'Name'}).v))
+  local scr = wrap(ref)
+  local fn, err = __loadscript(scr, tostring(scr.Source), tostring(scr))
   if not fn then logmsg('error', err) return end
   spawnco(fn)
 end
@@ -2408,18 +2652,14 @@ end
         if (!P.L || P.stopped) return;
         const { lua } = window.fengari, L = P.L;
         lua.lua_getglobal(L, fname);
-        for (const a of args) {
-            if (typeof a === 'number') lua.lua_pushnumber(L, a);
-            else if (typeof a === 'string') lua.lua_pushstring(L, window.fengari.to_luastring(a));
-            else lua.lua_pushnil(L);
-        }
+        for (const a of args) pushJsAsLua(L, a, true);
         if (lua.lua_pcall(L, args.length, 0, 0) !== lua.LUA_OK) {
             let msg = 'error'; try { msg = lua.lua_tojsstring(L, -1); } catch (e) { /* keep */ }
             lua.lua_pop(L, 1);
             logOut('error', msg, P);
         }
     }
-    function fireEv(P, ref, name, args) { callLua(P, '__ev', ref, name, JSON.stringify(args || [])); }
+    function fireEv(P, ref, name, args) { callLua(P, '__ev', ref, name, args || []); }
     function firePropChanged(P, ref, prop) { fireEv(P, ref, 'prop:' + prop, []); fireEv(P, ref, 'Changed', [prop]); }
 
     function selectionSet(refs) {
@@ -2476,26 +2716,38 @@ end
 
     // UserInputService: window-level pointer/keyboard listeners, attached once and only while a plugin listens
     const KEYS = new Set();
+    const DIGITS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
     let lastMouse = { x: 0, y: 0 }, uisOn = false;
     function keyName(e) {
         const c = e.code || '';
         if (/^Key[A-Z]$/.test(c)) return c.slice(3);
-        if (/^Digit\d$/.test(c)) return ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'][+c.slice(5)];
-        const m = { Enter: 'Return', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', ShiftLeft: 'LeftShift', ShiftRight: 'RightShift',
+        const digit = /^(Digit|Numpad)(\d)$/.exec(c);
+        if (digit) return (digit[1] === 'Numpad' ? 'Keypad' : '') + DIGITS[digit[2]];
+        const m = { Enter: 'Return', Equal: 'Equals', NumpadAdd: 'KeypadPlus', NumpadSubtract: 'KeypadMinus', NumpadEnter: 'KeypadEnter', NumpadDivide: 'KeypadDivide',
+            ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', ShiftLeft: 'LeftShift', ShiftRight: 'RightShift',
             ControlLeft: 'LeftControl', ControlRight: 'RightControl', AltLeft: 'LeftAlt', AltRight: 'RightAlt' };
         return m[c] || c;
     }
     function uisFire(name, input) {
-        const json = JSON.stringify(input);
-        for (const P of Array.from(RUN.values())) if (P.uis) callLua(P, '__uis', name, json);
+        for (const P of Array.from(RUN.values())) if (P.uis) callLua(P, '__uis', name, input);
     }
     function uisAttach() {
         if (uisOn) return;
         uisOn = true;
         const ptr = (state) => (e) => {
             lastMouse = guiPoint(e.clientX, e.clientY);
-            const mouseType = state === 'Change' ? 'MouseMovement' : 'MouseButton1';
-            if (state === 'Begin') KEYS.add('MouseButton1'); else if (state === 'End') KEYS.delete('MouseButton1');
+            const button = e.button === 2 ? 'Button2' : e.button === 1 ? 'Button3' : 'Button1';
+            const mouseType = state === 'Change' ? 'MouseMovement' : 'Mouse' + button;
+            if (state === 'Begin') KEYS.add(mouseType); else if (state === 'End') KEYS.delete(mouseType);
+            const inside = inViewport(e);
+            if (state !== 'End') hoverAdorn(e, inside);
+            const event = state === 'Change' ? 'Move' : button + (state === 'Begin' ? 'Down' : 'Up');
+            let capture = false;
+            for (const P of RUN.values()) if (P.mouse) {
+                callLua(P, '__mouse', lastMouse.x, lastMouse.y, inside ? event : null);
+                if (inside && P.exclusive && button === 'Button1' && state === 'Begin') capture = true;
+            }
+            if (capture) { e.stopImmediatePropagation(); e.preventDefault(); }
             uisFire(state === 'Begin' ? 'InputBegan' : state === 'End' ? 'InputEnded' : 'InputChanged',
                 { UserInputType: en('UserInputType', mouseType), UserInputState: en('UserInputState', state), Position: { x: lastMouse.x, y: lastMouse.y, z: 0 } });
         };
@@ -2523,19 +2775,18 @@ end
         if (any) hbRaf = requestAnimationFrame(hbLoop); else hbLast = 0;
     }
 
-    // Camera methods on the editor's three.js camera; screen coordinates are window (client) pixels, like the mouse position
+    // Both the plugin mouse and GUI coordinates are relative to the viewport.
     function cameraOp(a) {
         const r = $('viewport').getBoundingClientRect();
-        camera.updateMatrixWorld();
         if (a.m === 'w') {                                     // WorldToViewportPoint
+            camera.updateMatrixWorld();
             const v = new THREE.Vector3(a.v.x, a.v.y, a.v.z), ndc = v.clone().project(camera);
             const depth = -v.clone().applyMatrix4(camera.matrixWorldInverse).z;
-            return { x: r.left + (ndc.x * 0.5 + 0.5) * r.width, y: r.top + (-ndc.y * 0.5 + 0.5) * r.height, z: depth,
+            return { x: (ndc.x * 0.5 + 0.5) * r.width, y: (-ndc.y * 0.5 + 0.5) * r.height, z: depth,
                 on: depth > 0 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1 };
         }
-        const nx = ((a.x - r.left) / r.width) * 2 - 1, ny = -((a.y - r.top) / r.height) * 2 + 1;     // a ray through a screen point
-        const p = new THREE.Vector3(nx, ny, 0.5).unproject(camera), o = camera.position, d = p.sub(o).normalize();
-        return { o: { x: o.x, y: o.y, z: o.z }, d: { x: d.x, y: d.y, z: d.z } };
+        const ray = cameraRaycaster(a.x, a.y, r).ray;
+        return { o: ray.origin, d: ray.direction };
     }
     // workspace:Raycast over the meshes the editor draws (sceneObjs: ref -> mesh); the filter list and its descendants
     function raycastOp(a) {
@@ -2544,63 +2795,91 @@ end
         if (!len) return null;
         dir.normalize();
         const rc = new THREE.Raycaster(new THREE.Vector3(a.o.x, a.o.y, a.o.z), dir, 0, len);
-        const targets = [];
-        for (const k in sceneObjs) { const m = sceneObjs[k]; if (m) targets.push(m); }
         const filt = new Set((a.f || []).map(refOf));
         const inFilter = (ref) => { for (let c = ref, g = 0; c !== undefined && c !== null && g < 200; c = SC.parent.get(c), g++) if (filt.has(c)) return true; return false; };
         const include = a.mode === 'Include' || a.mode === 'Whitelist';
-        for (const h of rc.intersectObjects(targets, true)) {
+        let nearest = null;
+        if (include) for (const ref of filt) {
+            const o = VS.get(ref);
+            if (!o || !isA(o.cls, 'BasePart') || !o.props.CFrame || !o.props.Size) continue;
+            const m = cfM4(o.props.CFrame), s = o.props.Size;
+            const half = new THREE.Vector3(s.x, s.y, s.z).multiplyScalar(0.5);
+            const box = new THREE.Box3(half.clone().negate(), half);
+            const pt = rc.ray.clone().applyMatrix4(m.clone().invert()).intersectBox(box, new THREE.Vector3());
+            if (!pt) continue;
+            const normal = new THREE.Vector3();
+            for (const axis of ['x', 'y', 'z']) if (Math.abs(Math.abs(pt[axis]) - half[axis]) < 1e-5) normal[axis] = Math.sign(pt[axis]);
+            pt.applyMatrix4(m);
+            const dist = pt.distanceTo(rc.ray.origin);
+            if (dist <= len && (!nearest || dist < nearest.dist)) nearest = { inst: { '$ref': ref }, p: pt, n: normal.transformDirection(m), dist };
+        }
+        if (include && [...filt].every(isV)) return nearest;
+        for (const h of rc.intersectObjects(Object.values(sceneObjs).filter(Boolean), true)) {
             let obj = h.object, ref;
             while (obj) { if (obj.userData && obj.userData.ref !== undefined) { ref = Number(obj.userData.ref); break; } obj = obj.parent; }
             if (ref === undefined || !SC.cls.has(ref)) continue;
             if (include ? !inFilter(ref) : (filt.size && inFilter(ref))) continue;
+            if (nearest && nearest.dist <= h.distance) return nearest;
             const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() : dir.clone().negate();
             return { inst: { '$ref': ref }, p: { x: h.point.x, y: h.point.y, z: h.point.z }, n: { x: n.x, y: n.y, z: n.z }, dist: h.distance };
         }
-        return null;
+        return nearest;
     }
     function bridgeOp(P, op, a) {
         switch (op) {
             case 'log': logOut(a.l, a.m, P); return;
+            case 'pivot': return pivotLocal(a.ref, a.cf);
+            case 'animationid': {
+                const id = (window.prompt(T('animation_id', { name: P.name })) || '').trim();
+                return /^\d+$/.test(id) && Number.isSafeInteger(Number(id)) ? Number(id) : -1;
+            }
+            case 'animation': {
+                if (!/^\d{1,16}$/.test(a.id)) throw new Error(T('animation_error'));
+                const result = sj('POST', '/api/plugins_animation/' + a.id, {});
+                if (!result.ok) {
+                    say(result.error || T('animation_error'), 'err');
+                    throw new Error(result.error || T('animation_error'));
+                }
+                const root = newVirtual('Model', P);
+                loadItems(P, result.items, root);
+                return { '$ref': root };
+            }
+            case 'watchmouse': P.mouse = true; uisAttach(); return;
+            case 'activate': P.exclusive = !!a.exclusive; return;
+            case 'focus': {
+                if (a.action === 'capture') renderNow();
+                const el = GEL.get(a.ref);
+                if (!el) return false;
+                if (a.action === 'capture') el.focus();
+                if (a.action === 'release') { el._enter = !!a.enter; el.blur(); }
+                return document.activeElement === el;
+            }
             case 'rbxcolors':
                 return { v: sj('GET', '/api/roblox/bodycolors?id=' + encodeURIComponent(a.id)) };
             case 'rbxuser':
                 return { v: sj('GET', a.id ? '/api/roblox/username?id=' + encodeURIComponent(a.id) : '/api/roblox/userid?username=' + encodeURIComponent(a.name)) };
             case 'sleep': {
-                const h = setTimeout(() => { P.timers.delete(h); callLua(P, '__wake', a.id); }, Math.max(0, a.t) * 1000);
+                const start = performance.now();
+                const wake = () => callLua(P, '__wake', a.id, (performance.now() - start) / 1000);
+                // Finish deferred UI callbacks before the next click. Nested defers yield to the browser.
+                if (a.deferred && !P.waking) {
+                    queueMicrotask(() => { P.waking = true; try { wake(); } finally { P.waking = false; } });
+                    return;
+                }
+                const h = setTimeout(() => { P.timers.delete(h); wake(); }, Math.max(0, a.t) * 1000);
                 P.timers.add(h); return;
             }
-            case 'get': {
-                const ref = refOf(a.ref);
-                if (a.p === 'CurrentCamera' && !isV(ref) && clsOf(ref) === 'Workspace') {     // Roblox always has a camera: a stand-in if the file has none
-                    const c = readProp(ref, 'CurrentCamera');
-                    if (c && c !== NONE) return { v: c };
-                    if (!P.camera) {
-                        P.camera = newVirtual('Camera', P);
-                        Object.assign(VS.get(P.camera).props, { CFrame: identityCF({ x: 0, y: 20, z: 30 }), FieldOfView: 70, ViewportSize: { '$t': 'V2', x: window.innerWidth, y: window.innerHeight } });
-                    }
-                    return { v: { '$ref': P.camera } };
-                }
-                const v = readProp(ref, a.p);
-                if (v !== NONE) return { v: v };
-                // for objects of the plugin file the error lists what is there (a missing child usually means a different script/parent)
-                return isV(ref) ? { none: true, n: nameOf(ref), k: kidsOf(ref).slice(0, 12).map(nameOf) } : NONE;
-            }
+            case 'get': return getMember(P, a.ref, a.p);
+            case 'json': return a;
             case 'set': setProp(refOf(a.ref), a.p, a.v); return;
             case 'q': return query({ ref: refOf(a.ref), m: a.m, a: a.a });
             case 'debugid': return getDebugId(refOf(a.ref));
             case 'new': {
                 const vr = newVirtual(String(a.cls), P);
-                const par = (a.parent === undefined || a.parent === null) ? null : refOf(a.parent);
-                if (par === null) return { '$ref': vr };
-                const al = setParent(vr, par, P);
-                return { '$ref': al.length ? al[0][1] : vr };
+                const moved = a.parent == null ? null : setParent(vr, refOf(a.parent), P);
+                return { '$ref': moved ? moved[0][1] : vr };
             }
-            case 'setparent': {
-                const par = (a.parent === undefined || a.parent === null) ? null : refOf(a.parent);
-                const al = setParent(refOf(a.ref), par, P);
-                return al.length ? al : undefined;
-            }
+            case 'setparent': return setParent(refOf(a.ref), refOf(a.parent), P);
             case 'destroy': destroy(refOf(a.ref)); return;
             case 'clone': return { '$ref': cloneTree(refOf(a.ref), P) };
             case 'service': {
@@ -2609,7 +2888,14 @@ end
                 return null;
             }
             case 'selget': return (typeof selectedRefs === 'undefined' ? [] : [...selectedRefs]).filter(r => sceneHas(r)).map(r => ({ '$ref': r }));
-            case 'selset': selectionSet((a.list || []).map(refOf)); return;
+            case 'selset': {
+                const before = selSig();
+                selectionSet((a.list || []).map(refOf));
+                lastSel = selSig();
+                if (before === lastSel) return false;
+                for (const other of RUN.values()) if (other !== P) callLua(other, '__selection_changed');
+                return true;
+            }
             case 'toolbar': { const id = P.nextTb++; P.toolbars.set(id, { name: a.name, sep: null }); return id; }
             case 'button': return addToolbarButton(P, a);
             case 'btn': {
@@ -2628,7 +2914,7 @@ end
             case 'uis': P.uis = !!a.on; if (P.uis) uisAttach(); return;
             case 'mouse': return { '$t': 'V2', x: lastMouse.x, y: lastMouse.y };
             case 'iskey': return KEYS.has(a.n);
-            case 'keys': return Array.from(KEYS).filter(k => k !== 'MouseButton1');
+            case 'keys': return Array.from(KEYS).filter(k => !k.startsWith('MouseButton'));
             case 'focusedtb': { const el = document.activeElement; return (el && el._gui && el._ref !== undefined) ? { '$ref': el._ref } : null; }
             case 'cam': return cameraOp(a);
             case 'raycast': return raycastOp(a);
@@ -2636,8 +2922,8 @@ end
             case 'getsetting': return getSetting(P, a.k);
             case 'setsetting': setSetting(P, a.k, a.v); return;
             case 'attr': {
-                if (!P.warned.has('attr')) { P.warned.add('attr'); logOut('warn', 'Attributes are kept only while the plugin runs; they are not saved in the place', P); }
                 const ref = refOf(a.ref);
+                if (!isV(ref) && a.set && !P.warned.has('attr')) { P.warned.add('attr'); logOut('warn', 'Attributes are kept only while the plugin runs; they are not saved in the place', P); }
                 if (!P.attrs.has(ref)) P.attrs.set(ref, {});
                 const m = P.attrs.get(ref);
                 if (a.all) return m;
@@ -2646,6 +2932,29 @@ end
             }
         }
         throw new Error('Unknown bridge call ' + op);
+    }
+
+    function loadItems(P, items, parent) {
+        const map = new Map(items.map(it => [it.ref, newVirtual(it.cls, P)]));
+        for (const it of items) {
+            const ref = map.get(it.ref), o = VS.get(ref);
+            attachVirtual(ref, map.get(it.parent) ?? parent);
+            o.name = it.name;
+            if (it.source !== undefined) o.props.Source = it.source;
+            for (const [key, value] of Object.entries(it.props || {})) {
+                if (isReference(it.cls, key)) o.props[key] = map.has(value) ? { '$ref': map.get(value) } : null;
+                else o.props[key] = typed(value, key);
+            }
+        }
+        return map;
+    }
+
+    // Some plugins use Lua 5.1 escapes. Leave comments, long strings and valid escape pairs intact.
+    function fixPluginEscapes(source) {
+        return splitLuaSegments(source).map(({ text }) => {
+            if (text[0] !== '"' && text[0] !== "'") return text;
+            return text.replace(/\\([\s\S])/g, (pair, ch) => /[abfnrtv\\"'\nxzu\d\r]/.test(ch) ? pair : ch);
+        }).join('');
     }
 
     async function startPlugin(entry) {
@@ -2660,43 +2969,34 @@ end
             if (!src.ok) throw new Error(src.error || T('err'));
             if (src.main === null || src.main === undefined) throw new Error(T('main_missing'));
             // the plugin's own scripts become plugin-local objects: script.Parent, require(script.Module), ...
-            const map = new Map();
-            for (const it of src.items) {
-                const vr = newVirtual(it.cls, P);
-                const o = VS.get(vr);
-                o.name = it.name;
-                if (it.source !== undefined) o.props.Source = it.source;
-                if (it.props) for (const [key, val] of Object.entries(it.props)) o.props[key] = typed(val, key);
-                map.set(it.ref, vr);
-            }
-            // PrimaryPart, Part0, Part1... are numbers in the file: point them at the plugin's own objects
-            for (const vr of map.values()) {
-                const props = VS.get(vr).props;
-                for (const key in props) {
-                    const to = REF_PROPS.has(key) && typeof props[key] !== 'object' && map.get(Number(props[key]));
-                    if (to !== undefined && to !== false) props[key] = { '$ref': to };
-                }
-            }
-            for (const it of src.items) {
-                const pv = map.get(it.parent);
-                if (pv !== undefined) { VS.get(map.get(it.ref)).parent = pv; VS.get(pv).kids.push(map.get(it.ref)); }
-            }
+            const map = loadItems(P, src.items);
             const { lua, lauxlib, lualib, to_luastring } = window.fengari;
             const L = lauxlib.luaL_newstate();
             lualib.luaL_openlibs(L);
             P.L = L;
             lua.lua_pushcfunction(L, (L2) => {
-                const op = lua.lua_tojsstring(L2, 1), arg = lua.lua_tojsstring(L2, 2);
-                let out;
-                try { out = JSON.stringify({ r: bridgeOp(P, op, arg ? JSON.parse(arg) : {}) }); }
-                catch (e) { out = JSON.stringify({ err: (e && e.message) ? e.message : String(e) }); }
-                lua.lua_pushstring(L2, to_luastring(out));
-                return 1;
+                const op = lua.lua_tojsstring(L2, 1);
+                try {
+                    // Property reads and other ref-only calls need no argument serialization.
+                    const args = lua.lua_type(L2, 2) === lua.LUA_TNUMBER
+                        ? { ref: lua.lua_tonumber(L2, 2), p: lua.lua_tojsstring(L2, 3) }
+                        : JSON.parse(lua.lua_tojsstring(L2, 2) ?? '{}');
+                    pushJsAsLua(L2, bridgeOp(P, op, args), true);
+                    return 1;
+                } catch (e) {
+                    lua.lua_pushnil(L2);
+                    lua.lua_pushstring(L2, e.message || String(e));
+                    return 2;
+                }
             });
             lua.lua_setglobal(L, '__call');
             lua.lua_pushcfunction(L, (L2) => {
                 const code = lua.lua_tojsstring(L2, 1), name = lua.lua_tojsstring(L2, 2);
                 if (loadLuaChunk(L2, code, name) === lua.LUA_OK) return 1;      // Luau syntax is converted like in Play mode
+                if (lua.lua_tojsstring(L2, -1).includes('invalid escape sequence')) {
+                    lua.lua_pop(L2, 1);
+                    if (loadLuaChunk(L2, fixPluginEscapes(code), name) === lua.LUA_OK) return 1;
+                }
                 lua.lua_pushnil(L2); lua.lua_insert(L2, -2);
                 return 2;
             });
