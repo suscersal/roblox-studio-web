@@ -865,6 +865,37 @@ def api_transform():
     return jsonify({'ok': True, 'changed': list(changed)})
 
 
+def _plugin_joint_poses(parsed, start):
+    """Follow Motor6D chains from the edited part, using Part0*C0 = Part1*C1."""
+    classes, props = parsed['referent_to_class'], parsed['props']
+    if classes.get(start) == 'Motor6D':
+        start = props[start].get('Part0')
+    if type(start) is not int or classes.get(start) not in PART_CLASSES:
+        return {}
+    edges = {}
+    for ref, cls in classes.items():
+        if cls != 'Motor6D':
+            continue
+        joint = props.get(ref, {})
+        a, b = joint.get('Part0'), joint.get('Part1')
+        if type(a) is int and type(b) is int and classes.get(b) in PART_CLASSES and joint.get('Enabled', True):
+            edges.setdefault(a, []).append((b, joint))
+    changed, queue = {start: _cf_make(*_part_pose(props.get(start, {})))}, [start]
+    for part in queue:
+        pos, rot = _cf_read(changed[part])
+        for child, joint in edges.get(part, []):
+            if child in changed:
+                continue
+            p0, r0 = _cf_read(joint.get('C0'))
+            p1, r1 = _cf_read(joint.get('C1'))
+            child_rot = _m3_mul(_m3_mul(rot, r0), [r1[i] for i in (0, 3, 6, 1, 4, 7, 2, 5, 8)])
+            child_pos = [p + a - b for p, a, b in zip(pos, _m3_vec(rot, p0), _m3_vec(child_rot, p1))]
+            _part_set_pose(props.setdefault(child, {}), child_pos, child_rot)
+            changed[child] = props[child]['CFrame']
+            queue.append(child)
+    return changed
+
+
 @flask_app.route('/api/instance/<int:ref>', methods=['POST'])
 @_collab_track('set')
 def api_set_prop(ref):
@@ -879,6 +910,13 @@ def api_set_prop(ref):
         props[prop] = val
         parsed['_modified'] = True
         bump_scene_version()
+        if data.get('plugin'):
+            cls = parsed['referent_to_class'][ref]
+            _plugin_prop_type(parsed, cls, prop)
+            if prop == 'CFrame' and cls in PART_CLASSES and isinstance(val, dict):
+                _part_set_pose(props, *_cf_read(val))
+            if (prop == 'CFrame' and cls in PART_CLASSES) or (prop in ('C0', 'C1') and cls == 'Motor6D'):
+                return jsonify(ok=True, poses=_plugin_joint_poses(parsed, ref))
 
         # CFrame in make_scene_objects has priority over Position/Rotation — we synchronize,
         # and write in canonical form (see _part_set_pose), otherwise the position was lost on save.

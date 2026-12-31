@@ -288,6 +288,98 @@ def api_plugins_delete(pid):
     return jsonify({'ok': True})
 
 
+@flask_app.route('/api/plugins_animation/<int:asset_id>', methods=['POST'])
+def api_plugin_animation(asset_id):
+    """Read an animation through the existing asset proxy without running downloaded scripts."""
+    if not 0 < asset_id <= 9007199254740991:
+        return jsonify(ok=False, error=_alang('Неверный ID', 'Invalid ID')), 400
+    with flask_app.test_request_context('/api/asset-proxy?id=' + str(asset_id)):
+        response = api_asset_proxy()
+        raw = response.get_data() if response.status_code == 200 else b''
+    if not raw.startswith(b'<roblox!') or len(raw) > PLUGIN_MAX_BYTES:
+        return jsonify(ok=False, error=_alang('Анимация недоступна', 'Animation unavailable')), 404
+    try:
+        with _ctmp.TemporaryDirectory() as temp:
+            path = Path(temp) / 'animation.rbxm'
+            path.write_bytes(raw)
+            items, _, _, truncated = _plugin_items(path)
+    except Exception:
+        return jsonify(ok=False, error=_alang('Ошибка чтения анимации', 'Could not read animation')), 400
+    allowed = {'KeyframeSequence', 'Keyframe', 'KeyframeMarker', 'Pose', 'NumberPose',
+               'Animation', 'Folder', 'Model', 'StringValue', 'BoolValue', 'IntValue', 'NumberValue'}
+    classes = {item['cls'] for item in items}
+    if truncated or not classes <= allowed or not classes.intersection({'KeyframeSequence', 'Animation'}):
+        return jsonify(ok=False, error=_alang('Ожидалась анимация', 'Expected an animation')), 400
+    return jsonify(ok=True, items=items)
+
+
+# Type inference alone would save these as integers and break links on export.
+def _plugin_prop_type(parsed, cls, key):
+    if key in ('PrimaryPart', 'Part0', 'Part1', 'Attachment0', 'Attachment1', 'CameraSubject', 'Adornee') or (cls == 'ObjectValue' and key == 'Value'):
+        tid = 0x13
+    elif key in ('RigType', 'DisplayDistanceType', 'EasingStyle', 'EasingDirection', 'Material', 'Shape') or (cls == 'KeyframeSequence' and key == 'Priority'):
+        tid = 0x12
+    elif (cls, key) in (('Keyframe', 'Time'), ('Pose', 'Weight'), ('NumberPose', 'Weight'),
+                       ('NumberPose', 'Value'), ('Humanoid', 'HipHeight')):
+        tid = 0x04
+    elif cls == 'NumberValue' and key == 'Value':
+        tid = 0x05
+    else:
+        return
+    parsed.setdefault('prop_types', {}).setdefault((cls, key), tid)
+
+
+@flask_app.route('/api/plugins_scene', methods=['POST'])
+@_collab_track('import')
+def api_plugin_insert():
+    """Insert a plugin subtree in parent-first order. Resolve sibling references before publishing it."""
+    parsed = state['parsed']
+    data = request.get_json(silent=True)
+    if not parsed or not isinstance(data, dict):
+        return jsonify(ok=False), 400
+    items, parent = data.get('items'), data.get('parent')
+    classes = parsed['referent_to_class']
+    if (type(parent) is not int or (parent != -1 and parent not in classes)
+            or not isinstance(items, list) or not 1 <= len(items) <= PLUGIN_MAX_ITEMS):
+        return jsonify(ok=False), 400
+    first = max(classes, default=0) + 1
+    refs, new_classes, parents, props = {}, {}, {}, {}
+    for i, item in enumerate(items):
+        if not isinstance(item, dict):
+            return jsonify(ok=False), 400
+        old, cls, pp = item.get('ref'), item.get('cls'), item.get('props')
+        if (type(old) is not int or old >= -1 or old in refs or not isinstance(cls, str)
+                or not cls or not isinstance(pp, dict) or not isinstance(pp.get('Name'), str)
+                or (i and (type(item.get('parent')) is not int or item['parent'] not in refs))):
+            return jsonify(ok=False), 400
+        ref = first + i
+        parents[ref] = refs[item['parent']] if i else parent
+        refs[old], new_classes[ref], props[ref] = ref, cls, pp
+    for ref, pp in props.items():
+        if new_classes[ref] in PART_CLASSES:
+            try:
+                _part_set_pose(pp, *_part_pose(pp))
+            except (TypeError, ValueError, IndexError, KeyError, OverflowError):
+                return jsonify(ok=False), 400
+            if isinstance(pp.get('Size'), dict) and 'size' not in pp:
+                _part_set_size(pp, _part_size(pp))
+        for key, value in pp.items():
+            if isinstance(value, dict) and '$ref' in value:
+                target = value['$ref']
+                if type(target) is not int:
+                    return jsonify(ok=False), 400
+                pp[key] = refs.get(target, target if target in classes else -1)
+    for ref, pp in props.items():
+        for key in pp:
+            _plugin_prop_type(parsed, new_classes[ref], key)
+    classes.update(new_classes)
+    parsed['parent_map'].update(parents)
+    parsed['props'].update(props)
+    parsed['_modified'] = True
+    bump_scene_version()
+    return jsonify(ok=True, count=len(items), first=first)
+
+
 @flask_app.route('/api/plugins_scene')
 def api_plugins_scene():
     """A light snapshot of the hierarchy for plugins: [[ref, class, name, parent], ...] + the scene version.
