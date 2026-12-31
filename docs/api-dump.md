@@ -472,7 +472,7 @@ specific asset).
 
 ### `GET /api/roblox/assistant-diagnostics`
 
-- Handler: `api_roblox_assistant_diagnostics` (`app.py:12466`)
+- Handler: `api_roblox_assistant_diagnostics` (`app.py:12514`)
 - Frontend callers: `assistant.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -597,7 +597,7 @@ thumbnails.roblox.com. We return up to 150, newest changes first.
 
 ### `GET /api/roblox/me`
 
-- Handler: `api_roblox_me` (`app.py:9464`)
+- Handler: `api_roblox_me` (`app.py:9512`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -876,7 +876,7 @@ The response is always 200: if fetching failed — we return an SVG placeholder 
 
 ### `GET /anim.js`
 
-- Handler: `anim_js` (`app.py:9683`)
+- Handler: `anim_js` (`app.py:9731`)
 - Responses:
   - `200` text (application/javascript)
 - Detected status codes: 200
@@ -896,7 +896,7 @@ The response is always 200: if fetching failed — we return an SVG placeholder 
 
 ### `GET /api/anim/rig/<int:ref>`
 
-- Handler: `api_anim_rig` (`app.py:9693`)
+- Handler: `api_anim_rig` (`app.py:9741`)
 - Path parameters: `ref` (int)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1000,7 +1000,7 @@ Joints (Motor6D/Weld) under the object and its saved RSWAnimation script.
 
 ### `GET /api/lighting`
 
-- Handler: `api_lighting` (`app.py:9180`)
+- Handler: `api_lighting` (`app.py:9228`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1230,7 +1230,7 @@ A user's avatar picture for rbxthumb://type=Avatar...: looked up by UserId, serv
 
 ### `POST /api/asset-export`
 
-- Handler: `api_asset_export` (`app.py:8523`)
+- Handler: `api_asset_export` (`app.py:8571`)
 - Frontend callers: `script.js`
 - JSON body:
   - `id` — any (optional; default `""`)
@@ -1253,7 +1253,7 @@ Takes the bytes the same way as /api/asset-proxy (memory -> disk -> network).
 
 ### `GET /api/asset-proxy`
 
-- Handler: `api_asset_proxy` (`app.py:8824`)
+- Handler: `api_asset_proxy` (`app.py:8872`)
 - Frontend callers: `material.js`, `plugins.js`, `script.js`
 - Query:
   - `id` — string (optional; default `""`)
@@ -1288,7 +1288,7 @@ BOTH errors so it is immediately visible what exactly didn't work.
 
 ### `GET /api/asset-rbxm-mesh`
 
-- Handler: `api_asset_rbxm_mesh` (`app.py:8796`)
+- Handler: `api_asset_rbxm_mesh` (`app.py:8844`)
 - Frontend callers: `script.js`
 - Query:
   - `id` — string (optional; default `""`)
@@ -1308,7 +1308,7 @@ Some mesh ids (union assets) are not a "version X.XX" mesh but an rbxm container
 
 ### `POST /api/cache/compact`
 
-- Handler: `api_cache_compact` (`app.py:8461`)
+- Handler: `api_cache_compact` (`app.py:8509`)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
   - `X-Lang` — string (optional; default `""`)
@@ -1321,7 +1321,7 @@ Compress old cache files now (synchronously) and return the result + the new sta
 
 ### `GET /api/cache/stats`
 
-- Handler: `api_cache_stats` (`app.py:8456`)
+- Handler: `api_cache_stats` (`app.py:8504`)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
   - `X-Lang` — string (optional; default `""`)
@@ -1480,7 +1480,7 @@ Runs under the collab lock and pushes a manual history operation with undo/redo 
 
 ### `GET /api/union_mesh`
 
-- Handler: `api_union_mesh` (`app.py:8467`)
+- Handler: `api_union_mesh` (`app.py:8515`)
 - Frontend callers: `script.js`
 - Query:
   - `ref` — integer (optional)
@@ -1510,7 +1510,7 @@ format isn't supported (the client keeps the box).
 
 ### `GET /api/outfit_item/<int:ref>`
 
-- Handler: `api_outfit_item` (`app.py:9317`)
+- Handler: `api_outfit_item` (`app.py:9365`)
 - Path parameters: `ref` (int)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1527,7 +1527,7 @@ clones them into the Character (an outfit morph), and the client draws by the or
 
 ### `GET /api/roblox/avatar3d/fetch`
 
-- Handler: `api_roblox_avatar3d_fetch` (`app.py:9042`)
+- Handler: `api_roblox_avatar3d_fetch` (`app.py:9090`)
 - Frontend callers: `script.js`
 - Query:
   - `bundleUrl` — string (optional; default `""`)
@@ -1579,7 +1579,7 @@ the user didn't understand where the files went.
 
 ### `GET /api/roblox/avatar3d/status`
 
-- Handler: `api_roblox_avatar3d_status` (`app.py:8990`)
+- Handler: `api_roblox_avatar3d_status` (`app.py:9038`)
 - Frontend callers: `script.js`
 - Query:
   - `userId` — string (optional; default `""`)
@@ -1606,7 +1606,7 @@ slow generation, the request was cut off with an unclear error.
 
 ### `GET /api/roblox/play-avatar`
 
-- Handler: `api_roblox_play_avatar` (`app.py:9491`)
+- Handler: `api_roblox_play_avatar` (`app.py:9539`)
 - Frontend callers: `script.js`
 - Query:
   - `allowStale` — string (optional; default `""`)
@@ -1633,7 +1633,7 @@ comes here again with a bundleUrl);
 
 ### `GET /api/tool_item/<int:ref>`
 
-- Handler: `api_tool_item` (`app.py:9385`)
+- Handler: `api_tool_item` (`app.py:9433`)
 - Path parameters: `ref` (int)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1882,7 +1882,7 @@ an operation (it can be rolled back too).
 
 ### `GET /api/plugins`
 
-- Handler: `api_plugins_list` (`app.py:7929`)
+- Handler: `api_plugins_list` (`app.py:7952`)
 - Frontend callers: `plugins.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -1894,7 +1894,7 @@ an operation (it can be rolled back too).
 
 ### `DELETE /api/plugins/<path:pid>`
 
-- Handler: `api_plugins_delete` (`app.py:8076`)
+- Handler: `api_plugins_delete` (`app.py:8122`)
 - Frontend callers: `plugins.js`
 - Path parameters: `pid` (path)
 - Headers:
@@ -1908,7 +1908,7 @@ an operation (it can be rolled back too).
 
 ### `POST /api/plugins/<path:pid>/enabled`
 
-- Handler: `api_plugins_enabled` (`app.py:8041`)
+- Handler: `api_plugins_enabled` (`app.py:8080`)
 - Path parameters: `pid` (path)
 - JSON body:
   - `enabled` — boolean (optional)
@@ -1923,7 +1923,7 @@ an operation (it can be rolled back too).
 
 ### `POST /api/plugins/<path:pid>/export`
 
-- Handler: `api_plugins_export` (`app.py:8064`)
+- Handler: `api_plugins_export` (`app.py:8110`)
 - Path parameters: `pid` (path)
 - JSON body:
   - `inline` — boolean (optional)
@@ -1942,21 +1942,22 @@ file in the app folder, for the native «Save as» window of the Android app (it
 
 ### `GET /api/plugins/<path:pid>/source`
 
-- Handler: `api_plugins_source` (`app.py:8052`)
+- Handler: `api_plugins_source` (`app.py:8091`)
 - Path parameters: `pid` (path)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
   - `X-Lang` — string (optional; default `""`)
 - Responses:
-  - `200` {ok: boolean, id: any, name: any, main: any, mains: any, truncated: any, items: any}
   - `400` {ok: boolean, error: string}
+  - `200` {ok: boolean, id: any, name: any, main: any, mains: any, truncated: any, items: any}
+  - `200` text (application/json)
   - `404` {ok: boolean, error: any}
 - Detected `jsonify` keys: `error`, `id`, `items`, `main`, `mains`, `name`, `ok`, `truncated`
 - Detected status codes: 200, 400, 404
 
 ### `POST /api/plugins/import_path`
 
-- Handler: `api_plugins_import_path` (`app.py:7990`)
+- Handler: `api_plugins_import_path` (`app.py:8029`)
 - Frontend callers: `plugins.js`
 - JSON body:
   - `name` — any (optional)
@@ -1976,7 +1977,7 @@ lost, the real name comes separately). Body: {path, name}. Only those picker cop
 
 ### `POST /api/plugins/install_asset`
 
-- Handler: `api_plugins_install_asset` (`app.py:8010`)
+- Handler: `api_plugins_install_asset` (`app.py:8049`)
 - Frontend callers: `plugins.js`
 - JSON body:
   - `assetId` — string (optional; default `""`)
@@ -1996,7 +1997,7 @@ The download is the same as for Toolbox models (Open Cloud key first, then the a
 
 ### `POST /api/plugins/upload`
 
-- Handler: `api_plugins_upload` (`app.py:7979`)
+- Handler: `api_plugins_upload` (`app.py:8018`)
 - Frontend callers: `plugins.js`
 - JSON body:
   - `data` — string (optional; default `""`)
@@ -2014,7 +2015,7 @@ Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an up
 
 ### `POST /api/plugins_animation/<int:asset_id>`
 
-- Handler: `api_plugin_animation` (`app.py:8088`)
+- Handler: `api_plugin_animation` (`app.py:8136`)
 - Path parameters: `asset_id` (int)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -2029,7 +2030,7 @@ Read an animation through the existing asset proxy without running downloaded sc
 
 ### `GET /api/plugins_scene`
 
-- Handler: `api_plugins_scene` (`app.py:8180`)
+- Handler: `api_plugins_scene` (`app.py:8228`)
 - Frontend callers: `plugins.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -2045,7 +2046,7 @@ Every change to the scene bumps the version, so a plugin re-reads the snapshot o
 
 ### `POST /api/plugins_scene`
 
-- Handler: `api_plugin_insert` (`app.py:8130`); decorators: `_collab_track('import')`
+- Handler: `api_plugin_insert` (`app.py:8178`); decorators: `_collab_track('import')`
 - Frontend callers: `plugins.js`
 - JSON body:
   - `items` — any (optional)
@@ -2064,7 +2065,7 @@ Insert a plugin subtree in parent-first order. Resolve sibling references before
 
 ### `GET /api/plugins_scene_version`
 
-- Handler: `api_plugins_scene_version` (`app.py:8193`)
+- Handler: `api_plugins_scene_version` (`app.py:8241`)
 - Frontend callers: `plugins.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -2088,7 +2089,7 @@ Insert a plugin subtree in parent-first order. Resolve sibling references before
 
 ### `POST /api/assistant/chat`
 
-- Handler: `assistant_chat` (`app.py:12241`)
+- Handler: `assistant_chat` (`app.py:12289`)
 - Frontend callers: `assistant.js`
 - JSON body:
   - `agentic` — boolean (optional)
@@ -2115,7 +2116,7 @@ Insert a plugin subtree in parent-first order. Resolve sibling references before
 
 ### `GET, POST /api/assistant/config`
 
-- Handler: `assistant_config` (`app.py:12096`)
+- Handler: `assistant_config` (`app.py:12144`)
 - Frontend callers: `assistant.js`
 - JSON body:
   - `api_key` — string (optional)
@@ -2136,7 +2137,7 @@ Insert a plugin subtree in parent-first order. Resolve sibling references before
 
 ### `POST /api/assistant/http_get`
 
-- Handler: `assistant_http_get` (`app.py:11986`)
+- Handler: `assistant_http_get` (`app.py:12034`)
 - JSON body:
   - `context_lines` — integer (optional; default `2`)
   - `query` — any (optional)
@@ -2156,7 +2157,7 @@ Insert a plugin subtree in parent-first order. Resolve sibling references before
 
 ### `GET /api/assistant/mcp`
 
-- Handler: `assistant_mcp` (`app.py:12134`)
+- Handler: `assistant_mcp` (`app.py:12182`)
 - Query:
   - `refresh` — string (optional)
 - Headers:
@@ -2170,7 +2171,7 @@ Insert a plugin subtree in parent-first order. Resolve sibling references before
 
 ### `POST /api/assistant/mcp/call`
 
-- Handler: `assistant_mcp_call` (`app.py:12149`)
+- Handler: `assistant_mcp_call` (`app.py:12197`)
 - Frontend callers: `assistant.js`
 - JSON body:
   - `arguments` — any (optional)
@@ -2189,7 +2190,7 @@ Insert a plugin subtree in parent-first order. Resolve sibling references before
 
 ### `GET /api/assistant/models`
 
-- Handler: `assistant_models` (`app.py:12185`)
+- Handler: `assistant_models` (`app.py:12233`)
 - Frontend callers: `assistant.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -2204,7 +2205,7 @@ Insert a plugin subtree in parent-first order. Resolve sibling references before
 
 ### `POST /api/assistant/usage`
 
-- Handler: `assistant_usage` (`app.py:12210`)
+- Handler: `assistant_usage` (`app.py:12258`)
 - Frontend callers: `assistant.js`
 - JSON body:
   - `agentic` — boolean (optional)
@@ -2271,7 +2272,7 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `POST /api/log`
 
-- Handler: `api_log` (`app.py:9586`)
+- Handler: `api_log` (`app.py:9634`)
 - Frontend callers: `script.js`
 - JSON body:
   - `level` — any (optional; default `"print"`)
@@ -2290,7 +2291,7 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /api/log/<path:name>`
 
-- Handler: `api_log_get` (`app.py:9621`)
+- Handler: `api_log_get` (`app.py:9669`)
 - Path parameters: `name` (path)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -2304,7 +2305,7 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /api/log/list`
 
-- Handler: `api_log_list` (`app.py:9611`)
+- Handler: `api_log_list` (`app.py:9659`)
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
   - `X-Lang` — string (optional; default `""`)
@@ -2316,7 +2317,7 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /api/status`
 
-- Handler: `api_status` (`app.py:9559`)
+- Handler: `api_status` (`app.py:9607`)
 - Frontend callers: `script.js`
 - Headers:
   - `X-Collab-Token` — string (optional; default `""`; collaboration room code; required for remote writes and /api/collab/* while a room is active)
@@ -2343,14 +2344,14 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /`
 
-- Handler: `index` (`app.py:9668`)
+- Handler: `index` (`app.py:9716`)
 - Responses:
   - `200` text (text/html)
 - Detected status codes: 200
 
 ### `GET /assistant.js`
 
-- Handler: `assistant_js` (`app.py:12091`)
+- Handler: `assistant_js` (`app.py:12139`)
 - Responses:
   - `200` text (application/javascript)
 - Detected status codes: 200
@@ -2387,21 +2388,21 @@ Returns {'ok', 'classes': [{name, category, order, parent}]} sorted by category 
 
 ### `GET /plugins.js`
 
-- Handler: `plugins_js` (`app.py:7919`)
+- Handler: `plugins_js` (`app.py:7942`)
 - Responses:
   - `200` text (application/javascript)
 - Detected status codes: 200
 
 ### `GET /script.js`
 
-- Handler: `script_js` (`app.py:9718`)
+- Handler: `script_js` (`app.py:9766`)
 - Responses:
   - `200` text (application/javascript)
 - Detected status codes: 200
 
 ### `GET /style.css`
 
-- Handler: `style_css` (`app.py:9678`)
+- Handler: `style_css` (`app.py:9726`)
 - Responses:
   - `200` text (text/css)
 - Detected status codes: 200

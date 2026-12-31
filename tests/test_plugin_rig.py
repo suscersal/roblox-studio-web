@@ -1,4 +1,6 @@
 """Exercise the plugin bridge with forward references and real binary export."""
+import base64
+import json
 import os
 import sys
 import tempfile
@@ -9,6 +11,47 @@ os.chdir(Path(__file__).resolve().parents[1])
 sys.path.insert(0, '.')
 import app
 from rbxl_parser import build_rbx_binary
+
+
+def test_plugin_source():
+    props, size = app._plugin_json_props({
+        'Name': 'hidden', 'Source': 'hidden', 'Text': b'hello', 'Big': 'x' * 1999,
+        'Limit': 'y' * 1998, 'Numbers': [float('nan'), float('inf')],
+    })
+    assert props == {'Text': 'hello', 'Limit': 'y' * 1998, 'Numbers': [0.0, 3.4e38]}
+    assert size == len(json.dumps(props))
+    for fields in ({}, {'Key': {'Name': 'Привет 🎬', 'Items': [True, False, None, [], {}, -17, 1e-8]}},
+                   {'"\\': ('\n', '\x00'), 'Limit': 'т' * 333, 'TooLong': 'т' * 334, 'Array': ['т' * 333]}):
+        props, size = app._plugin_json_props(fields)
+        expected = {k: v for k, v in fields.items() if len(json.dumps(v)) <= 2000}
+        assert props == json.loads(json.dumps(expected))
+        assert size == len(json.dumps(expected))
+
+    def model(source):
+        data, warnings = build_rbx_binary({0: 'Script'}, {0: -1}, {0: {'Name': 'Init', 'Source': source}})
+        assert not warnings
+        return data
+
+    with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, RSW_DATA_DIR=temp):
+        client = app.flask_app.test_client()
+        name = 'Test.rbxm'
+        url = '/api/plugins/' + name
+        raw = model('print(1)')
+        result = client.post('/api/plugins/upload', json={'name': name, 'data': base64.b64encode(raw).decode()})
+        assert result.json['ok']
+        with patch.object(app, '_plugin_items', wraps=app._plugin_items) as parse:
+            assert client.get(url + '/source').json['items'][0]['source'] == 'print(1)'
+            assert parse.call_count == 0
+            path = Path(temp) / 'plugins' / name
+            stat = path.stat()
+            path.write_bytes(model('print(2)'))
+            assert path.stat().st_size == stat.st_size
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            for _ in range(2):
+                assert client.get(url + '/source').json['items'][0]['source'] == 'print(2)'
+            assert parse.call_count == 1
+        assert client.delete(url).json['ok']
+        assert client.get(url + '/source').status_code == 404
 
 
 def frame(x):
@@ -70,5 +113,6 @@ def test_plugin_rig():
 
 
 if __name__ == '__main__':
+    test_plugin_source()
     test_plugin_rig()
-    print('PASS: rig insertion, movement and binary export')
+    print('PASS: plugin source, rig insertion, movement and binary export')

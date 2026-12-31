@@ -9,6 +9,7 @@ PLUGIN_MAX_ITEMS = 60000
 PLUGIN_MAX_PROPS_BYTES = 8 * 1024 * 1024
 _PLUGIN_NAME_RE = _re.compile(r'^[^\\/:*?"<>|\x00-\x1f]{1,100}$')
 _SCRIPT_CLASSES_PLUGIN = ('Script', 'LocalScript', 'ModuleScript')
+_plugin_source_cache = None
 
 
 def _plugins_dir():
@@ -50,33 +51,53 @@ def _plugin_entry(p, st):
             'size': p.stat().st_size, 'enabled': bool(st.get(p.name, True))}
 
 
-def _plugin_json_props(pp):
-    """The plain (JSON-safe) properties of an object of the plugin file: so that a rig/part the plugin clones into the place
-    keeps its Size, Color, ... Binary blobs, attributes and the script source are left out."""
-    out = {}
-    for k, v in pp.items():
-        if k in ('Name', 'Source', 'AttributesSerialize', 'Tags', 'SourceAssetId') or not isinstance(k, str):
+def _plugin_string_size(s):
+    if s.isascii() and s.isprintable() and '"' not in s and '\\' not in s:
+        return len(s) + 2
+    return len(json.encoder.encode_basestring_ascii(s))
+
+
+def _plugin_value(v):
+    """Sanitize a parser value and count its JSON budget in the same pass."""
+    if isinstance(v, float):
+        v = 0.0 if math.isnan(v) else max(-3.4e38, min(3.4e38, v))
+        return v, len(repr(v))
+    if v is None or isinstance(v, bool):
+        return v, 5 if v is False else 4
+    if isinstance(v, int):
+        return v, len(str(v))
+    if isinstance(v, str):
+        return v, _plugin_string_size(v)
+    if isinstance(v, dict):
+        return _plugin_json_props(v, nested=True)
+    if isinstance(v, (list, tuple)):
+        values, size = [], 0
+        for item in v:
+            value, length = _plugin_value(item)
+            values.append(value)
+            size += length + 2
+        return values, size or 2
+    raise TypeError('Not a JSON property')
+
+
+def _plugin_json_props(pp, nested=False):
+    """Preserve the limits previously measured with len(json.dumps(...))."""
+    out, size = {}, 0
+    for key, value in pp.items():
+        if not nested and (not isinstance(key, str) or key in ('Name', 'Source', 'AttributesSerialize', 'Tags', 'SourceAssetId')):
             continue
         try:
-            v = _plugin_finite(serialize_prop(v))
-            if len(json.dumps(v)) <= 2000:
-                out[k] = v
-        except Exception:
-            pass
-    return out
-
-
-def _plugin_finite(v):
-    """JSON has no Infinity/NaN (a part with an infinite Size would break the whole response): clamp them."""
-    if isinstance(v, float):
-        if v != v:
-            return 0.0
-        return max(-3.4e38, min(3.4e38, v))
-    if isinstance(v, dict):
-        return {k: _plugin_finite(x) for k, x in v.items()}
-    if isinstance(v, (list, tuple)):
-        return [_plugin_finite(x) for x in v]
-    return v
+            value, length = _plugin_value(value)
+        except TypeError:
+            if nested:
+                raise
+            value, length = _plugin_value(serialize_prop(value))
+        if not nested and length > 2000:
+            continue
+        out[key] = value
+        # With default separators each entry adds ": " and ", ". Braces replace the last comma and space.
+        size += _plugin_string_size(key) + length + 4
+    return out, size or 2
 
 
 def _plugin_items(path):
@@ -94,14 +115,16 @@ def _plugin_items(path):
             break
         cls = r2c[r]
         pp = props.get(r, {})
-        it = {'ref': r, 'cls': cls, 'name': str(serialize_prop(pp.get('Name', cls))), 'parent': pmap.get(r, -1)}
+        name = pp.get('Name', cls)
+        it = {'ref': r, 'cls': cls, 'name': name if isinstance(name, str) else str(serialize_prop(name)), 'parent': pmap.get(r, -1)}
         if cls in _SCRIPT_CLASSES_PLUGIN:
-            it['source'] = str(serialize_prop(pp.get('Source', '')))
+            source = pp.get('Source', '')
+            it['source'] = source if isinstance(source, str) else str(serialize_prop(source))
         elif props_bytes < PLUGIN_MAX_PROPS_BYTES:
-            jp = _plugin_json_props(pp)
+            jp, size = _plugin_json_props(pp)
             if jp:
                 it['props'] = jp
-                props_bytes += len(json.dumps(jp))
+                props_bytes += size
         items.append(it)
     by_ref = {it['ref']: it for it in items}
 
@@ -141,6 +164,17 @@ def api_plugins_list():
     return jsonify({'ok': True, 'plugins': out})
 
 
+def _plugin_source_response(p, parsed, raw=None):
+    """Keep only the most recent bounded model response, never a live plugin state."""
+    global _plugin_source_cache
+    items, main, mains, truncated = parsed
+    response = jsonify({'ok': True, 'id': p.name, 'name': p.stem, 'main': main,
+                        'mains': mains, 'truncated': truncated, 'items': items})
+    if raw is not None and response.content_length <= PLUGIN_MAX_PROPS_BYTES:
+        _plugin_source_cache = (p, raw, response.get_data())
+    return response
+
+
 def _plugin_store(name, raw):
     """Validates and saves a plugin file (the same name replaces the plugin = an update). Returns a Flask response."""
     p = _plugin_path(name)
@@ -150,18 +184,23 @@ def _plugin_store(name, raw):
         return jsonify({'ok': False, 'error': _alang('Файл пустой или больше 8 МБ', 'The file is empty or larger than 8 MB')}), 400
     folder = _plugins_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    tmp = folder / ('.upload' + p.suffix)         # a dot-name is never a valid plugin id
+    tmp = None
     try:
-        tmp.write_bytes(raw)
-        _items, main, _mains, _trunc = _plugin_items(tmp)   # also validates that an .rbxm parses
-        if main is None:
+        # Concurrent uploads must not mix one file's bytes with another file's cached scripts.
+        with _ctmp.NamedTemporaryFile(dir=folder, prefix='.upload', suffix=p.suffix, delete=False) as f:
+            tmp = Path(f.name)
+            f.write(raw)
+        parsed = _plugin_items(tmp)   # also validates that an .rbxm parses
+        if parsed[1] is None:
             return jsonify({'ok': False, 'error': _alang('В файле нет Script/LocalScript', 'The file has no Script/LocalScript')}), 400
+        if p.suffix.lower() == '.rbxm':
+            _plugin_source_response(p, parsed, raw)
         os.replace(str(tmp), str(p))
     except Exception as e:
         return jsonify({'ok': False, 'error': _alang('Не удалось прочитать плагин: ', 'Could not read the plugin: ') + str(e)}), 400
     finally:
         try:
-            if tmp.exists():
+            if tmp is not None and tmp.exists():
                 tmp.unlink()
         except OSError:
             pass
@@ -258,10 +297,17 @@ def api_plugins_source(pid):
     if p is None or not p.is_file():
         return jsonify({'ok': False, 'error': _alang('Плагин не найден', 'Plugin not found')}), 404
     try:
-        items, main, mains, truncated = _plugin_items(p)
+        # Compare actual bytes: replacing an installed plugin can preserve both size and mtime.
+        raw = p.read_bytes() if p.suffix.lower() == '.rbxm' and p.stat().st_size <= PLUGIN_MAX_BYTES else None
+        cached = _plugin_source_cache
+        if raw is not None and cached and cached[:2] == (p, raw):
+            return Response(cached[2], mimetype='application/json')
+        parsed = _plugin_items(p)
+        if raw is not None and p.read_bytes() != raw:
+            raw = None
+        return _plugin_source_response(p, parsed, raw)
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 400
-    return jsonify({'ok': True, 'id': p.name, 'name': p.stem, 'main': main, 'mains': mains, 'truncated': truncated, 'items': items})
 
 
 @flask_app.route('/api/plugins/<path:pid>/export', methods=['POST'])
@@ -278,10 +324,12 @@ def api_plugins_export(pid):
 
 @flask_app.route('/api/plugins/<path:pid>', methods=['DELETE'])
 def api_plugins_delete(pid):
+    global _plugin_source_cache
     p = _plugin_path(pid)
     if p is None or not p.is_file():
         return jsonify({'ok': False, 'error': _alang('Плагин не найден', 'Plugin not found')}), 404
     p.unlink()
+    _plugin_source_cache = None
     st = _plugins_state()
     if st.pop(p.name, None) is not None:
         _plugins_state_save(st)

@@ -1925,7 +1925,7 @@
             "GET"
           ],
           "handler": "api_roblox_assistant_diagnostics",
-          "line": 12466,
+          "line": 12514,
           "summary": "Probe each resolved Roblox edge IP with consistent SNI and TLS settings.",
           "doc": "Probe each resolved Roblox edge IP with consistent SNI and TLS settings.\n\nThis endpoint does not read Roblox cookies, API keys, proxy values, or headers.",
           "decorators": [],
@@ -1975,7 +1975,7 @@
                 }
               },
               "status": 200,
-              "line": 12602
+              "line": 12650
             }
           ],
           "upstream_urls": [],
@@ -2502,7 +2502,7 @@
             "GET"
           ],
           "handler": "api_roblox_me",
-          "line": 9464,
+          "line": 9512,
           "summary": "The nickname/ID of the account that is signed in (the .ROBLOSECURITY cookie).",
           "doc": "The nickname/ID of the account that is signed in (the .ROBLOSECURITY cookie).\nNo cookie or it has gone stale — loggedIn=False (the client then draws\nthe standard Roblox «noob» instead of the player's avatar).",
           "decorators": [],
@@ -2541,7 +2541,7 @@
                 }
               },
               "status": 200,
-              "line": 9480
+              "line": 9528
             },
             {
               "kind": "json",
@@ -2556,7 +2556,7 @@
                 }
               },
               "status": 200,
-              "line": 9475
+              "line": 9523
             },
             {
               "kind": "json",
@@ -2568,7 +2568,7 @@
                 }
               },
               "status": 200,
-              "line": 9469
+              "line": 9517
             }
           ],
           "upstream_urls": [
@@ -3758,7 +3758,7 @@
             "GET"
           ],
           "handler": "anim_js",
-          "line": 9683,
+          "line": 9731,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -3778,7 +3778,7 @@
               "kind": "text",
               "content_type": "application/javascript",
               "status": 200,
-              "line": 9689
+              "line": 9737
             }
           ],
           "upstream_urls": [],
@@ -3868,7 +3868,7 @@
             "GET"
           ],
           "handler": "api_anim_rig",
-          "line": 9693,
+          "line": 9741,
           "summary": "Joints (Motor6D/Weld) under the object and its saved RSWAnimation script.",
           "doc": "Joints (Motor6D/Weld) under the object and its saved RSWAnimation script.",
           "decorators": [],
@@ -3918,7 +3918,7 @@
                 }
               },
               "status": 200,
-              "line": 9714
+              "line": 9762
             },
             {
               "kind": "json",
@@ -3933,7 +3933,7 @@
                 }
               },
               "status": 200,
-              "line": 9697
+              "line": 9745
             }
           ],
           "upstream_urls": [],
@@ -4448,7 +4448,7 @@
             "GET"
           ],
           "handler": "api_lighting",
-          "line": 9180,
+          "line": 9228,
           "summary": "The map's Lighting/Atmosphere settings and a list of PointLight/SpotLight with",
           "doc": "The map's Lighting/Atmosphere settings and a list of PointLight/SpotLight with\npositions — the client builds light and a cheap glow from them (in a single Points).",
           "decorators": [],
@@ -4508,7 +4508,7 @@
                 }
               },
               "status": 200,
-              "line": 9293
+              "line": 9341
             },
             {
               "kind": "json",
@@ -4520,7 +4520,7 @@
                 }
               },
               "status": 200,
-              "line": 9189
+              "line": 9237
             }
           ],
           "upstream_urls": [],
@@ -5476,7 +5476,7 @@
             "POST"
           ],
           "handler": "api_asset_export",
-          "line": 8523,
+          "line": 8571,
           "summary": "Puts an asset (mesh/texture/sound) into a temporary file in the app's data folder — for the Android bridge",
           "doc": "Puts an asset (mesh/texture/sound) into a temporary file in the app's data folder — for the Android bridge\nAndroidBridge.exportRbxlFile (the system «Save as» dialog, the user picks the folder themselves).\nTakes the bytes the same way as /api/asset-proxy (memory -> disk -> network).",
           "decorators": [],
@@ -5531,7 +5531,7 @@
                 }
               },
               "status": 200,
-              "line": 8592
+              "line": 8640
             },
             {
               "kind": "json",
@@ -5543,7 +5543,7 @@
                 }
               },
               "status": 400,
-              "line": 8590
+              "line": 8638
             },
             {
               "kind": "json",
@@ -5555,7 +5555,7 @@
                 }
               },
               "status": 502,
-              "line": 8576
+              "line": 8624
             },
             {
               "kind": "json",
@@ -5572,7 +5572,7 @@
                 }
               },
               "status": 200,
-              "line": 8565
+              "line": 8613
             }
           ],
           "upstream_urls": [],
@@ -5601,7 +5601,7 @@
             "GET"
           ],
           "handler": "api_asset_proxy",
-          "line": 8824,
+          "line": 8872,
           "summary": "Proxy download of a Roblox asset by id — turns rbxassetid://N",
           "doc": "Proxy download of a Roblox asset by id — turns rbxassetid://N\n(what really lies in Image/SoundId of an ImageLabel/Sound in the file) into a\nreal downloadable URL for the browser. A proxy is needed, not a\ndirect fetch from the client to assetdelivery.roblox.com/apis.roblox.com,\nbecause of CORS — those domains don't send headers that allow the browser to\nread the response from an arbitrary origin.\n\nOrder of attempts (both branches are really tried, not \"either/or\"):\n1) Open Cloud (x-api-key, see _rbx_get_bytes_opencloud) — the official\npath, if ROBLOX_API_KEY is configured.\n2) Cookie/anonymous GET on /v1/asset/?id= (_roblox_headers itself decides\nwhether to send the cookie or not — see _roblox_cookie) — tried if step 1\nis not configured OR is configured but really failed (network, invalid key,\nan asset outside the key's permissions, etc.). Since April 2, 2025 Roblox requires\nauthorization on ANY request to AssetDelivery, so without a key AND\nwithout a cookie this step will usually return 401 too — then we return\nBOTH errors so it is immediately visible what exactly didn't work.",
           "decorators": [],
@@ -5644,19 +5644,19 @@
               "kind": "binary",
               "content_type": null,
               "status": 200,
-              "line": 8972
+              "line": 9020
             },
             {
               "kind": "text",
               "content_type": null,
               "status": 502,
-              "line": 8906
+              "line": 8954
             },
             {
               "kind": "text",
               "content_type": "text/html",
               "status": 400,
-              "line": 8845
+              "line": 8893
             }
           ],
           "upstream_urls": [
@@ -5682,7 +5682,7 @@
             "GET"
           ],
           "handler": "api_asset_rbxm_mesh",
-          "line": 8796,
+          "line": 8844,
           "summary": "Some mesh ids (union assets) are not a \"version X.XX\" mesh but an rbxm container. 404 — no geometry in it",
           "doc": "Some mesh ids (union assets) are not a \"version X.XX\" mesh but an rbxm container. 404 — no geometry in it\n(the error text says what the container holds).",
           "decorators": [],
@@ -5720,7 +5720,7 @@
               "kind": "json",
               "schema": "any",
               "status": 200,
-              "line": 8817
+              "line": 8865
             },
             {
               "kind": "json",
@@ -5732,7 +5732,7 @@
                 }
               },
               "status": 404,
-              "line": 8815
+              "line": 8863
             },
             {
               "kind": "json",
@@ -5744,7 +5744,7 @@
                 }
               },
               "status": 404,
-              "line": 8809
+              "line": 8857
             },
             {
               "kind": "json",
@@ -5756,7 +5756,7 @@
                 }
               },
               "status": 400,
-              "line": 8801
+              "line": 8849
             }
           ],
           "upstream_urls": [],
@@ -5779,7 +5779,7 @@
             "POST"
           ],
           "handler": "api_cache_compact",
-          "line": 8461,
+          "line": 8509,
           "summary": "Compress old cache files now (synchronously) and return the result + the new statistics.",
           "doc": "Compress old cache files now (synchronously) and return the result + the new statistics.",
           "decorators": [],
@@ -5817,7 +5817,7 @@
                 }
               },
               "status": 200,
-              "line": 8463
+              "line": 8511
             }
           ],
           "upstream_urls": [],
@@ -5836,7 +5836,7 @@
             "GET"
           ],
           "handler": "api_cache_stats",
-          "line": 8456,
+          "line": 8504,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -5873,7 +5873,7 @@
                 }
               },
               "status": 200,
-              "line": 8457
+              "line": 8505
             }
           ],
           "upstream_urls": [],
@@ -6778,7 +6778,7 @@
             "GET"
           ],
           "handler": "api_union_mesh",
-          "line": 8467,
+          "line": 8515,
           "summary": "UnionOperation geometry: {'position': [...], 'normal': [...], 'triangles': N}.",
           "doc": "UnionOperation geometry: {'position': [...], 'normal': [...], 'triangles': N}.\nCoordinates are local (relative to the union's CFrame). 404 — no mesh or the\nformat isn't supported (the client keeps the box).",
           "decorators": [],
@@ -6815,7 +6815,7 @@
               "kind": "json",
               "schema": "any",
               "status": 200,
-              "line": 8505
+              "line": 8553
             },
             {
               "kind": "json",
@@ -6827,7 +6827,7 @@
                 }
               },
               "status": 404,
-              "line": 8504
+              "line": 8552
             }
           ],
           "upstream_urls": [],
@@ -6854,7 +6854,7 @@
             "GET"
           ],
           "handler": "api_outfit_item",
-          "line": 9317,
+          "line": 9365,
           "summary": "Accessory / BodyColors data FROM THE FILE for drawing on the character: the map's script",
           "doc": "Accessory / BodyColors data FROM THE FILE for drawing on the character: the map's script\nclones them into the Character (an outfit morph), and the client draws by the original's ref.",
           "decorators": [],
@@ -6921,7 +6921,7 @@
                 }
               },
               "status": 200,
-              "line": 9380
+              "line": 9428
             },
             {
               "kind": "json",
@@ -6933,7 +6933,7 @@
                 }
               },
               "status": 200,
-              "line": 9342
+              "line": 9390
             },
             {
               "kind": "json",
@@ -6949,7 +6949,7 @@
                 }
               },
               "status": 200,
-              "line": 9335
+              "line": 9383
             }
           ],
           "upstream_urls": [],
@@ -6976,7 +6976,7 @@
             "GET"
           ],
           "handler": "api_roblox_avatar3d_fetch",
-          "line": 9042,
+          "line": 9090,
           "summary": "Called by the client ONLY after /status returned",
           "doc": "Called by the client ONLY after /status returned\nready=true — immediately downloads obj/mtl/textures from the already ready\nbundleUrl (without waiting again) and packs them into ONE .zip\nwritten to disk (not base64 in JSON — see below).\n\nuserId is needed for the file name, savePath is the folder to put the zip in\n(on Android the client passes window.AndroidBridge.getDataDir(),\nbecause the server can't write directly to a place chosen by the user —\nit has no access to the SAF Uri; see androidSaveConfirm() in\nindex.html, the same pattern already used for .rbxl).\n\nPreviously the files were returned as base64 inside JSON, and on the client\nan <a download> with a blob: URL was created — inside Android WebView this is\nNOT a real download, the link was just \"clicked into nowhere\" and\nthe user didn't understand where the files went.",
           "decorators": [],
@@ -7034,7 +7034,7 @@
                 }
               },
               "status": 502,
-              "line": 9141
+              "line": 9189
             },
             {
               "kind": "json",
@@ -7051,7 +7051,7 @@
                 }
               },
               "status": 200,
-              "line": 9139
+              "line": 9187
             },
             {
               "kind": "json",
@@ -7064,7 +7064,7 @@
                 }
               },
               "status": 401,
-              "line": 9069
+              "line": 9117
             },
             {
               "kind": "json",
@@ -7076,7 +7076,7 @@
                 }
               },
               "status": 400,
-              "line": 9067
+              "line": 9115
             }
           ],
           "upstream_urls": [],
@@ -7205,7 +7205,7 @@
             "GET"
           ],
           "handler": "api_roblox_avatar3d_status",
-          "line": 8990,
+          "line": 9038,
           "summary": "A single quick non-blocking poll of the generation state at Roblox —",
           "doc": "A single quick non-blocking poll of the generation state at Roblox —\ncalled by the client periodically (see doDownloadAvatar3d in index.html),\nrather than waited for in one long request. Roblox generates the 3D model\nasynchronously and it can take from a few seconds to ~a minute — previously we\nwaited for it in one request with a fixed timeout, because of which, with\nslow generation, the request was cut off with an unclear error.",
           "decorators": [],
@@ -7249,7 +7249,7 @@
                 }
               },
               "status": 502,
-              "line": 9038
+              "line": 9086
             },
             {
               "kind": "json",
@@ -7263,7 +7263,7 @@
                 }
               },
               "status": 200,
-              "line": 9031
+              "line": 9079
             },
             {
               "kind": "json",
@@ -7276,7 +7276,7 @@
                 }
               },
               "status": 502,
-              "line": 9025
+              "line": 9073
             },
             {
               "kind": "json",
@@ -7289,7 +7289,7 @@
                 }
               },
               "status": 502,
-              "line": 9015
+              "line": 9063
             },
             {
               "kind": "json",
@@ -7302,7 +7302,7 @@
                 }
               },
               "status": 401,
-              "line": 9001
+              "line": 9049
             },
             {
               "kind": "json",
@@ -7314,7 +7314,7 @@
                 }
               },
               "status": 400,
-              "line": 8999
+              "line": 9047
             }
           ],
           "upstream_urls": [
@@ -7344,7 +7344,7 @@
             "GET"
           ],
           "handler": "api_roblox_play_avatar",
-          "line": 9491,
+          "line": 9539,
           "summary": "A 3D avatar for the character in Play (OBJ+MTL+textures as one JSON, without a zip).",
           "doc": "A 3D avatar for the character in Play (OBJ+MTL+textures as one JSON, without a zip).\n1) userId without bundleUrl — returns the disk cache if it is fresh (or with allowStale=1 — any), otherwise\n{ok, cached: false} (the client then polls /avatar3d/status and\ncomes here again with a bundleUrl);\n2) userId + bundleUrl — downloads, puts it into the cache and returns it.",
           "decorators": [],
@@ -7399,7 +7399,7 @@
                 }
               },
               "status": 502,
-              "line": 9552
+              "line": 9600
             },
             {
               "kind": "json",
@@ -7414,7 +7414,7 @@
                 }
               },
               "status": 200,
-              "line": 9550
+              "line": 9598
             },
             {
               "kind": "json",
@@ -7427,7 +7427,7 @@
                 }
               },
               "status": 401,
-              "line": 9517
+              "line": 9565
             },
             {
               "kind": "json",
@@ -7439,7 +7439,7 @@
                 }
               },
               "status": 400,
-              "line": 9515
+              "line": 9563
             },
             {
               "kind": "json",
@@ -7451,13 +7451,13 @@
                 }
               },
               "status": 200,
-              "line": 9513
+              "line": 9561
             },
             {
               "kind": "text",
               "content_type": "application/json",
               "status": 200,
-              "line": 9508
+              "line": 9556
             }
           ],
           "upstream_urls": [],
@@ -7486,7 +7486,7 @@
             "GET"
           ],
           "handler": "api_tool_item",
-          "line": 9385,
+          "line": 9433,
           "summary": "A Tool's appearance FROM THE FILE for drawing in the character's hand: all visible parts of the Tool (Handle and the rest)",
           "doc": "A Tool's appearance FROM THE FILE for drawing in the character's hand: all visible parts of the Tool (Handle and the rest)\nwith a CFrame relative to Handle + Tool.Grip. The client builds the model by the original's ref and attaches it to the right arm.",
           "decorators": [],
@@ -7536,7 +7536,7 @@
                 }
               },
               "status": 200,
-              "line": 9459
+              "line": 9507
             },
             {
               "kind": "json",
@@ -7548,7 +7548,7 @@
                 }
               },
               "status": 200,
-              "line": 9447
+              "line": 9495
             }
           ],
           "upstream_urls": [],
@@ -8649,7 +8649,7 @@
             "GET"
           ],
           "handler": "api_plugins_list",
-          "line": 7929,
+          "line": 7952,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8690,7 +8690,7 @@
                 }
               },
               "status": 200,
-              "line": 7937
+              "line": 7960
             }
           ],
           "upstream_urls": [],
@@ -8711,7 +8711,7 @@
             "DELETE"
           ],
           "handler": "api_plugins_delete",
-          "line": 8076,
+          "line": 8122,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8753,7 +8753,7 @@
                 }
               },
               "status": 200,
-              "line": 8084
+              "line": 8132
             },
             {
               "kind": "json",
@@ -8765,7 +8765,7 @@
                 }
               },
               "status": 404,
-              "line": 8079
+              "line": 8126
             }
           ],
           "upstream_urls": [],
@@ -8787,7 +8787,7 @@
             "POST"
           ],
           "handler": "api_plugins_enabled",
-          "line": 8041,
+          "line": 8080,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8835,7 +8835,7 @@
                 }
               },
               "status": 200,
-              "line": 8048
+              "line": 8087
             },
             {
               "kind": "json",
@@ -8847,7 +8847,7 @@
                 }
               },
               "status": 404,
-              "line": 8044
+              "line": 8083
             }
           ],
           "upstream_urls": [],
@@ -8868,7 +8868,7 @@
             "POST"
           ],
           "handler": "api_plugins_export",
-          "line": 8064,
+          "line": 8110,
           "summary": "Export a plugin file. {inline: true} -> the bytes as base64 (the browser saves/shares them); otherwise the path of the",
           "doc": "Export a plugin file. {inline: true} -> the bytes as base64 (the browser saves/shares them); otherwise the path of the\nfile in the app folder, for the native «Save as» window of the Android app (it only copies the file).",
           "decorators": [],
@@ -8917,7 +8917,7 @@
                 }
               },
               "status": 200,
-              "line": 8072
+              "line": 8118
             },
             {
               "kind": "json",
@@ -8930,7 +8930,7 @@
                 }
               },
               "status": 200,
-              "line": 8071
+              "line": 8117
             },
             {
               "kind": "json",
@@ -8942,7 +8942,7 @@
                 }
               },
               "status": 404,
-              "line": 8069
+              "line": 8115
             }
           ],
           "upstream_urls": [],
@@ -8965,7 +8965,7 @@
             "GET"
           ],
           "handler": "api_plugins_source",
-          "line": 8052,
+          "line": 8091,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -8995,9 +8995,22 @@
             }
           },
           "response_kinds": [
-            "json"
+            "json",
+            "text"
           ],
           "responses": [
+            {
+              "kind": "json",
+              "schema": {
+                "type": "object",
+                "fields": {
+                  "ok": "boolean",
+                  "error": "string"
+                }
+              },
+              "status": 400,
+              "line": 8106
+            },
             {
               "kind": "json",
               "schema": {
@@ -9013,19 +9026,13 @@
                 }
               },
               "status": 200,
-              "line": 8060
+              "line": 8104
             },
             {
-              "kind": "json",
-              "schema": {
-                "type": "object",
-                "fields": {
-                  "ok": "boolean",
-                  "error": "string"
-                }
-              },
-              "status": 400,
-              "line": 8059
+              "kind": "text",
+              "content_type": "application/json",
+              "status": 200,
+              "line": 8100
             },
             {
               "kind": "json",
@@ -9037,7 +9044,7 @@
                 }
               },
               "status": 404,
-              "line": 8055
+              "line": 8094
             }
           ],
           "upstream_urls": [],
@@ -9064,7 +9071,7 @@
             "POST"
           ],
           "handler": "api_plugins_import_path",
-          "line": 7990,
+          "line": 8029,
           "summary": "Android: the native picker copies the chosen file into the app folder as imported_<ts>.rbxl (the extension is",
           "doc": "Android: the native picker copies the chosen file into the app folder as imported_<ts>.rbxl (the extension is\nlost, the real name comes separately). Body: {path, name}. Only those picker copies may be read here.",
           "decorators": [],
@@ -9112,7 +9119,7 @@
                 }
               },
               "status": 200,
-              "line": 8006
+              "line": 8045
             },
             {
               "kind": "json",
@@ -9124,7 +9131,7 @@
                 }
               },
               "status": 400,
-              "line": 8006
+              "line": 8045
             },
             {
               "kind": "json",
@@ -9136,7 +9143,7 @@
                 }
               },
               "status": 400,
-              "line": 8001
+              "line": 8040
             }
           ],
           "upstream_urls": [],
@@ -9159,7 +9166,7 @@
             "POST"
           ],
           "handler": "api_plugins_install_asset",
-          "line": 8010,
+          "line": 8049,
           "summary": "Installs a plugin from the Creator Store (Toolbox, category Plugin). Body: {assetId, name}.",
           "doc": "Installs a plugin from the Creator Store (Toolbox, category Plugin). Body: {assetId, name}.\nThe download is the same as for Toolbox models (Open Cloud key first, then the account session).",
           "decorators": [],
@@ -9208,7 +9215,7 @@
                 }
               },
               "status": 200,
-              "line": 8037
+              "line": 8076
             },
             {
               "kind": "json",
@@ -9220,7 +9227,7 @@
                 }
               },
               "status": 400,
-              "line": 8037
+              "line": 8076
             },
             {
               "kind": "json",
@@ -9232,7 +9239,7 @@
                 }
               },
               "status": 502,
-              "line": 8033
+              "line": 8072
             }
           ],
           "upstream_urls": [],
@@ -9256,7 +9263,7 @@
             "POST"
           ],
           "handler": "api_plugins_upload",
-          "line": 7979,
+          "line": 8018,
           "summary": "Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an update).",
           "doc": "Body: {name: 'My.lua', data: <base64>}. The same name replaces the plugin (an update).",
           "decorators": [],
@@ -9305,7 +9312,7 @@
                 }
               },
               "status": 200,
-              "line": 7986
+              "line": 8025
             },
             {
               "kind": "json",
@@ -9317,7 +9324,7 @@
                 }
               },
               "status": 400,
-              "line": 7986
+              "line": 8025
             }
           ],
           "upstream_urls": [],
@@ -9340,7 +9347,7 @@
             "POST"
           ],
           "handler": "api_plugin_animation",
-          "line": 8088,
+          "line": 8136,
           "summary": "Read an animation through the existing asset proxy without running downloaded scripts.",
           "doc": "Read an animation through the existing asset proxy without running downloaded scripts.",
           "decorators": [],
@@ -9380,7 +9387,7 @@
                 "fields": {}
               },
               "status": 200,
-              "line": 8109
+              "line": 8157
             },
             {
               "kind": "json",
@@ -9389,7 +9396,7 @@
                 "fields": {}
               },
               "status": 400,
-              "line": 8108
+              "line": 8156
             },
             {
               "kind": "json",
@@ -9398,7 +9405,7 @@
                 "fields": {}
               },
               "status": 404,
-              "line": 8096
+              "line": 8144
             }
           ],
           "upstream_urls": [],
@@ -9416,7 +9423,7 @@
             "GET"
           ],
           "handler": "api_plugins_scene",
-          "line": 8180,
+          "line": 8228,
           "summary": "A light snapshot of the hierarchy for plugins: [[ref, class, name, parent], ...] + the scene version.",
           "doc": "A light snapshot of the hierarchy for plugins: [[ref, class, name, parent], ...] + the scene version.\nEvery change to the scene bumps the version, so a plugin re-reads the snapshot only when it is stale.",
           "decorators": [],
@@ -9458,7 +9465,7 @@
                 }
               },
               "status": 200,
-              "line": 8189
+              "line": 8237
             },
             {
               "kind": "json",
@@ -9470,7 +9477,7 @@
                 }
               },
               "status": 400,
-              "line": 8185
+              "line": 8233
             }
           ],
           "upstream_urls": [],
@@ -9494,7 +9501,7 @@
             "POST"
           ],
           "handler": "api_plugin_insert",
-          "line": 8130,
+          "line": 8178,
           "summary": "Insert a plugin subtree in parent-first order. Resolve sibling references before publishing it.",
           "doc": "Insert a plugin subtree in parent-first order. Resolve sibling references before publishing it.",
           "decorators": [
@@ -9550,7 +9557,7 @@
                 "fields": {}
               },
               "status": 200,
-              "line": 8176
+              "line": 8224
             },
             {
               "kind": "json",
@@ -9559,7 +9566,7 @@
                 "fields": {}
               },
               "status": 400,
-              "line": 8166
+              "line": 8214
             }
           ],
           "upstream_urls": [],
@@ -9578,7 +9585,7 @@
             "GET"
           ],
           "handler": "api_plugins_scene_version",
-          "line": 8193,
+          "line": 8241,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9616,7 +9623,7 @@
                 }
               },
               "status": 200,
-              "line": 8195
+              "line": 8243
             }
           ],
           "upstream_urls": [],
@@ -9642,7 +9649,7 @@
             "POST"
           ],
           "handler": "assistant_chat",
-          "line": 12241,
+          "line": 12289,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9710,7 +9717,7 @@
               "kind": "stream",
               "content_type": "text/plain; charset=utf-8",
               "status": 200,
-              "line": 12358
+              "line": 12406
             },
             {
               "kind": "json",
@@ -9722,13 +9729,13 @@
                 }
               },
               "status": 502,
-              "line": 12312
+              "line": 12360
             },
             {
               "kind": "text",
               "content_type": "application/x-ndjson; charset=utf-8",
               "status": 200,
-              "line": 12268
+              "line": 12316
             },
             {
               "kind": "json",
@@ -9740,7 +9747,7 @@
                 }
               },
               "status": 400,
-              "line": 12268
+              "line": 12316
             },
             {
               "kind": "json",
@@ -9752,7 +9759,7 @@
                 }
               },
               "status": 409,
-              "line": 12248
+              "line": 12296
             },
             {
               "kind": "json",
@@ -9764,7 +9771,7 @@
                 }
               },
               "status": 404,
-              "line": 12248
+              "line": 12296
             },
             {
               "kind": "json",
@@ -9776,7 +9783,7 @@
                 }
               },
               "status": 403,
-              "line": 12244
+              "line": 12292
             }
           ],
           "upstream_urls": [],
@@ -9803,7 +9810,7 @@
             "POST"
           ],
           "handler": "assistant_config",
-          "line": 12096,
+          "line": 12144,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9865,7 +9872,7 @@
                 }
               },
               "status": 200,
-              "line": 12129
+              "line": 12177
             },
             {
               "kind": "json",
@@ -9877,7 +9884,7 @@
                 }
               },
               "status": 500,
-              "line": 12128
+              "line": 12176
             },
             {
               "kind": "json",
@@ -9889,7 +9896,7 @@
                 }
               },
               "status": 400,
-              "line": 12119
+              "line": 12167
             },
             {
               "kind": "json",
@@ -9901,7 +9908,7 @@
                 }
               },
               "status": 403,
-              "line": 12099
+              "line": 12147
             }
           ],
           "upstream_urls": [],
@@ -9929,7 +9936,7 @@
             "POST"
           ],
           "handler": "assistant_http_get",
-          "line": 11986,
+          "line": 12034,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -9992,7 +9999,7 @@
                 }
               },
               "status": 200,
-              "line": 12077
+              "line": 12125
             },
             {
               "kind": "json",
@@ -10004,7 +10011,7 @@
                 }
               },
               "status": 502,
-              "line": 12047
+              "line": 12095
             },
             {
               "kind": "json",
@@ -10016,7 +10023,7 @@
                 }
               },
               "status": 400,
-              "line": 12041
+              "line": 12089
             },
             {
               "kind": "json",
@@ -10028,7 +10035,7 @@
                 }
               },
               "status": 400,
-              "line": 12006
+              "line": 12054
             },
             {
               "kind": "json",
@@ -10040,7 +10047,7 @@
                 }
               },
               "status": 403,
-              "line": 11989
+              "line": 12037
             }
           ],
           "upstream_urls": [],
@@ -10070,7 +10077,7 @@
             "GET"
           ],
           "handler": "assistant_mcp",
-          "line": 12134,
+          "line": 12182,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -10117,7 +10124,7 @@
                 }
               },
               "status": 200,
-              "line": 12140
+              "line": 12188
             },
             {
               "kind": "json",
@@ -10129,7 +10136,7 @@
                 }
               },
               "status": 403,
-              "line": 12137
+              "line": 12185
             }
           ],
           "upstream_urls": [],
@@ -10151,7 +10158,7 @@
             "POST"
           ],
           "handler": "assistant_mcp_call",
-          "line": 12149,
+          "line": 12197,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -10212,7 +10219,7 @@
                 }
               },
               "status": 200,
-              "line": 12181
+              "line": 12229
             },
             {
               "kind": "json",
@@ -10224,7 +10231,7 @@
                 }
               },
               "status": 404,
-              "line": 12178
+              "line": 12226
             },
             {
               "kind": "json",
@@ -10236,7 +10243,7 @@
                 }
               },
               "status": 502,
-              "line": 12176
+              "line": 12224
             },
             {
               "kind": "json",
@@ -10248,7 +10255,7 @@
                 }
               },
               "status": 400,
-              "line": 12161
+              "line": 12209
             },
             {
               "kind": "json",
@@ -10260,7 +10267,7 @@
                 }
               },
               "status": 403,
-              "line": 12152
+              "line": 12200
             }
           ],
           "upstream_urls": [],
@@ -10286,7 +10293,7 @@
             "GET"
           ],
           "handler": "assistant_models",
-          "line": 12185,
+          "line": 12233,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -10328,7 +10335,7 @@
                 }
               },
               "status": 200,
-              "line": 12206
+              "line": 12254
             },
             {
               "kind": "json",
@@ -10340,7 +10347,7 @@
                 }
               },
               "status": 502,
-              "line": 12196
+              "line": 12244
             },
             {
               "kind": "json",
@@ -10359,7 +10366,7 @@
                 }
               },
               "status": 200,
-              "line": 12191
+              "line": 12239
             },
             {
               "kind": "json",
@@ -10371,7 +10378,7 @@
                 }
               },
               "status": 403,
-              "line": 12188
+              "line": 12236
             }
           ],
           "upstream_urls": [],
@@ -10396,7 +10403,7 @@
             "POST"
           ],
           "handler": "assistant_usage",
-          "line": 12210,
+          "line": 12258,
           "summary": "How much of the model's window the next request will take (an estimate): system + editor context + history + input.",
           "doc": "How much of the model's window the next request will take (an estimate): system + editor context + history + input.",
           "decorators": [],
@@ -10475,7 +10482,7 @@
                 }
               },
               "status": 200,
-              "line": 12235
+              "line": 12283
             },
             {
               "kind": "json",
@@ -10487,7 +10494,7 @@
                 }
               },
               "status": 403,
-              "line": 12214
+              "line": 12262
             }
           ],
           "upstream_urls": [],
@@ -10648,7 +10655,7 @@
             "POST"
           ],
           "handler": "api_log",
-          "line": 9586,
+          "line": 9634,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -10712,7 +10719,7 @@
                 }
               },
               "status": 200,
-              "line": 9607
+              "line": 9655
             },
             {
               "kind": "json",
@@ -10723,7 +10730,7 @@
                 }
               },
               "status": 200,
-              "line": 9603
+              "line": 9651
             }
           ],
           "upstream_urls": [],
@@ -10744,7 +10751,7 @@
             "GET"
           ],
           "handler": "api_log_get",
-          "line": 9621,
+          "line": 9669,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -10788,12 +10795,12 @@
                 }
               },
               "status": 404,
-              "line": 9630
+              "line": 9678
             },
             {
               "kind": "file",
               "status": 200,
-              "line": 9628
+              "line": 9676
             },
             {
               "kind": "json",
@@ -10805,7 +10812,7 @@
                 }
               },
               "status": 400,
-              "line": 9627
+              "line": 9675
             }
           ],
           "upstream_urls": [],
@@ -10826,7 +10833,7 @@
             "GET"
           ],
           "handler": "api_log_list",
-          "line": 9611,
+          "line": 9659,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -10864,7 +10871,7 @@
                 }
               },
               "status": 500,
-              "line": 9617
+              "line": 9665
             },
             {
               "kind": "json",
@@ -10876,7 +10883,7 @@
                 }
               },
               "status": 200,
-              "line": 9615
+              "line": 9663
             }
           ],
           "upstream_urls": [],
@@ -10897,7 +10904,7 @@
             "GET"
           ],
           "handler": "api_status",
-          "line": 9559,
+          "line": 9607,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -10938,7 +10945,7 @@
                 }
               },
               "status": 200,
-              "line": 9561
+              "line": 9609
             }
           ],
           "upstream_urls": [],
@@ -10967,7 +10974,7 @@
             "GET"
           ],
           "handler": "index",
-          "line": 9668,
+          "line": 9716,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -10987,7 +10994,7 @@
               "kind": "text",
               "content_type": "text/html",
               "status": 200,
-              "line": 9674
+              "line": 9722
             }
           ],
           "upstream_urls": [],
@@ -11003,7 +11010,7 @@
             "GET"
           ],
           "handler": "assistant_js",
-          "line": 12091,
+          "line": 12139,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -11023,7 +11030,7 @@
               "kind": "text",
               "content_type": "application/javascript",
               "status": 200,
-              "line": 12092
+              "line": 12140
             }
           ],
           "upstream_urls": [],
@@ -11194,7 +11201,7 @@
             "GET"
           ],
           "handler": "plugins_js",
-          "line": 7919,
+          "line": 7942,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -11214,7 +11221,7 @@
               "kind": "text",
               "content_type": "application/javascript",
               "status": 200,
-              "line": 7925
+              "line": 7948
             }
           ],
           "upstream_urls": [],
@@ -11230,7 +11237,7 @@
             "GET"
           ],
           "handler": "script_js",
-          "line": 9718,
+          "line": 9766,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -11250,7 +11257,7 @@
               "kind": "text",
               "content_type": "application/javascript",
               "status": 200,
-              "line": 9719
+              "line": 9767
             }
           ],
           "upstream_urls": [],
@@ -11266,7 +11273,7 @@
             "GET"
           ],
           "handler": "style_css",
-          "line": 9678,
+          "line": 9726,
           "summary": "",
           "doc": "",
           "decorators": [],
@@ -11286,7 +11293,7 @@
               "kind": "text",
               "content_type": "text/css",
               "status": 200,
-              "line": 9679
+              "line": 9727
             }
           ],
           "upstream_urls": [],
