@@ -398,7 +398,7 @@
             if (name === 'AbsoluteSize' || name === 'AbsolutePosition') {
                 renderNow();
                 const el = GEL.get(ref),
-                    r = el ? el.getBoundingClientRect() : { width: 0, height: 0, left: 0, top: 0 };
+                    r = el ? measure(el) : { width: 0, height: 0, left: 0, top: 0 };
                 const at = guiPoint(r.left, r.top);
                 return name === 'AbsoluteSize'
                     ? { '$t': 'V2', x: r.width, y: r.height }
@@ -1131,6 +1131,24 @@
         for (const [, w] of WIN) fixAutoSizes(w.body);
         for (const [, el] of OVL) fixAutoSizes(el);
     }
+    // Roblox reports the size of hidden GUI too (menus size themselves before showing), a display:none element has none
+    function measure(el) {
+        const hidden = [];
+        for (let e = el; e && e._gui; e = e.parentElement) {
+            if (e.style.display !== 'none') continue;
+            hidden.push([e, e.style.visibility]);
+            e.style.display = '';
+            e.style.visibility = 'hidden';
+        }
+        // content-sized children could not be measured while hidden: do it now
+        if (hidden.length && el.parentElement) fixAutoSizes(el.parentElement);
+        const r = el.getBoundingClientRect();
+        for (const [e, visibility] of hidden) {
+            e.style.display = 'none';
+            e.style.visibility = visibility;
+        }
+        return r;
+    }
     function renderNow() {
         layoutDirty = false;
         for (const [ref, w] of WIN) {
@@ -1150,6 +1168,8 @@
         } catch (e) {
             console.warn('[plugins] autosize', e);
         }
+        for (const [, w] of WIN) fixAutoSizes(w.body);    // a script reading a size right now needs these too
+        for (const [, el] of OVL) fixAutoSizes(el);
     }
     function vChanged(ref, name) {
         const o = VS.get(ref);
@@ -1399,7 +1419,7 @@
         el._minW = sz.xo || 0;
         el._minH = sz.yo || 0;
         if (autoX) {
-            st.width = 'auto';
+            st.width = 'max-content'; // 'auto' shrinks to nothing off screen, where menus are measured
             st.minWidth = calc(sz.xs, sz.xo);
         } else st.minWidth = '';
         if (autoY) {
@@ -1548,7 +1568,7 @@
                 const o = VS.get(k);
                 if (!o) continue;
                 if (o.cls === 'Folder' && depth < 8) inFolders(o.kids, depth + 1);
-                else if (GUI_OBJ.has(o.cls)) gui.push([k, o]);
+                else if (GUI_OBJ.has(o.cls)) gui.push([k, o, true]); // true: a layout does not arrange it
             }
         };
         for (const k of po.kids) {
@@ -1604,13 +1624,13 @@
             if (stroke) owner.style.border = gv(stroke, 'Thickness') + 'px solid ' + rgb(gv(stroke, 'Color'));
         }
         const want = [];
-        for (const [k, o] of gui) {
+        for (const [k, o, fromFolder] of gui) {
             let el = GEL.get(k);
             if (!el) {
                 el = createGuiEl(k, o);
                 GEL.set(k, el);
             }
-            el._inFlow = !!layout;
+            el._inFlow = !!layout && !fromFolder;
             applyGui(el, k, o);
             if (grid) el.style.width = el.style.height = '100%';
             want.push(el);
