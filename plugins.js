@@ -5066,15 +5066,17 @@ end
             }
             case 'rbxcolors':
                 return { v: sj('GET', '/api/roblox/bodycolors?id=' + encodeURIComponent(a.id)) };
-            case 'rbxuser':
-                return {
-                    v: sj(
-                        'GET',
-                        a.id
-                            ? '/api/roblox/username?id=' + encodeURIComponent(a.id)
-                            : '/api/roblox/userid?username=' + encodeURIComponent(a.name)
-                    ),
-                };
+            case 'rbxuser': {
+                const d = sj(
+                    'GET',
+                    a.id
+                        ? '/api/roblox/username?id=' + encodeURIComponent(a.id)
+                        : '/api/roblox/userid?username=' + encodeURIComponent(a.name)
+                );
+                // plugins hide the reason behind "User Not Found": keep it in the log
+                if (!d || !d.ok) logOut('warn', 'Roblox user lookup failed: ' + ((d && (d.error || d.message)) || 'no answer'), P);
+                return { v: d };
+            }
             case 'sleep': {
                 const start = performance.now();
                 const wake = () => callLua(P, '__wake', a.id, (performance.now() - start) / 1000);
