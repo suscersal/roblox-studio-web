@@ -3533,7 +3533,7 @@ function IM.GetNameFromUserIdAsync(self, userId)
     if (tonumber(userId) or 0) < 1 then
         return 'Player'
     end
-    return rbxuser({ id = tostring(userId) }).name
+    return rbxuser({ id = string.format('%.0f', tonumber(userId)) }).name -- Lua would print 3348974714.0
 end
 function IM.GetUserIdFromNameAsync(self, name)
     return rbxuser({ name = tostring(name) }).id
@@ -3583,7 +3583,7 @@ local function bodyColors(userId)
             leftLegColor3 = g,
         }
     end
-    local d = call('rbxcolors', { id = tostring(userId) }).v
+    local d = call('rbxcolors', { id = string.format('%.0f', tonumber(userId)) }).v
     if not (d and d.ok) then
         error('Roblox: ' .. tostring(d and d.error or 'no answer'), 3)
     end
