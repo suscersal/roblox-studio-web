@@ -1297,7 +1297,14 @@ function renderLuaOutput() {
 // ---- Bridge to scene objects: only numbers/strings/booleans, see the comment above ----
 // part.Size = Vector3.new(x,y,z): in Roblox the mesh/part is stretched by Size / (the previous size).
 // Previously the value just accumulated in the properties «junk drawer» and nothing changed visually, and z was lost.
+// Not every part a script changes was snapshotted by the Play loader — remember it before the first change,
+// otherwise Stop keeps it resized/moved and the next Play starts from the already modified map
+function _snapshotBeforeEdit(ref) {
+    const mesh = sceneObjs[ref];
+    if (isPlaying && mesh && !(ref in playSnapshot)) playSnapshot[ref] = mesh.matrix.clone();
+}
 function luaSetPartSize(ref, nx, ny, nz) {
+    _snapshotBeforeEdit(ref);
     _chunkEdit(ref);
     nx = Math.max(0.001, Number(nx) || 0);
     ny = Math.max(0.001, Number(ny) || 0);
@@ -1367,6 +1374,7 @@ function luaPositionOfRef(ref) {
     return { x: 0, y: 0, z: 0 };
 }
 function luaSetPositionOfRef(ref, x, y, z) {
+    _snapshotBeforeEdit(ref);
     if (_vbIsSynthetic(ref)) {
         const t0 = luaPartXform[ref];
         luaPartXform[ref] = { p: [x, y, z], q: t0 ? t0.q : [0, 0, 0, 1] };
@@ -2060,6 +2068,7 @@ function updateNpcMoves(nowMs) {
 }
 
 function luaSetCFrameMatrix(ref, M) {
+    _snapshotBeforeEdit(ref);
     if (luaIsPartRef(ref) && !luaIsCharRef(ref)) {
         luaApplyPartMatrix(ref, M);
         luaFirePoseSignals(ref);

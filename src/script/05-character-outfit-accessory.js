@@ -737,6 +737,8 @@ function stopPlay() {
             if (mesh.userData.partScale0 !== undefined) {
                 if (mesh.userData.partScale0) mesh.userData.partScale = mesh.userData.partScale0.clone();
                 else delete mesh.userData.partScale;
+                delete mesh.userData.partScale0;
+                delete loadedObjSize[ref]; // the next Play must read the original Size
             }
             if (mesh.userData.partScale) {
                 // the geometry is already real (the mesh was replaced) — don't lose the scale
