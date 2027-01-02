@@ -13999,6 +13999,7 @@ function luaSetPositionOfRef(ref, x, y, z) {
         const t0 = luaPartXform[ref];
         luaPartXform[ref] = { p: [x, y, z], q: t0 ? t0.q : [0, 0, 0, 1] };
     } // Part.Position of an Instance.new part
+    _vbMove(ref, { x, y, z });
     const body = physicsBodies[ref];
     if (body) body.position.set(x, y, z);
     if (loadedObjPos[ref]) loadedObjPos[ref] = { x, y, z };
@@ -14298,7 +14299,7 @@ function luaIsPendingClonePart(ref) {
     return !!luaDormantData(ref);
 }
 function luaIsPartRef(ref) {
-    return !!(sceneObjs[ref] || physicsBodies[ref] || luaIsPendingClonePart(ref));
+    return !!(sceneObjs[ref] || physicsBodies[ref] || _vbAll.has(ref) || luaIsPendingClonePart(ref));
 }
 function luaIsCameraRef(ref) {
     return !!(luaByRef[ref] && luaByRef[ref].cls === 'Camera' && typeof camera !== 'undefined');
@@ -14541,6 +14542,7 @@ function luaApplyPartMatrix(ref, M) {
     }
     luaPartXform[ref] = { p: [pos.x, pos.y, pos.z], q: [q.x, q.y, q.z, q.w] };
     if (loadedObjPos[ref]) loadedObjPos[ref] = { x: pos.x, y: pos.y, z: pos.z };
+    _vbMove(ref, pos, q);
     const mesh = sceneObjs[ref];
     if (mesh) {
         const p0 = new THREE.Vector3(),
@@ -16461,6 +16463,35 @@ function _vbIsSynthetic(ref) {
     if (ref >= 0 || sceneObjs[ref] || physicsBodies[ref]) return false;
     const i = luaByRef[ref];
     return !!(i && i.cls === 'Part' && virtualInstanceProps[ref] && luaCloneOrigin[ref] === undefined);
+}
+// A script moved/turned an Instance.new part that is already drawn: update its instance and collision in place
+// (a full _vbFlush rebuilds thousands of instances — too slow for a tween)
+function _vbMove(ref, p, q) {
+    const it = _vbAll.get(ref);
+    if (!it) return;
+    it.x = p.x;
+    it.y = p.y;
+    it.z = p.z;
+    if (q) [it.qx, it.qy, it.qz, it.qw] = [q.x, q.y, q.z, q.w];
+    const body = _vbBodies[ref];
+    if (body) {
+        body.position.set(it.x, it.y, it.z);
+        body.quaternion.set(it.qx, it.qy, it.qz, it.qw);
+        body.aabbNeedsUpdate = true;
+    }
+    for (const m of _vbMeshes) {
+        const i = m.userData.vbRefs.indexOf(ref);
+        if (i < 0) continue;
+        m.setMatrixAt(
+            i,
+            new THREE.Matrix4().compose(
+                new THREE.Vector3(it.x, it.y, it.z),
+                new THREE.Quaternion(it.qx, it.qy, it.qz, it.qw),
+                new THREE.Vector3(it.sx, it.sy, it.sz)
+            )
+        );
+        m.instanceMatrix.needsUpdate = true;
+    }
 }
 function _vbAddItem(ref, it) {
     _vbAll.set(ref, it);
@@ -21122,7 +21153,7 @@ function _bbAnchorWorld(ref, out) {
     }
     return false;
 }
-function _bbOccluded(ref, anchorRef, camPos, target) {
+function _bbOccluded(ref, anchorRef, camPos, target, ownerRef) {
     const st = _bbOcc[ref] || (_bbOcc[ref] = { frame: -99, hidden: false });
     if (_bbFrame - st.frame < 5) return st.hidden;
     st.frame = _bbFrame;
@@ -21136,6 +21167,7 @@ function _bbOccluded(ref, anchorRef, camPos, target) {
         if (i && i.cls === 'Model') owner = cur;
         cur = luaParentByRef[cur];
     }
+    if (ownerRef !== undefined) owner = ownerRef;
     const dir = target.clone().sub(camPos);
     const dist = dir.length();
     if (dist < 1e-3) {
@@ -21157,6 +21189,7 @@ function _bbOccluded(ref, anchorRef, camPos, target) {
         const m = sceneObjs[k];
         if (m) targets.push(m);
     }
+    targets.push(..._vbMeshes); // parts created by scripts are drawn instanced, outside sceneObjs
     const rc = new THREE.Raycaster(camPos, dir, 0, dist - 0.05);
     let hidden = false;
     try {
@@ -21170,6 +21203,13 @@ function _bbOccluded(ref, anchorRef, camPos, target) {
                 }
                 o = o.parent;
             }
+            if (h.object.userData.vbRefs) r = h.object.userData.vbRefs[h.instanceId];
+            // walls of 64+ studs arrive cut into chunks with their own refs, unknown to Lua — use the original part
+            const src = playObjData[r] && playObjData[r].source_ref;
+            if (src !== undefined) r = src;
+            // glass and invisible parts don't hide a billboard
+            const mat = h.object.material;
+            if (mat && mat.transparent && mat.opacity < 0.5) continue;
             // ServerStorage templates are drawn in the scene over real objects, but in Roblox they aren't in the world
             if (r === undefined || inOwner(r) || !luaIsUnderWorkspace(r)) continue;
             hidden = true;
@@ -23202,6 +23242,16 @@ function _promptSetShown(ref) {
     }
     if (ref !== null && _promptIsCustom(_promptRegistry[ref])) _promptFire(ref, 'PromptShown', [_promptInputType()]);
 }
+// RequiresLineOfSight: nothing solid between the character's head and the prompt. The prompt's own part and its
+// Model don't count (a button inside a door model must stay usable); a bigger outer model does.
+function _promptBlocked(ref, p, wp) {
+    let part = p.parentRef;
+    if (luaByRef[part] && luaByRef[part].cls === 'Attachment') part = luaParentByRef[part];
+    const model = luaParentByRef[part];
+    const owner = luaByRef[model] && luaByRef[model].cls === 'Model' ? model : part;
+    const head = new THREE.Vector3(charBody.position.x, charBody.position.y - CHAR_RADIUS + 4.5, charBody.position.z);
+    return _bbOccluded('prompt' + ref, part, head, new THREE.Vector3(wp.x, wp.y, wp.z), owner);
+}
 function updateProximityPrompts() {
     _updateDefaultHotbar();
     const el = document.getElementById('proximity-prompt');
@@ -23229,6 +23279,7 @@ function updateProximityPrompts() {
             wp.z - charBody.position.z
         );
         if (d <= p.MaxActivationDistance && d < bestDist) {
+            if (p.RequiresLineOfSight !== false && _promptBlocked(refStr, p, wp)) continue;
             best = p;
             bestRef = refStr;
             bestDist = d;

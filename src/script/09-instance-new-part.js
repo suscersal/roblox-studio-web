@@ -42,6 +42,35 @@ function _vbIsSynthetic(ref) {
     const i = luaByRef[ref];
     return !!(i && i.cls === 'Part' && virtualInstanceProps[ref] && luaCloneOrigin[ref] === undefined);
 }
+// A script moved/turned an Instance.new part that is already drawn: update its instance and collision in place
+// (a full _vbFlush rebuilds thousands of instances — too slow for a tween)
+function _vbMove(ref, p, q) {
+    const it = _vbAll.get(ref);
+    if (!it) return;
+    it.x = p.x;
+    it.y = p.y;
+    it.z = p.z;
+    if (q) [it.qx, it.qy, it.qz, it.qw] = [q.x, q.y, q.z, q.w];
+    const body = _vbBodies[ref];
+    if (body) {
+        body.position.set(it.x, it.y, it.z);
+        body.quaternion.set(it.qx, it.qy, it.qz, it.qw);
+        body.aabbNeedsUpdate = true;
+    }
+    for (const m of _vbMeshes) {
+        const i = m.userData.vbRefs.indexOf(ref);
+        if (i < 0) continue;
+        m.setMatrixAt(
+            i,
+            new THREE.Matrix4().compose(
+                new THREE.Vector3(it.x, it.y, it.z),
+                new THREE.Quaternion(it.qx, it.qy, it.qz, it.qw),
+                new THREE.Vector3(it.sx, it.sy, it.sz)
+            )
+        );
+        m.instanceMatrix.needsUpdate = true;
+    }
+}
 function _vbAddItem(ref, it) {
     _vbAll.set(ref, it);
     _vbDirty = true;

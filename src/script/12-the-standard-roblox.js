@@ -247,6 +247,16 @@ function _promptSetShown(ref) {
     }
     if (ref !== null && _promptIsCustom(_promptRegistry[ref])) _promptFire(ref, 'PromptShown', [_promptInputType()]);
 }
+// RequiresLineOfSight: nothing solid between the character's head and the prompt. The prompt's own part and its
+// Model don't count (a button inside a door model must stay usable); a bigger outer model does.
+function _promptBlocked(ref, p, wp) {
+    let part = p.parentRef;
+    if (luaByRef[part] && luaByRef[part].cls === 'Attachment') part = luaParentByRef[part];
+    const model = luaParentByRef[part];
+    const owner = luaByRef[model] && luaByRef[model].cls === 'Model' ? model : part;
+    const head = new THREE.Vector3(charBody.position.x, charBody.position.y - CHAR_RADIUS + 4.5, charBody.position.z);
+    return _bbOccluded('prompt' + ref, part, head, new THREE.Vector3(wp.x, wp.y, wp.z), owner);
+}
 function updateProximityPrompts() {
     _updateDefaultHotbar();
     const el = document.getElementById('proximity-prompt');
@@ -274,6 +284,7 @@ function updateProximityPrompts() {
             wp.z - charBody.position.z
         );
         if (d <= p.MaxActivationDistance && d < bestDist) {
+            if (p.RequiresLineOfSight !== false && _promptBlocked(refStr, p, wp)) continue;
             best = p;
             bestRef = refStr;
             bestDist = d;

@@ -70,7 +70,7 @@ function _bbAnchorWorld(ref, out) {
     }
     return false;
 }
-function _bbOccluded(ref, anchorRef, camPos, target) {
+function _bbOccluded(ref, anchorRef, camPos, target, ownerRef) {
     const st = _bbOcc[ref] || (_bbOcc[ref] = { frame: -99, hidden: false });
     if (_bbFrame - st.frame < 5) return st.hidden;
     st.frame = _bbFrame;
@@ -84,6 +84,7 @@ function _bbOccluded(ref, anchorRef, camPos, target) {
         if (i && i.cls === 'Model') owner = cur;
         cur = luaParentByRef[cur];
     }
+    if (ownerRef !== undefined) owner = ownerRef;
     const dir = target.clone().sub(camPos);
     const dist = dir.length();
     if (dist < 1e-3) {
@@ -105,6 +106,7 @@ function _bbOccluded(ref, anchorRef, camPos, target) {
         const m = sceneObjs[k];
         if (m) targets.push(m);
     }
+    targets.push(..._vbMeshes); // parts created by scripts are drawn instanced, outside sceneObjs
     const rc = new THREE.Raycaster(camPos, dir, 0, dist - 0.05);
     let hidden = false;
     try {
@@ -118,6 +120,13 @@ function _bbOccluded(ref, anchorRef, camPos, target) {
                 }
                 o = o.parent;
             }
+            if (h.object.userData.vbRefs) r = h.object.userData.vbRefs[h.instanceId];
+            // walls of 64+ studs arrive cut into chunks with their own refs, unknown to Lua — use the original part
+            const src = playObjData[r] && playObjData[r].source_ref;
+            if (src !== undefined) r = src;
+            // glass and invisible parts don't hide a billboard
+            const mat = h.object.material;
+            if (mat && mat.transparent && mat.opacity < 0.5) continue;
             // ServerStorage templates are drawn in the scene over real objects, but in Roblox they aren't in the world
             if (r === undefined || inOwner(r) || !luaIsUnderWorkspace(r)) continue;
             hidden = true;

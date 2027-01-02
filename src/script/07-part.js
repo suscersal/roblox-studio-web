@@ -1379,6 +1379,7 @@ function luaSetPositionOfRef(ref, x, y, z) {
         const t0 = luaPartXform[ref];
         luaPartXform[ref] = { p: [x, y, z], q: t0 ? t0.q : [0, 0, 0, 1] };
     } // Part.Position of an Instance.new part
+    _vbMove(ref, { x, y, z });
     const body = physicsBodies[ref];
     if (body) body.position.set(x, y, z);
     if (loadedObjPos[ref]) loadedObjPos[ref] = { x, y, z };
@@ -1678,7 +1679,7 @@ function luaIsPendingClonePart(ref) {
     return !!luaDormantData(ref);
 }
 function luaIsPartRef(ref) {
-    return !!(sceneObjs[ref] || physicsBodies[ref] || luaIsPendingClonePart(ref));
+    return !!(sceneObjs[ref] || physicsBodies[ref] || _vbAll.has(ref) || luaIsPendingClonePart(ref));
 }
 function luaIsCameraRef(ref) {
     return !!(luaByRef[ref] && luaByRef[ref].cls === 'Camera' && typeof camera !== 'undefined');
@@ -1921,6 +1922,7 @@ function luaApplyPartMatrix(ref, M) {
     }
     luaPartXform[ref] = { p: [pos.x, pos.y, pos.z], q: [q.x, q.y, q.z, q.w] };
     if (loadedObjPos[ref]) loadedObjPos[ref] = { x: pos.x, y: pos.y, z: pos.z };
+    _vbMove(ref, pos, q);
     const mesh = sceneObjs[ref];
     if (mesh) {
         const p0 = new THREE.Vector3(),
