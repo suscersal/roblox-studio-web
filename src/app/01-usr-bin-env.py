@@ -442,6 +442,8 @@ GUI_PROPS = (
     'FillDirection',
     'Padding',
     'HorizontalAlignment',
+    'AutomaticSize',
+    'SizeConstraint',
     'VerticalAlignment',
     'SortOrder',
     'StartCorner',

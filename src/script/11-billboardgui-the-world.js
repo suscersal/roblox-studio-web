@@ -273,6 +273,7 @@ function guiRenderNode(ref, parentEl) {
     const el = guiCreateDomNode(ref, props);
     guiDomByRef[ref] = el;
     parentEl.appendChild(el);
+    applySizeConstraint(el, props); // needs the parent's size
     for (const childRef of guiChildrenByRef[ref] || []) {
         const childProps = guiPropsByRef[childRef];
         if (childProps && childProps.cls === 'UIScale') continue; // applied in the parent's applyGuiElementStyle
@@ -422,26 +423,64 @@ function applyUIListLayout(containerRef) {
     const paddingPx = (layoutProps.Padding && layoutProps.Padding.offset) || 0;
     // FillDirection in the file is an enum number (0 = Horizontal, 1 = Vertical), in a Lua assignment — a string
     const horizontal = layoutProps.FillDirection === 'Horizontal' || layoutProps.FillDirection === 0;
-    let offset = 0;
+    const container = guiDomByRef[containerRef];
+    if (!container) return;
+    const items = [];
     for (const k of kids) {
         const p = guiPropsByRef[k];
         if (!p || k === layoutRef) continue;
         if (p.cls && p.cls.indexOf('UI') === 0) continue; // UIPadding/UICorner/... — not list elements
-        // Visible === false — this is exactly our case of a "hidden
+        // Visible === false — a hidden element takes no place in the list
         if (p.Visible === false) continue;
         const el = guiDomByRef[k];
         if (!el) continue;
-        if (horizontal) {
-            const oldY = (p.Position && p.Position.y) || { scale: 0, offset: 0 };
-            p.Position = { x: { scale: 0, offset }, y: oldY };
-            applyGuiElementStyle(el, p);
-            offset += el.offsetWidth + paddingPx;
-        } else {
-            const oldX = (p.Position && p.Position.x) || { scale: 0, offset: 0 };
-            p.Position = { x: oldX, y: { scale: 0, offset } };
-            applyGuiElementStyle(el, p);
-            offset += el.offsetHeight + paddingPx;
-        }
+        applyGuiElementStyle(el, p);
+        applyUIListLayout(k); // restyling reset the child's AutomaticSize — restore it before measuring
+        items.push({ el, p, w: el.offsetWidth, h: el.offsetHeight });
+    }
+    const total =
+        items.reduce((sum, i) => sum + (horizontal ? i.w : i.h), 0) + paddingPx * Math.max(0, items.length - 1);
+    // AutomaticSize of the container: it grows to fit its list (Size is the minimum)
+    const cp = guiPropsByRef[containerRef] || {};
+    const as = cp.AutomaticSize;
+    const autoX = as === 'X' || as === 'XY' || as === 1 || as === 3;
+    const autoY = as === 'Y' || as === 'XY' || as === 2 || as === 3;
+    if (autoX) {
+        const need = horizontal ? total : Math.max(0, ...items.map(i => i.w));
+        if (need > container.offsetWidth) container.style.width = need + 'px';
+    }
+    if (autoY) {
+        const need = horizontal ? Math.max(0, ...items.map(i => i.h)) : total;
+        if (need > container.offsetHeight) container.style.height = need + 'px';
+    }
+    // the auto size changed (e.g. a longer number) — the parent's list has to move its items
+    const size = autoX || autoY ? container.offsetWidth + 'x' + container.offsetHeight : '';
+    if (size && size !== container._autoSize) {
+        container._autoSize = size;
+        const parentRef = luaParentByRef[containerRef];
+        if (parentRef !== undefined && guiDomByRef[parentRef]) queueMicrotask(() => applyUIListLayout(parentRef));
+    }
+    // Alignment: HorizontalAlignment 0 Center, 1 Left, 2 Right; VerticalAlignment 0 Center, 1 Top, 2 Bottom
+    const al = (v, names) => (v === undefined ? 1 : typeof v === 'string' ? names[v] : v);
+    const ha = al(layoutProps.HorizontalAlignment, { Center: 0, Left: 1, Right: 2 });
+    const va = al(layoutProps.VerticalAlignment, { Center: 0, Top: 1, Bottom: 2 });
+    const scrolls = cp.cls === 'ScrollingFrame'; // overflowing content must stay reachable by scrolling
+    const start = (a, free) => {
+        const v = a === 2 ? free : a === 0 ? free / 2 : 0;
+        return scrolls ? Math.max(0, v) : v;
+    };
+    const cw = container.clientWidth,
+        ch = container.clientHeight;
+    let offset = horizontal ? start(ha, cw - total) : start(va, ch - total);
+    for (const { el, p, w, h } of items) {
+        const x = horizontal ? offset : start(ha, cw - w);
+        const y = horizontal ? start(va, ch - h) : offset;
+        // in Roblox a list layout overrides Position on BOTH axes
+        p.Position = { x: { scale: 0, offset: x }, y: { scale: 0, offset: y } };
+        const pos = udim2ToCssPos(p.Position);
+        el.style.left = pos.left;
+        el.style.top = pos.top;
+        offset += (horizontal ? w : h) + paddingPx;
     }
 }
 

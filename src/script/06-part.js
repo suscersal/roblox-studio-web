@@ -48,6 +48,14 @@ end
 Vector2.__eq = function(a, b)
     return a.X == b.X and a.Y == b.Y
 end
+-- Luau has no integer/float split: tostring(5.0) is "5" (values from the file arrive here as floats)
+local rawTostring = tostring
+function tostring(v)
+    if type(v) == 'number' and v % 1 == 0 and v > -1e15 and v < 1e15 then
+        return string.format('%.0f', v)
+    end
+    return rawTostring(v)
+end
 Vector2.__tostring = function(v)
     return v.X .. ', ' .. v.Y
 end
@@ -1135,6 +1143,11 @@ InstanceMT.__index = function(t, k)
             )
         end
     end
+    if (k == 'CaptureFocus' or k == 'ReleaseFocus' or k == 'IsFocused') and __get_class(ref) == 'TextBox' then
+        return function(self, submitted)
+            return __textbox_focus(ref, k, submitted == true)
+        end
+    end
     if k == 'Destroy' or k == 'remove' or k == 'Remove' then
         return function(self)
             __destroy(ref)
@@ -1475,6 +1488,10 @@ InstanceMT.__index = function(t, k)
         })[cls]
     then
         return Enum.Material.Plastic
+    end
+    -- Color of a part without a loaded material (a template outside the scene, a mesh not built yet): Roblox default grey
+    if k == 'Color' and (cls == 'MeshPart' or cls == 'Part' or cls == 'UnionOperation' or cls == 'WedgePart') then
+        return Color3.fromRGB(163, 162, 165)
     end
     -- Weld-like Part0/Part1 that are not assigned yet are a valid nil in Roblox (no 'not a valid member' error)
     if

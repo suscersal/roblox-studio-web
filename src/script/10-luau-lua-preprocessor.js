@@ -1747,6 +1747,15 @@ function guiUIScaleOf(ref) {
     }
     return 1;
 }
+// SizeConstraint RelativeYY (2) / RelativeXX (1): both Scale parts are measured from ONE side of the parent
+function applySizeConstraint(el, props) {
+    const sc = props.SizeConstraint;
+    const parent = el.parentElement;
+    if (!parent || !props.Size) return;
+    const px = (d, base) => ((d && d.scale) || 0) * base + ((d && d.offset) || 0) + 'px';
+    if (sc === 2 || sc === 'RelativeYY') el.style.width = px(props.Size.x, parent.clientHeight);
+    else if (sc === 1 || sc === 'RelativeXX') el.style.height = px(props.Size.y, parent.clientWidth);
+}
 function applyGuiElementStyle(el, props) {
     const cls = props.cls;
     const pos = udim2ToCssPos(props.Position);
@@ -1767,6 +1776,7 @@ function applyGuiElementStyle(el, props) {
         if (textEl && autoX) el.style.width = 'max-content';
         if (textEl && autoY) el.style.height = 'max-content';
     }
+    applySizeConstraint(el, props);
     // A Roblox file stores instances grouped BY CLASS
     const isInteractiveCls = props.cls === 'TextButton' || props.cls === 'ImageButton' || props.cls === 'TextBox';
     el.style.zIndex = String((props.ZIndex || 1) * 10 + (isInteractiveCls ? 5 : 0));
@@ -2131,12 +2141,14 @@ function _fitScaledText(el, props) {
         let size = Math.max(tMin, Math.min(tMax, (h / lines.length) * 0.95));
         _fitCtx.font = size + 'px sans-serif';
         const widest = Math.max(...lines.map(l => _fitCtx.measureText(l).width), 1);
-        if (widest > w) size = Math.max(tMin, size * (w / widest) * 0.98);
+        // AutomaticSize X: the width follows the text, only the height limits the font
+        const autoX = [1, 3, 'X', 'XY'].includes(props.AutomaticSize);
+        if (!autoX && widest > w) size = Math.max(tMin, size * (w / widest) * 0.98);
         el.style.fontSize = size + 'px';
         el.style.whiteSpace = 'nowrap';
         el.style.lineHeight = 'normal';
         // The canvas measures with a different font than the DOM (and differently in different WebViews) — we finish by the real overflow
-        for (let i = 0; i < 12 && size > tMin && el.scrollWidth > w + 1; i++) {
+        for (let i = 0; !autoX && i < 12 && size > tMin && el.scrollWidth > w + 1; i++) {
             size = Math.max(tMin, size * 0.9);
             el.style.fontSize = size + 'px';
         }
@@ -2257,8 +2269,9 @@ function guiCreateDomNode(ref, props) {
         });
         el.addEventListener('blur', () => {
             if (_focusedTextBoxRef === ref) _focusedTextBoxRef = -1;
-            fireLuaSignal(ref, 'FocusLost', [enterPressed]);
+            fireLuaSignal(ref, 'FocusLost', [enterPressed || !!el._rbxSubmitted]);
             enterPressed = false;
+            el._rbxSubmitted = false;
         });
     }
     return el;

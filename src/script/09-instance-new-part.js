@@ -1569,6 +1569,24 @@ function installLuaBridge(L) {
         lua.lua_pushnumber(L2, _focusedTextBoxRef);
         return 1;
     });
+    def('__textbox_focus', function (L2) {
+        const ref = lua.lua_tonumber(L2, 1);
+        const action = lua.lua_tojsstring(L2, 2);
+        const el = guiDomByRef[ref];
+        if (action === 'IsFocused') {
+            lua.lua_pushboolean(L2, _focusedTextBoxRef === ref ? 1 : 0);
+            return 1;
+        }
+        if (action === 'CaptureFocus' && el) {
+            el.focus();
+            // not visible yet (Visible = true in the same frame) — try once more on the next one
+            if (document.activeElement !== el) requestAnimationFrame(() => el.focus());
+        } else if (action === 'ReleaseFocus' && el && document.activeElement === el) {
+            el._rbxSubmitted = !!lua.lua_toboolean(L2, 3);
+            el.blur();
+        }
+        return 0;
+    });
     def('__is_key_down', function (L2) {
         lua.lua_pushboolean(L2, luaKeyIsDown(lua.lua_tojsstring(L2, 1)) ? 1 : 0);
         return 1;

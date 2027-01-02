@@ -10553,6 +10553,14 @@ end
 Vector2.__eq = function(a, b)
     return a.X == b.X and a.Y == b.Y
 end
+-- Luau has no integer/float split: tostring(5.0) is "5" (values from the file arrive here as floats)
+local rawTostring = tostring
+function tostring(v)
+    if type(v) == 'number' and v % 1 == 0 and v > -1e15 and v < 1e15 then
+        return string.format('%.0f', v)
+    end
+    return rawTostring(v)
+end
 Vector2.__tostring = function(v)
     return v.X .. ', ' .. v.Y
 end
@@ -11640,6 +11648,11 @@ InstanceMT.__index = function(t, k)
             )
         end
     end
+    if (k == 'CaptureFocus' or k == 'ReleaseFocus' or k == 'IsFocused') and __get_class(ref) == 'TextBox' then
+        return function(self, submitted)
+            return __textbox_focus(ref, k, submitted == true)
+        end
+    end
     if k == 'Destroy' or k == 'remove' or k == 'Remove' then
         return function(self)
             __destroy(ref)
@@ -11980,6 +11993,10 @@ InstanceMT.__index = function(t, k)
         })[cls]
     then
         return Enum.Material.Plastic
+    end
+    -- Color of a part without a loaded material (a template outside the scene, a mesh not built yet): Roblox default grey
+    if k == 'Color' and (cls == 'MeshPart' or cls == 'Part' or cls == 'UnionOperation' or cls == 'WedgePart') then
+        return Color3.fromRGB(163, 162, 165)
     end
     -- Weld-like Part0/Part1 that are not assigned yet are a valid nil in Roblox (no 'not a valid member' error)
     if
@@ -17961,6 +17978,24 @@ function installLuaBridge(L) {
         lua.lua_pushnumber(L2, _focusedTextBoxRef);
         return 1;
     });
+    def('__textbox_focus', function (L2) {
+        const ref = lua.lua_tonumber(L2, 1);
+        const action = lua.lua_tojsstring(L2, 2);
+        const el = guiDomByRef[ref];
+        if (action === 'IsFocused') {
+            lua.lua_pushboolean(L2, _focusedTextBoxRef === ref ? 1 : 0);
+            return 1;
+        }
+        if (action === 'CaptureFocus' && el) {
+            el.focus();
+            // not visible yet (Visible = true in the same frame) — try once more on the next one
+            if (document.activeElement !== el) requestAnimationFrame(() => el.focus());
+        } else if (action === 'ReleaseFocus' && el && document.activeElement === el) {
+            el._rbxSubmitted = !!lua.lua_toboolean(L2, 3);
+            el.blur();
+        }
+        return 0;
+    });
     def('__is_key_down', function (L2) {
         lua.lua_pushboolean(L2, luaKeyIsDown(lua.lua_tojsstring(L2, 1)) ? 1 : 0);
         return 1;
@@ -20474,6 +20509,15 @@ function guiUIScaleOf(ref) {
     }
     return 1;
 }
+// SizeConstraint RelativeYY (2) / RelativeXX (1): both Scale parts are measured from ONE side of the parent
+function applySizeConstraint(el, props) {
+    const sc = props.SizeConstraint;
+    const parent = el.parentElement;
+    if (!parent || !props.Size) return;
+    const px = (d, base) => ((d && d.scale) || 0) * base + ((d && d.offset) || 0) + 'px';
+    if (sc === 2 || sc === 'RelativeYY') el.style.width = px(props.Size.x, parent.clientHeight);
+    else if (sc === 1 || sc === 'RelativeXX') el.style.height = px(props.Size.y, parent.clientWidth);
+}
 function applyGuiElementStyle(el, props) {
     const cls = props.cls;
     const pos = udim2ToCssPos(props.Position);
@@ -20494,6 +20538,7 @@ function applyGuiElementStyle(el, props) {
         if (textEl && autoX) el.style.width = 'max-content';
         if (textEl && autoY) el.style.height = 'max-content';
     }
+    applySizeConstraint(el, props);
     // A Roblox file stores instances grouped BY CLASS
     const isInteractiveCls = props.cls === 'TextButton' || props.cls === 'ImageButton' || props.cls === 'TextBox';
     el.style.zIndex = String((props.ZIndex || 1) * 10 + (isInteractiveCls ? 5 : 0));
@@ -20858,12 +20903,14 @@ function _fitScaledText(el, props) {
         let size = Math.max(tMin, Math.min(tMax, (h / lines.length) * 0.95));
         _fitCtx.font = size + 'px sans-serif';
         const widest = Math.max(...lines.map(l => _fitCtx.measureText(l).width), 1);
-        if (widest > w) size = Math.max(tMin, size * (w / widest) * 0.98);
+        // AutomaticSize X: the width follows the text, only the height limits the font
+        const autoX = [1, 3, 'X', 'XY'].includes(props.AutomaticSize);
+        if (!autoX && widest > w) size = Math.max(tMin, size * (w / widest) * 0.98);
         el.style.fontSize = size + 'px';
         el.style.whiteSpace = 'nowrap';
         el.style.lineHeight = 'normal';
         // The canvas measures with a different font than the DOM (and differently in different WebViews) — we finish by the real overflow
-        for (let i = 0; i < 12 && size > tMin && el.scrollWidth > w + 1; i++) {
+        for (let i = 0; !autoX && i < 12 && size > tMin && el.scrollWidth > w + 1; i++) {
             size = Math.max(tMin, size * 0.9);
             el.style.fontSize = size + 'px';
         }
@@ -20984,8 +21031,9 @@ function guiCreateDomNode(ref, props) {
         });
         el.addEventListener('blur', () => {
             if (_focusedTextBoxRef === ref) _focusedTextBoxRef = -1;
-            fireLuaSignal(ref, 'FocusLost', [enterPressed]);
+            fireLuaSignal(ref, 'FocusLost', [enterPressed || !!el._rbxSubmitted]);
             enterPressed = false;
+            el._rbxSubmitted = false;
         });
     }
     return el;
@@ -21266,6 +21314,7 @@ function guiRenderNode(ref, parentEl) {
     const el = guiCreateDomNode(ref, props);
     guiDomByRef[ref] = el;
     parentEl.appendChild(el);
+    applySizeConstraint(el, props); // needs the parent's size
     for (const childRef of guiChildrenByRef[ref] || []) {
         const childProps = guiPropsByRef[childRef];
         if (childProps && childProps.cls === 'UIScale') continue; // applied in the parent's applyGuiElementStyle
@@ -21415,26 +21464,64 @@ function applyUIListLayout(containerRef) {
     const paddingPx = (layoutProps.Padding && layoutProps.Padding.offset) || 0;
     // FillDirection in the file is an enum number (0 = Horizontal, 1 = Vertical), in a Lua assignment — a string
     const horizontal = layoutProps.FillDirection === 'Horizontal' || layoutProps.FillDirection === 0;
-    let offset = 0;
+    const container = guiDomByRef[containerRef];
+    if (!container) return;
+    const items = [];
     for (const k of kids) {
         const p = guiPropsByRef[k];
         if (!p || k === layoutRef) continue;
         if (p.cls && p.cls.indexOf('UI') === 0) continue; // UIPadding/UICorner/... — not list elements
-        // Visible === false — this is exactly our case of a "hidden
+        // Visible === false — a hidden element takes no place in the list
         if (p.Visible === false) continue;
         const el = guiDomByRef[k];
         if (!el) continue;
-        if (horizontal) {
-            const oldY = (p.Position && p.Position.y) || { scale: 0, offset: 0 };
-            p.Position = { x: { scale: 0, offset }, y: oldY };
-            applyGuiElementStyle(el, p);
-            offset += el.offsetWidth + paddingPx;
-        } else {
-            const oldX = (p.Position && p.Position.x) || { scale: 0, offset: 0 };
-            p.Position = { x: oldX, y: { scale: 0, offset } };
-            applyGuiElementStyle(el, p);
-            offset += el.offsetHeight + paddingPx;
-        }
+        applyGuiElementStyle(el, p);
+        applyUIListLayout(k); // restyling reset the child's AutomaticSize — restore it before measuring
+        items.push({ el, p, w: el.offsetWidth, h: el.offsetHeight });
+    }
+    const total =
+        items.reduce((sum, i) => sum + (horizontal ? i.w : i.h), 0) + paddingPx * Math.max(0, items.length - 1);
+    // AutomaticSize of the container: it grows to fit its list (Size is the minimum)
+    const cp = guiPropsByRef[containerRef] || {};
+    const as = cp.AutomaticSize;
+    const autoX = as === 'X' || as === 'XY' || as === 1 || as === 3;
+    const autoY = as === 'Y' || as === 'XY' || as === 2 || as === 3;
+    if (autoX) {
+        const need = horizontal ? total : Math.max(0, ...items.map(i => i.w));
+        if (need > container.offsetWidth) container.style.width = need + 'px';
+    }
+    if (autoY) {
+        const need = horizontal ? Math.max(0, ...items.map(i => i.h)) : total;
+        if (need > container.offsetHeight) container.style.height = need + 'px';
+    }
+    // the auto size changed (e.g. a longer number) — the parent's list has to move its items
+    const size = autoX || autoY ? container.offsetWidth + 'x' + container.offsetHeight : '';
+    if (size && size !== container._autoSize) {
+        container._autoSize = size;
+        const parentRef = luaParentByRef[containerRef];
+        if (parentRef !== undefined && guiDomByRef[parentRef]) queueMicrotask(() => applyUIListLayout(parentRef));
+    }
+    // Alignment: HorizontalAlignment 0 Center, 1 Left, 2 Right; VerticalAlignment 0 Center, 1 Top, 2 Bottom
+    const al = (v, names) => (v === undefined ? 1 : typeof v === 'string' ? names[v] : v);
+    const ha = al(layoutProps.HorizontalAlignment, { Center: 0, Left: 1, Right: 2 });
+    const va = al(layoutProps.VerticalAlignment, { Center: 0, Top: 1, Bottom: 2 });
+    const scrolls = cp.cls === 'ScrollingFrame'; // overflowing content must stay reachable by scrolling
+    const start = (a, free) => {
+        const v = a === 2 ? free : a === 0 ? free / 2 : 0;
+        return scrolls ? Math.max(0, v) : v;
+    };
+    const cw = container.clientWidth,
+        ch = container.clientHeight;
+    let offset = horizontal ? start(ha, cw - total) : start(va, ch - total);
+    for (const { el, p, w, h } of items) {
+        const x = horizontal ? offset : start(ha, cw - w);
+        const y = horizontal ? start(va, ch - h) : offset;
+        // in Roblox a list layout overrides Position on BOTH axes
+        p.Position = { x: { scale: 0, offset: x }, y: { scale: 0, offset: y } };
+        const pos = udim2ToCssPos(p.Position);
+        el.style.left = pos.left;
+        el.style.top = pos.top;
+        offset += (horizontal ? w : h) + paddingPx;
     }
 }
 
